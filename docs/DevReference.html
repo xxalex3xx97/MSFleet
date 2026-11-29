@@ -1,0 +1,1050 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Main Sequence Developer Reference</title>
+<style>
+:root{--bg:#14171c;--panel:#1b1f26;--line:#2b313b;--tx:#d7dde5;--dim:#8b95a3;--ac:#4aa8ff;--ok:#4cc38a;--inf:#e0b04a;--unk:#e0675a;--code:#0f1216}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.55 system-ui,Segoe UI,sans-serif;display:flex;min-height:100vh}
+nav{width:290px;flex:none;position:sticky;top:0;height:100vh;overflow:auto;background:var(--panel);border-right:1px solid var(--line);padding:14px 0}
+nav h1{font-size:15px;margin:0 16px 10px;color:var(--ac)}
+nav input{width:calc(100% - 32px);margin:0 16px 10px;padding:7px 9px;background:var(--code);border:1px solid var(--line);color:var(--tx);border-radius:4px}
+nav .grp{margin:12px 16px 3px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+nav a{display:block;padding:3px 16px 3px 22px;color:var(--tx);text-decoration:none;font-size:13.5px;border-left:2px solid transparent}
+nav a:hover{background:#232932;border-left-color:var(--ac)}
+nav a.hide{display:none}
+main{flex:1;min-width:0;max-width:1000px;padding:28px 40px 120px}
+h2{font-size:24px;border-bottom:1px solid var(--line);padding-bottom:6px;margin:48px 0 14px}
+h2:first-child{margin-top:0}
+h3{font-size:17px;margin:30px 0 6px;color:#fff}
+h3 small{font-weight:400;color:var(--dim);font-size:13px;margin-left:8px}
+h4{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:14px 0 4px}
+code,pre{font-family:Consolas,Menlo,monospace;font-size:13px}
+code{background:var(--code);padding:1px 5px;border-radius:3px}
+pre{background:var(--code);border:1px solid var(--line);border-radius:5px;padding:10px 12px;overflow:auto;margin:6px 0 12px}
+table{border-collapse:collapse;width:100%;margin:6px 0 14px;font-size:13.5px}
+th,td{border:1px solid var(--line);padding:5px 9px;text-align:left;vertical-align:top}
+th{background:var(--panel);color:var(--dim);font-weight:600}
+.badge{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.05em;padding:1px 6px;border-radius:3px;margin-right:4px;vertical-align:1px}
+.v{background:#173a2b;color:var(--ok)}.i{background:#3d3112;color:var(--inf)}.u{background:#3f1b17;color:var(--unk)}
+.sig{background:var(--code);border-left:3px solid var(--ac);padding:8px 12px;margin:6px 0 10px;font-family:Consolas,monospace;font-size:13px;overflow:auto}
+.note{border-left:3px solid var(--inf);background:#1f1b10;padding:7px 12px;margin:10px 0}
+.bad{border-left-color:var(--unk);background:#201211}
+.good{border-left-color:var(--ok);background:#0f1e17}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--dim)}
+a{color:var(--ac)}
+@media(max-width:800px){body{display:block}nav{position:static;width:auto;height:auto;max-height:50vh}main{padding:20px 16px 80px}}
+</style>
+</head>
+<body>
+<nav id="nav">
+<h1>Main Sequence<br>Developer Reference</h1>
+<input id="q" placeholder="Filter (e.g. warp, dock, chunk)..." autocomplete="off">
+</nav>
+<main id="main">
+
+<h2 id="overview">Overview</h2>
+<p>Reference for <b>Main Sequence Demo</b> (Steam, Unreal Engine 5.7, shipping build, IoStore, unencrypted) built from reverse engineering, UE4SS probes and the MiningBenchMod project (<code>&lt;repo&gt;</code>). It documents how the game simulation works, which classes, functions and input commands exist, what each one does, and how the mod uses them.</p>
+<div class="legend">
+<span><span class="badge v">VERIFIED</span>seen working in game / in logs</span>
+<span><span class="badge i">INFERRED</span>from decompile or reflection data, not run</span>
+<span><span class="badge u">UNKNOWN</span>open question</span>
+</div>
+<table>
+<tr><th>Item</th><th>Value</th></tr>
+<tr><td>Game dir</td><td><code>&lt;game dir&gt;</code> (Paks in <code>Content\Paks</code>; launch via <code>Windows\MainSequence.exe</code> only)</td></tr>
+<tr><td>Executable</td><td><code>MainSequence-Win64-Shipping.exe</code>, 149 200 896 bytes, image base <code>0x140000000</code>, no symbols</td></tr>
+<tr><td>Native module</td><td><code>/Script/MainSequence</code> (all gameplay logic is C++; Blueprints are thin shells)</td></tr>
+<tr><td>Mod loader</td><td>RE-UE4SS (experimental/zDEV, built at <code>cdbc0b66</code>), C++ mod <code>MiningBenchMod</code> + Lua mod <code>SandboxMenu</code></td></tr>
+<tr><td>Asset tooling</td><td>retoc (IoStore &harr; legacy, master build), FModel, UAssetGUI, UE 5.7.4 project <code>ue\MiningUnitUI</code> for the mod's UMG window</td></tr>
+<tr><td>RE tooling</td><td>Ghidra 12.2 + JDK 25 (portable, <code>&lt;ghidra dir&gt;</code>), custom headless scripts <code>&lt;ghidra work dir&gt;\scripts\Lean.java</code> (full auto-analysis OOMs at 28 GB, so import with <code>-noanalysis</code>)</td></tr>
+<tr><td>Mod version</td><td>0.3.0 (<code>mb_version.hpp</code>), source branch <code>main</code> (protected). ShipControl 0.3.1 (API 4), see <a href="#shipcontrol">ShipControl</a></td></tr>
+</table>
+
+<h3 id="arch-diagram">Big picture</h3>
+<pre>
+ Player / Mod                Local machine (every machine simulates the WHOLE world: deterministic lockstep)
+ ------------                ------------------------------------------------------------------------------
+ UI click / hotkey  ----->   DMSPlayerController  --AddInputCommand(receiverId, cmd)-->  input queue (0x768)
+ Lua / C++ mod      ----->   (SetThrottleInput, SetShipAutopilot, ...)                          |
+                                                                                  flushed + replicated (co-op)
+                                                                                               v
+                                                      sim objects (SaveableObject): DMSPlayerObject, DMSPlayerShipObject,
+                                                      SolarSystem, SolarSystemSector, Chunk, Dock, orders ...
+                                                                                               |
+                                                                           presentation layer (local only)
+                                                                                               v
+                                                      Actors: BP_Scout (ship visuals), BP_GenericResourceAsteroid_C, HUD
+</pre>
+<p>Key consequence: <b>input commands are the only way to change the simulation</b>. Writing a property on a sim object only changes your local copy. In co-op that desyncs. The mod therefore sends the same commands the UI does.</p>
+
+<!-- ============ ARCHITECTURE ============ -->
+<h2 id="architecture">Game architecture</h2>
+
+<h3 id="lockstep">Lockstep simulation &amp; co-op</h3>
+<span class="badge i">INFERRED</span>
+<p>Co-op is deterministic lockstep. Every machine runs the full sim, only inputs travel. Actor streaming (what you see) is purely local presentation. Rules for mods: <b>do not mutate sim state locally</b>, send input commands, keep logic deterministic. The mod must not interfere with co-op.</p>
+<h4>DMSPlayerController net RPCs</h4>
+<table>
+<tr><th>Function</th><th>Role</th></tr>
+<tr><td><code>Server_RequestJoin(InAccountOverride:Str)</code></td><td>client asks to join</td></tr>
+<tr><td><code>Server_NotifyClientReady</code>, <code>Server_PossessCharacter</code></td><td>join flow</td></tr>
+<tr><td><code>Server_ReceiveClientInput(UpdateIndex, NetPlayerInput)</code></td><td>client sends its input bundle for a frame</td></tr>
+<tr><td><code>Server_ValidateDeterminismResponse(Report)</code> / <code>Client_ValidateDeterminism(Checksum)</code></td><td>desync detection</td></tr>
+<tr><td><code>Client_AddRemotePlayer(NewRemotePlayerID, NewPlayerNickname, StartingFrame)</code></td><td>adds a remote sim player (PlayerObject + input stream, no controller/pawn)</td></tr>
+<tr><td><code>Client_ReceiveRemoteInput</code>, <code>Client_ReceiveExistingInput</code>, <code>Client_RemovePlayer</code>, <code>Client_SetPlayerStartFrame</code>, <code>Client_ResumeGame</code></td><td>input replication / lifecycle</td></tr>
+<tr><td><code>Client_ReceiveWorldTransferBunch</code></td><td>world save transfer to the joiner</td></tr>
+</table>
+<p>Props: <code>CurrentInputFrame</code>, <code>TargetInputDelay</code>, <code>MaxInputDelay</code>, <code>NetworkState</code>, <code>NetworkController</code>, <code>WorldTransferBunches</code>, <code>InputCommandBundles</code>, <code>AccountOverride</code>. <code>IsSinglePlayer()</code>.</p>
+
+<h3 id="fixedpoint">Fixed-point numbers &amp; coordinates</h3>
+<table>
+<tr><th>Type</th><th>Layout</th><th>Notes</th></tr>
+<tr><td><code>PNum</code></td><td>struct with one int32/int64 field <code>Value</code></td><td><span class="badge v">VERIFIED</span> 65536 raw = 1 metre (<code>g_raw_per_m</code>). Rock radii come out as exact 8 / 70 m. An early guess of 21845 was 3x wrong.</td></tr>
+<tr><td><code>PVector</code></td><td>X, Y, Z PNum</td><td>Location inside a chunk</td></tr>
+<tr><td><code>Quat</code></td><td>W, X, Y, Z PNum</td><td>divide by 65536 for a unit quaternion; identity = W 65536</td></tr>
+<tr><td><code>IntVector</code></td><td>X, Y, Z int</td><td>chunk coordinates</td></tr>
+<tr><td>Chunk size</td><td>2048 m (=134 217 728 raw per axis)</td><td><span class="badge v">VERIFIED</span> from a 270.9 km measurement. Used for km distance column.</td></tr>
+<tr><td>Actor floats</td><td><code>K2_GetActorLocation</code> etc.</td><td>UE units, 100 uu = 1 m</td></tr>
+</table>
+<div class="note"><b>Save-object <code>Location</code> is chunk-relative.</b> World position = <code>ChunkLocation * 134217728 + Location</code> (raw). Never measure distances from <code>Location</code> alone. The mod uses actor positions for local distances and absolute (chunk*134217728+loc) positions for sector-scale checks (<code>warp_check</code>, tolerance 6 553 600 raw = 100 m).</div>
+
+<h3 id="hierarchy">Class hierarchy</h3>
+<pre>
+Controller   BP_PlayerController_C &gt; DMSPlayerController &gt; DMSNetController &gt; PlayerController
+Pawn         BP_CameraPawn_C &gt; Pawn            (what Controller.Pawn returns; no movement component)
+Walking body BP_Character_C &gt; DMSCharacter &gt; DMSActorBase &gt; Actor     (NOT ACharacter: no CharacterMovement, no Jump)
+Ship (sim)   BP_NewShipObject_C / BP_PlayerShipObject_C &gt; DMSPlayerShipObject &gt; ... SaveableObject
+Ship visual  BP_Scout                         (receives OnJumpStartCharging / OnJumpStart / OnJumpEnd / UpdateJumpChargeProgress; cosmetic only)
+Console      BP_PilotConsoleObject            (components only; the ship's pilot seat)
+Player sim   DMSPlayerObject &gt; SaveableObject (PlayerID, Nickname, PilotedShip, CachedChunkLocation, ChunkLoadingDistance ...)
+World        SolarSystem &gt; SolarSystemSector, Chunk, AsteroidBelt, Dock objects
+Rock (sim)   SmallResourceAsteroidObject      (save object, ID = DMSActorBase.ObjectId of the actor)
+Rock (actor) BP_GenericResourceAsteroid_C &gt; DMSActorBase &gt; Actor
+</pre>
+<p><span class="badge v">VERIFIED</span> Ship and console Blueprints hold <b>no logic</b>: all jump/charge/fuel/autopilot code is native in <code>/Script/MainSequence</code>.</p>
+
+<h3 id="ids">Object IDs</h3>
+<p>Every <code>SaveableObject</code> has an int <code>ID</code> (and <code>ParentID</code>). The command system addresses sim objects by id (<code>receiver</code>). Ids seen:</p>
+<table>
+<tr><th>Id</th><th>What</th></tr>
+<tr><td>2325</td><td>player object / controller receiver (sample session)</td></tr>
+<tr><td>41536</td><td>pilot console id used in <code>SetPilotingInput</code> sample</td></tr>
+<tr><td>41529, 41627, 41707, 41787</td><td>Observator + Miners 1-3 (sample session)</td></tr>
+<tr><td>6</td><td>SolarSystem 6 (21 sectors)</td></tr>
+<tr><td>1008</td><td>SolarSystemSector "Rich Asteroid Field", chunk (-255,0,0), ParentID 6</td></tr>
+<tr><td>768, 1008, 1247, 1488</td><td>Rich Asteroid Fields</td></tr>
+<tr><td>265, 435, 602</td><td>Fractured fields</td></tr>
+<tr><td>1977-1981</td><td>Icy fields</td></tr>
+<tr><td>1728, 1969-1972</td><td>Asteroid Fields</td></tr>
+<tr><td>1909 / 1973</td><td>Trading Outpost / Relic Destroyer</td></tr>
+</table>
+
+<!-- ============ INPUT COMMANDS ============ -->
+<h2 id="commands">Input command system</h2>
+<p>All gameplay actions are <code>InputCommand</code> objects pushed to the controller's queue. They are created via <code>CreateInput*</code> static factories (or <code>NewObject</code> for native-only ones), then sent with <code>AddInputCommand</code>.</p>
+
+<h3 id="AddInputCommand">DMSPlayerController:AddInputCommand</h3><span class="badge v">VERIFIED</span>
+<div class="sig">AddInputCommand(ReceiverId:int, Cmd:InputCommand)   // native thunk 0x144211920 -> FUN_1442609d0</div>
+<p>Sets <code>cmd+0x38 = ReceiverId</code> and appends to the controller queue at <code>+0x768</code> (<code>AccumulatedPlayerInput</code>). The flush (<code>FUN_144265260</code>) <b>drops any command whose <code>cmd+0x28</code> type id is 0</b>, serialises the type id + payload and replicates it. The receiver id selects the target sim object: a ship id for ship commands, the player object id (2325) for player/map commands.</p>
+<div class="note">Commands created with a <code>CreateInput*</code> factory have the type id set. Commands built with <code>NewObject</code> (no factory exists) leave <code>+0x28 = 0</code> and are silently dropped unless the mod writes the id by hand (see <a href="#ShipMovementInputCommand">ShipMovementInputCommand</a>).</div>
+
+<h3 id="ViewInput">ViewInput <small>steering</small></h3><span class="badge v">VERIFIED</span>
+<div class="sig">ViewInput.CreateInputView(ControlMode=SHIP(1), ViewRotation)  -> AddInputCommand(PilotConsole id, cmd)</div>
+<p><code>ViewRotation</code> is an <b>aim offset relative to the ship nose</b>, not an absolute rotation. The ship turns at a rate growing with the offset; there is a <b>~7 deg dead zone</b>; <code>(0,0)</code> stops rotation. This is how the mod rotates unpiloted ships (<code>view_send</code>, <code>view_zero</code>, <code>zero_all</code>). The receiver is the ship's <code>PilotConsoleObject</code> (<code>pilot_console_of</code>).</p>
+
+<h3 id="SetThrottleInput">SetThrottleInput <small>controller, not a command</small></h3><span class="badge v">VERIFIED</span>
+<div class="sig">DMSPlayerController:SetThrottleInput(value:int)   // thunk 0x144213c40 -> FUN_144263ca0</div>
+<p>Only stores <code>ctrl+0x80c = value</code> and sets the dirty flag <code>ctrl+0x808</code>. The controller tick (<code>FUN_144261794</code>) turns a dirty input into a <code>ShipMovementInputCommand</code> addressed to the <b>PlayerObject id</b> (<code>cmd+0x38 = PlayerObject+0x30</code>). Per-frame state, not per-ship. Does not work for unpiloted ships (that is why the mod builds the command itself).</p>
+
+<h3 id="ShipMovementInputCommand">ShipMovementInputCommand <small>type id 0x3a</small></h3><span class="badge v">VERIFIED</span>
+<table>
+<tr><th>Field</th><th>Offset</th><th>Notes</th></tr>
+<tr><td><code>DeltaThrottle</code> int32</td><td>0x40</td><td>+1 / -1 = throttle step</td></tr>
+<tr><td><code>RotationImpulse</code> struct(3 ints)</td><td>0x44</td><td></td></tr>
+<tr><td><code>StrafeImpulse</code> struct</td><td>0x50</td><td></td></tr>
+<tr><td>type id (non-reflected int)</td><td>0x28</td><td>must be <b>0x3a</b>; the constructor leaves 0, flush drops it</td></tr>
+<tr><td>receiver id</td><td>0x38</td><td>set by <code>AddInputCommand</code></td></tr>
+</table>
+<p>There is no <code>CreateInput</code> factory for it. The mod does <code>NewObject(/Script/MainSequence.ShipMovementInputCommand)</code>, writes <code>DeltaThrottle</code> by reflection and the type id 0x3a at <code>+0x28</code> by raw pointer, then <code>AddInputCommand(shipId, cmd)</code> (<code>send_ship_throttle</code> in <code>mb_warpreal.hpp</code>). Ship handler: <code>FUN_144287a1b</code>. <b>No pilot check</b> in the handler, so an unpiloted ship accepts it. <span class="badge v">CONFIRMED</span> in game (commit 7d94fcb): this is what starts a warp charge.</p>
+
+<h3 id="ShipTeleportInput">ShipTeleportInput <small>warp / teleport</small></h3><span class="badge v">VERIFIED</span>
+<pre>ShipTeleportInput {
+  bSetTarget  = 1      // 1 = only set the jump target (game then charges + warps); 0/other combos = instant teleport
+  bClearTarget= 0
+  NewLocation = PVector{X,Y,Z .Value}      // fixed-point, chunk-relative
+  NewQuat     = {W=65536, X=0, Y=0, Z=0}
+  NewChunkLocation = IntVector
+  NewSolarSystem   = int (sector.ParentID)
+}   -> AddInputCommand(shipId, cmd)</pre>
+<p>The player's manual warp wraps it: <code>SetPilotingInput(receiver=2325, bNewPiloting=1, ConsoleID)</code> &rarr; <code>ShipTeleportInput(ship)</code> &rarr; <code>SetPilotingInput(bNewPiloting=0)</code>. With <code>bSetTarget=1</code> the ship gets <code>bJumpTargetSet=1</code> and the jump target fields, no movement yet. With the full sequence and no further commands the ship <b>teleports instantly and costs no warp fuel</b> (FUELWARP: consumed = no).</p>
+
+<h3 id="SetPilotingInput">SetPilotingInput</h3><span class="badge v">VERIFIED</span>
+<div class="sig">SetPilotingInput(receiver = player object id, bNewPiloting:bool, ConsoleID:int)</div>
+<p>Seats / unseats the player in a console. The "seat hack" (piloting an unpiloted ship by sending this with a ship's console id) works but the user dislikes it; removed in the final warp flow.</p>
+
+<h3 id="ShipFiringInput">ShipFiringInput</h3><span class="badge v">VERIFIED</span>
+<div class="sig">ShipFiringInput{bPrimary, bSecondary}  -> AddInputCommand(shipId)</div>
+<p>Fire groups. <b>Mining laser = primary, item scooper / tractor beam = secondary.</b> The mining cannon shares the primary group, so the mod fires the laser via its own weapon only. Writing the <code>bFiring</code> flag alone does <b>not</b> fire. Stop silences all weapons. Mining laser range 270 m, tractor 300 m (user-reported).</p>
+
+<h3 id="MapPinInputCommand">MapPinInputCommand</h3><span class="badge v">VERIFIED</span>
+<div class="sig">MapPinInputCommand{ObjectId = sector id, bShow, bHide, bDestroy}  -> AddInputCommand(2325)</div>
+<p>Right-click "mark" on a sector in the galaxy map. The mod hooks <code>AddInputCommand</code> (pre-hook, <code>mb_pin.hpp</code>) to store the last <code>bShow=1</code> pin id as <code>g_pinned_sector</code> (written to <code>MiningPinned.txt</code>). The hook compares class pointers only (no name strings, no logging) to stay cheap.</p>
+
+<h3 id="SetViewTarget">SetViewTarget</h3><span class="badge v">VERIFIED</span>
+<div class="sig">SetViewTarget(InViewTarget:Object)</div>
+<p>Galaxy map select/hover. Targets seen: <code>SolarSystemSector{ID,ParentID,ChunkLocation,HalfExtents(2,2,2),GenParams,Biome,GenerationID}</code>, <code>SolarSystem{DisplayName,WorldGenParams,StarGenParams,AsteroidBelts[]}</code>, asteroids, ships, stations.</p>
+
+<h3 id="SetDestinationTarget">SetDestinationTarget <small>J-warp window</small></h3><span class="badge v">VERIFIED</span>
+<p><code>WBP_WarpDestination</code> (opened by <code>IA_WarpJump</code> if <code>PilotedShip:CanWarp()</code>) row click &rarr; <code>SetDestinationTarget(SaveableObject = sector)</code> &rarr; calls <code>GetJumpArrivalLocation</code> &rarr; the ship gets <code>bJumpTargetSet=1</code>, <code>JumpTargetLocation</code>, <code>JumpTargetChunkLocation</code>. A <code>BPO_JumpTarget_C</code> object (parent = player 2325) is created with Location / ChunkLocation / SolarSystemID. The controller itself sends no warp command. The warp key only opens the window.</p>
+
+<h3 id="orders">Order commands</h3>
+<table>
+<tr><th>Command</th><th>Factory</th><th>Notes</th></tr>
+<tr><td><code>NewShipOrderInput</code></td><td><code>CreateInputNewShipOrder(InClass)</code></td><td>Creating a <code>DeliverOrder</code> alone does <b>not</b> move the ship (brief Update 24). Mod: <code>send_new_deliver_order</code>.</td></tr>
+<tr><td><code>UpdateShipOrderInput</code></td><td><code>CreateInputUpdateShipOrder(InTargetID, InItem, InComparison, InAmount)</code></td><td>sets dock / item / comparison / amount on an order (<code>send_update_order</code>, <code>send_update_order_dock</code>)</td></tr>
+<tr><td><code>DeleteShipOrder</code></td><td></td><td><code>send_delete_order</code></td></tr>
+<tr><td><code>SetShipAutopilot(ShipID, bool)</code></td><td>controller function</td><td>on/off</td></tr>
+<tr><td><code>SkipToOrder(ShipID, idx)</code></td><td>controller function</td><td>the player's dock flow = autopilot on + SkipToOrder(0) on the EXISTING order</td></tr>
+<tr><td><code>LogisticFilterInput</code></td><td><code>CreateInputLogisticFilter(InIndex, InItemStack{Item,Amount}, InAction, bInRemove)</code></td><td>Action LIMIT=0, BUFFER=1. Row flow: index N with empty item = new row, then item (amount 0), then amount, then action. <code>mb_filters.hpp</code>.</td></tr>
+</table>
+
+<h3 id="other-cmds">Other commands seen</h3>
+<p><code>ShipBoosting</code>, <code>Ability</code>, <code>Hotbar</code>, <code>SetPiloting(false,0)</code>, <code>SetJumpTarget</code>, <code>WarpJump</code> (hooks never fired in probes; the jump trigger is the throttle command, see <a href="#warp">Warp</a>).</p>
+
+<!-- ============ CLASS REFERENCE ============ -->
+<h2 id="classes">Class &amp; property reference</h2>
+
+<h3 id="DMSPlayerController">DMSPlayerController</h3>
+<table>
+<tr><th>Member</th><th>Offset</th><th>Notes</th></tr>
+<tr><td>PlayerObject</td><td>0x798</td><td>local DMSPlayerObject</td></tr>
+<tr><td>AccumulatedPlayerInput</td><td>0x768</td><td>command queue</td></tr>
+<tr><td>ShipMovementInput (struct) / dirty</td><td>0x808</td><td></td></tr>
+<tr><td>throttle int</td><td>0x80c</td><td>written by SetThrottleInput</td></tr>
+<tr><td>RotationImpulse / StrafeImpulse</td><td>0x810 / 0x81c</td><td></td></tr>
+<tr><td>ViewDistance</td><td>0x7b0</td><td>= 2 (<span class="badge i">INFERRED</span>)</td></tr>
+<tr><td>bChunksHidden</td><td>0x960</td><td></td></tr>
+<tr><td>PlayerCachedChunkLocation (IntVector)</td><td>0x964</td><td>overwritten by LoadChunks (do not write)</td></tr>
+<tr><td>CurrentLoadedChunks TArray / Set</td><td>0x970 / 0x980</td><td>125 entries normally</td></tr>
+<tr><td>ScannableHUDMarkers</td><td></td><td>the game's V-scan list; the mod's rock list source</td></tr>
+<tr><td>CharacterInputEnabled</td><td></td><td>bool</td></tr>
+</table>
+<p>Functions: <code>AddInputCommand</code>, <code>SetThrottleInput</code>, <code>SetShipAutopilot</code>, <code>SkipToOrder</code>, <code>LoadChunks()</code>, <code>UnloadChunks()</code>, <code>SetLocalPlayerChunk(obj)</code>, <code>FixedUpdate()</code>, <code>UpdateSolarLocation()</code>, <code>IsSinglePlayer()</code>. Input actions: <code>IA_Throttle</code>, <code>IA_WarpJump</code> (ship warp, not a body jump).</p>
+
+<h3 id="DMSPlayerShipObject">DMSPlayerShipObject <small>the ship</small></h3>
+<table>
+<tr><th>Property</th><th>Offset</th><th>Notes</th></tr>
+<tr><td>Health</td><td>0x2e8</td><td>int (e.g. 350/350, MaxHealth 500). <code>Hull.Value</code> raw = hp*65536. <code>GetCurrentHull</code>. Shields 0 on these ships.</td></tr>
+<tr><td>FlightModel</td><td>0x4e0</td><td>ptr, <code>DAT_SmallShipFlightModel</code></td></tr>
+<tr><td>Throttle</td><td>0x4e8</td><td>int clamped -10..10; cooldown <code>LastThrottleUpdateFrame</code> 0x4ec</td></tr>
+<tr><td>bAutopilot</td><td>0x5e8</td><td><span class="badge i">INFERRED</span></td></tr>
+<tr><td>CurrentOrderIndex / Orders</td><td>0x5ec / 0x5f0</td><td></td></tr>
+<tr><td>bJumpTargetSet / bAlignedWithJumpTarget / bInsufficientWarpFuel</td><td>0x668 / 0x669 / 0x66a</td><td></td></tr>
+<tr><td>JumpTargetID</td><td>0x66c</td><td></td></tr>
+<tr><td>bTravelling</td><td>0x670</td><td></td></tr>
+<tr><td>JumpProgress / JumpArrivalProgress</td><td>0x678 / 0x67c</td><td></td></tr>
+<tr><td>ChargeToJump / RequiredChargeToJump</td><td>0x68c / 0x690</td><td>RequiredChargeToJump = 30</td></tr>
+<tr><td>JumpAnimProgress</td><td>0x694</td><td>0 = idle, &ge;1 = charging (tick increments)</td></tr>
+<tr><td>JumpTargetLocation / Chunk / SolarSystemId</td><td>0x6bc / 0x6c8 / 0x6d4</td><td></td></tr>
+<tr><td>WarpDrive (ptr) / WarpDriveID</td><td>0x7e0 / 0x7e8</td><td></td></tr>
+<tr><td>Dock / DockID / TargetDockID</td><td>0x898 / 0x8a0 / 0x8a4</td><td></td></tr>
+<tr><td>bDockingAutopilot</td><td>0x8a8</td><td>docking autopilot active</td></tr>
+<tr><td>DockTargetLocation / Chunk / Quat</td><td>0x8ac / 0x8b8 / 0x8c4</td><td></td></tr>
+<tr><td>Pilot / PilotID</td><td>0x970 / 0x978</td><td>PilotID == controller id means the player flies it</td></tr>
+<tr><td>solar system id / chunk</td><td>0xa0 / 0x94</td><td>by usage</td></tr>
+</table>
+<p>Functions: <code>CanWarp()</code>, <code>GetJumpCost(...)</code>, <code>GetAvailableJumpFuel()</code>, <code>GetJumpArrivalLocation(...)</code>, <code>IsShipInCombat()</code>, <code>GetCurrentHull()</code>. Props: <code>TargettedBy[]</code> (enemies targeting the ship = early warning), <code>DamageState.MinorDamage</code> (counter rising with hits), <code>DistanceToTarget</code> (polled for autopilot), <code>LogisticFilters</code>, <code>Weapons</code>, <code>Subobjects</code>, <code>BuildingBlocks</code>, <code>Target</code>.</p>
+
+<h3 id="FlightModel">FlightModel <small>DAT_SmallShipFlightModel</small></h3>
+<table>
+<tr><th>Property</th><th>Offset</th></tr>
+<tr><td>WarpFuelConsumption</td><td>0xc0 <span class="badge u">UNKNOWN</span> not used by cost code</td></tr>
+<tr><td>JumpAnimLength</td><td>0xc4</td></tr>
+<tr><td>WarpArrivalDistance</td><td>0xc8</td></tr>
+<tr><td>MinChunkDistanceToJump</td><td>0xd4</td></tr>
+<tr><td>RequiredAlignmentToJump</td><td>0xd8 (dot product threshold)</td></tr>
+<tr><td>RequiredChargeToJump</td><td>0xdc</td></tr>
+<tr><td>throttle cooldown frames</td><td>0x30 (name unknown)</td></tr>
+</table>
+
+<h3 id="WarpDrive">WarpDrive</h3>
+<p>Offsets: fuel item <code>+0x1b0</code>, fuel stats array <code>+0x1c0</code> (16-byte <code>WarpFuelStats</code> entries), secondary containers <code>+0x1e8 / +0x1f8</code>, inventory component <code>+0x1f0 -&gt; +0x68</code>. <b>Fuel = items in the drive's own inventory</b> (not loose cargo). Sample: <code>GetAvailableJumpFuel</code> 100 / 50.</p>
+
+<h3 id="DMSPlayerObject">DMSPlayerObject</h3>
+<p>Fields: <code>PlayerID, UserId, Nickname, bDead, Faction, CurrentChunk, bLocal, PilotedShipID, PilotedShip, Character, Controller, InputView, SpectatorView, ChunkLoadingDistance (0x104, =2), CachedChunkLocation, bHasRefreshedLocalChunks</code>. Chunk location at <code>+0x94</code> (the streaming source), solar system id at <code>+0xa0</code>, registry at <code>+0x28</code>, id at <code>+0x30</code>.</p>
+
+<h3 id="DMSCharacter">DMSCharacter <small>walking body</small></h3>
+<p>Fn: <code>SetCharacterLocation(NewLocation, bInterp)</code>, <code>ApplyLocalMovement(Delta)</code>, <code>PredictMovement(DeltaSeconds, Input, ViewRotation)</code>, <code>InterpolateMovement</code>, <code>SetLookRotation</code>, <code>GetDeltaMovementInput</code>. Props: <code>bMoving, MovementDelta, PredictedLocation, LocalLocation, LocalEnv, MovementInterp</code>; <code>BP_Character_C</code>: <code>Speed, Sprinting, Sitting, Capsule, Char_Root</code>. Get via <code>FindFirstOf("DMSCharacter")</code>.</p>
+<div class="note bad"><b>Space jump abandoned.</b> No CharacterMovement / Jump. <code>SetCharacterLocation({X={Value=..},..}, false)</code> works but needs ~70000 units to clear a block and landing is unreliable (the sim keeps its own Z). Code removed (commits 1d704fa..8de1f80, impl at 7683ba7).</div>
+
+<h3 id="SolarSystem">SolarSystem / SolarSystemSector / Chunk</h3>
+<table>
+<tr><th>Class</th><th>Fields</th></tr>
+<tr><td>SolarSystem</td><td><code>ID, DisplayName, WorldGenParams{ResourceAbundance, ResourceRichness, EnemyLevel}, StarGenParams, AsteroidBelts[], ChunkMap</code> (TMap IntVector&rarr;Chunk* at <code>S+0xe0</code>), <code>ChunkSaveList, MacroChunkMap, SpawnChunk</code></td></tr>
+<tr><td>SolarSystemSector</td><td><code>ID, ParentID (= system id), ChunkLocation, HalfExtents (2,2,2), GenParams, Biome, GenerationID</code>; fns <code>GetCenterChunk(), GetDisplayName(), GetSolarSystem()</code></td></tr>
+<tr><td>SectorGenParams (data asset)</td><td><code>ResourceRichness[] {Item, Amount}</code> (Rich field: 6 entries, amounts 3,3,3,3,1,1; plain field: 4 x 1), <code>ThreatLevel</code> (1 or 2), <code>WarpArrivalDistance</code> (Rich 1008: 91 750 400), <code>Biome{Features, MacroFeatures}</code></td></tr>
+<tr><td>AsteroidBelt</td><td><code>SectorGenParams[], Distance</code></td></tr>
+<tr><td>Chunk</td><td><code>ChunkSeed, DynamicObjectIDs, DetailLevels, Location, Colliders, ExtrudingColliders, DynamicColliders, Biome, BiomeStrength, bWarpTraversable, bGenerated, bLoaded</code>; raw <code>+0x70</code> object array, <code>+0xa0</code> applied level, <code>+0xa4</code> target level, <code>+0xfd</code> generated flag</td></tr>
+</table>
+<p>There is no "Territory" class. Unvisited sectors are fully readable (<code>SECTOR-LIST</code>: 21 sectors in system 6). Item names in <code>ResourceRichness</code> come out empty via <code>DisplayName</code>; use the item's <code>GetName()</code> (e.g. <code>ITEM_CobaltOre</code>), which the mod's <code>item_name</code> / <code>ore_label</code> do.</p>
+
+<h3 id="rocks">Rocks: SmallResourceAsteroidObject &amp; BP_GenericResourceAsteroid_C</h3>
+<table>
+<tr><th>Save object field</th><th>Offset</th></tr>
+<tr><td>DamageToMine / Damage</td><td>+0x100 / +0x104</td></tr>
+<tr><td>ResourceItems (array)</td><td>+0x108</td></tr>
+<tr><td>FloatingOreClass</td><td>+0x118</td></tr>
+<tr><td>Miner / MinerID / bOccupied / bMineable</td><td>+0x120 / +0x128 / ...</td></tr>
+</table>
+<p>Functions: <code>GetRadius</code> (raw; 8 m or 70 m), <code>GetItemStack</code>, <code>GetMineable(Radius, Items)</code>, <code>IsEmpty</code>, <code>IsOccupied</code>, <code>SetRadius</code>. Gen data: <code>HealthPerOre, ItemsPerFloatingOre, ResourceMaxHealth, ResourceRadius, ThreatPerItem</code>. Actor: ore via <code>BPI_HUDMarkerActor.GetScanItem(Item)</code>, id = <code>DMSActorBase.ObjectId</code>, <code>SetAsteroidData(InData{ISMComponent, Mesh, InstanceObjects, Scale, MaxVisibleZoom})</code>. ~39 000 rocks exist as save objects in the demo world; actors only exist where chunks are loaded.</p>
+
+<!-- ============ SYSTEMS ============ -->
+<h2 id="systems">Systems</h2>
+
+<h3 id="warp">Warp / jump</h3>
+<h4>Native rules (Ghidra)</h4>
+<p><span class="badge i">INFERRED</span> from decompile, <span class="badge v">CONFIRMED</span> in game for the final flow.</p>
+<pre>
+ChangeThrottle(ship, delta, bForce)           // FUN_144283910
+  Health &lt; 1                          -> return
+  docked (Dock, flag bit30 clear)     -> return
+  !bForce: if bAutopilot return; bDockingAutopilot = 0
+  bTravelling: if delta &gt;= 0 return; else JumpAnimProgress = 1 (exit-warp)
+  cooldown: frame - LastThrottleUpdateFrame &lt;= FlightModel[0x30] -> return
+  if no WarpDrive or !bJumpTargetSet:  Throttle = clamp(Throttle + delta, -10, 10)   // normal flying
+  else (jump target set):               // Throttle is NOT touched
+      if delta &lt; 1 or !bAligned return
+      if JumpAnimProgress == 0 and WarpDrive:
+          cost = GetJumpCost(ship, JumpTargetLocation, Chunk, SolarSystemId)
+          if cost &lt;= GetFuel(WarpDrive): ConsumeFuel(WarpDrive, cost); OnJumpStartCharging; JumpAnimProgress = 1
+
+ship tick: if JumpAnimProgress &gt; 0: JumpAnimProgress++; UpdateJumpChargeProgress(...)
+           when JumpAnimProgress &gt;= RequiredChargeToJump -> FUN_144286920 (start real warp, OnJumpStart)
+           if bJumpTargetSet and JumpAnimProgress == 0:
+               bInsufficientWarpFuel = GetFuel &lt; GetJumpCost ; bAligned = dot(forward, dirToTarget) &gt; RequiredAlignmentToJump
+</pre>
+<ul>
+<li><b>No pilot is required.</b> Requirements: Health&gt;0, not docked, not on autopilot, not travelling, WarpDrive present, <code>bJumpTargetSet</code>, <code>bAligned</code>, fuel &ge; cost, throttle cooldown elapsed, a +1 throttle <i>command</i>.</li>
+<li><b>Fuel</b> is removed in <b>one lump at charge start</b> (nothing at arrival). <code>GetJumpCost</code> = length of the fixed-point delta vector (chunk delta*65536 + loc) scaled by a constant, &gt;&gt;16, minimum 1 (measured cost 5). It does not use <code>FlightModel.WarpFuelConsumption</code>. Mod rule: 1 warp-fuel item = 50 km; drive max 100.</li>
+<li><b>Autopilot jumps by itself</b> (<code>FlyTowards</code> FUN_144285240) only to a <i>dock</i> object (<code>order.Dock</code> / <code>TargetDockID</code>); the solar system comes from the dock object. No sector or map-pin target feeds it. It sets the jump target ~7 s after autopilot on and sends no command. <code>pos = tgt - dir * FlightModel.WarpArrivalDistance</code>. Same fuel check/consume as above. So dock trips need no mod warp code.</li>
+<li><b>Arrival point</b> per sector is ~deterministic: fixed spot at distance <code>WarpArrivalDistance</code> (Rich 1008: 91.75M raw) with ~4000 raw jitter.</li>
+</ul>
+
+<h4>Final mod flow (variant "e", <code>warp_real_cmd</code>, commit 7d94fcb + ef7b1a8)</h4>
+<ol>
+<li>Undock first if docked (<code>job_start undock</code>); queue behind other warping ships (<code>g_wr_wait</code>, one <code>g_wr</code> state at a time).</li>
+<li><code>ShipTeleportInput{bSetTarget=1, sector arrival, sector chunk, sector.ParentID}</code> &rarr; ship has a jump target.</li>
+<li>Own auto-aim (<code>wr_e_aim</code>): position delta rotated by the ship quaternion &rarr; <code>view_send</code> aim offset until <code>bAlignedWithJumpTarget=1</code>.</li>
+<li>Build <code>ShipMovementInputCommand{DeltaThrottle=+1}</code> with type id 0x3a, <code>AddInputCommand(shipId)</code> (<code>send_ship_throttle</code>).</li>
+<li>The game charges (JumpAnimProgress 1&rarr;30), consumes drive fuel, warps. Timeouts 60 s (<code>wr_start</code>) / 90 s (mining). <code>warp_cancel(sid)</code> aborts and clears the queue (STOP ALL).</li>
+</ol>
+<div class="note good"><b>Instant fallback</b> <code>warp_sector:&lt;id|pinned&gt;</code> (<code>mb_warp.hpp</code>) does the teleport without fuel or travel; kept for the Dev Menu only. <code>warp_check</code> verifies the new absolute position 1.5 s later and retries once with the SetPiloting wrapper.</div>
+<h4>Failed warp attempts <small>(do not repeat)</small></h4>
+<table>
+<tr><th>Variant</th><th>Idea</th><th>Result</th></tr>
+<tr><td>a</td><td>order class to jump</td><td>no such order class</td></tr>
+<tr><td>b / c</td><td>write jump props locally / BPO_JumpTarget target</td><td>local-only, no effect</td></tr>
+<tr><td>d</td><td>fake dock order to a sector</td><td>server ignores non-dock targets</td></tr>
+<tr><td>f / g / h</td><td>autopilot Target + TargetId</td><td>autopilot only goes to dock orders</td></tr>
+<tr><td>i</td><td>delete orders then aim</td><td>aim then stops</td></tr>
+<tr><td>write <code>Throttle</code> prop</td><td>"set throttle to charge"</td><td>can never start charge: the +1 command does (Throttle untouched in the jump branch)</td></tr>
+<tr><td>seat hack</td><td>SetPilotingInput into the unpiloted ship</td><td>works, but user dislikes it, removed</td></tr>
+</table>
+
+<h3 id="docking">Docking, orders, autopilot</h3>
+<ul>
+<li><span class="badge v">VERIFIED</span> The player's dock flow: <code>SetShipAutopilot(ship, true)</code> + <code>SkipToOrder(ship, 0)</code> on the existing <b>DeliverOrder</b>. An order created with <code>NewShipOrderInput</code> alone does not move the ship.</li>
+<li><code>DeliverOrder</code>: <code>Dock, DockID, WaitConditions[]</code>; tick <code>FUN_144298b60</code> uses <code>FlyTowards</code> (dock approach), docks on arrival via <code>FUN_14428c350</code>. <code>WaitOrder</code> / <code>WaitForTimeOrder</code> never fly.</li>
+<li>Mod job layer (<code>mb_dockjob.hpp</code>): one job per ship: <code>dock_mining</code> (unload), <code>dock_refuel</code>, <code>dock_auto</code>, <code>undock</code>. Stages 3: clear orders, build the refuel/unload list via <code>ob_*</code> (<code>mb_orders.hpp</code>) and filters via <code>pf_*</code> (<code>mb_filters.hpp</code>). Undock uses the old "reuse path" with a leave-dock watch (<code>undock_tick</code>).</li>
+<li><b>Busy docks</b>: occupancy is derived (<code>dock_busy</code>: another ship has that DockID/Dock or a job targets it). Status "Waiting for dock", a job still blocked by a busy dock after 30 s ends with "waiting dock". Occupancy exported to the UI (<code>dock_occ_write</code>).</li>
+<li><b>Dock time limit</b> (<code>dock_hold_limit</code>, default 300 s, 0 = off): on hit, <code>MS_DLWAIT</code> retry: undock + 30 s wait + redo the same trip kind, up to <code>MINE_DOCK_RETRIES=10</code>; the 11th hit halts non-error ("Dock time limit reached 10 times, undocked, idle").</li>
+<li>Dock names: <code>DisplayName</code> TextProperty (game-made docks have an empty <code>Name</code>). <code>dock_id</code> can be a number or a name.</li>
+<li>Game windows: <code>WBP_ShipAutopilot_C</code> opens natively via <code>ShowWidget(...)</code>.</li>
+</ul>
+
+<h3 id="mining">Mining</h3>
+<ul>
+<li><b>Rock list</b> = <code>DMSPlayerController.ScannableHUDMarkers</code> (V-scan). Cached and refreshed every 5-10 s: looping <code>FindAllOf</code> or reflecting every rock each second freezes the game. Cached actor pointers can be freed by streaming &rarr; validate with <code>actor_ok()</code> before touching.</li>
+<li><b>Fallback list</b> (<code>rock_fallback_merge</code>): <code>FindAllOf(BP_GenericResourceAsteroid_C)</code> when a belt seek requested it (6 s window, at most every 5 s). Residual risk: pointers reused up to 5 s can be freed.</li>
+<li><b>Approach</b>: <code>face_rock</code> then <code>approach_rock</code>, run by ShipControl (<a href="#sc-move">move jobs</a>): throttle steps by remaining distance, brake, stop when surface distance reaches <code>mining_distance</code>. <code>mb_steer.hpp</code> starts the job and keeps a shadow record per ship (<code>g_mvs</code>) and <code>g_sel_rocks</code>. Speed abort: ShipControl's guard (<code>SC_SPEED_ABORT</code> 1.1), the job ends with <code>error: ABORT speed v/lim=..</code>. Rock contention between ships is allowed; a lost rock = free retry.</li>
+<li><b>Weapons</b> (<code>mb_weapons.hpp</code>): <code>set_all_firing</code>, <code>fire_input(group)</code>, <code>class_firing</code>. Laser primary, scooper secondary.</li>
+<li><b>Loop</b> (<code>mb_mining.hpp</code>): see state machine below. Row logic: each queue row <code>ITEM:n</code> = target ore mined (<code>got</code> counter), <code>n=0</code> unlimited (until cargo full). Dock only on cargo full or fuel low. Cargo % excludes fuel slots.</li>
+</ul>
+
+<h3 id="chunks">Chunk streaming &amp; chunk hold</h3>
+<span class="badge v">VERIFIED</span>
+<p>Rocks are actors; actors exist only for loaded chunks. <b>The only streaming source is the local player</b>: <code>DMSPlayerController.LoadChunks()</code> (native <code>FUN_144212f00</code>) centres on <code>PlayerObject+0x94</code> with radius <code>ViewDistance</code> (2 = 5&sup3; = 125 chunks):</p>
+<ol>
+<li><code>S = FUN_14425f2e0(PlayerObject)</code> (the SolarSystem sim object via registry <code>P+0x28</code>, key <code>P+0xa0</code>).</li>
+<li>Every chunk in <code>CurrentLoadedChunks</code> gets level 0.</li>
+<li>The cube C&plusmn;R gets level 1 if Chebyshev distance &le; 1, else level 2.</li>
+<li>If <code>bChunksHidden==0</code>, each chunk is applied and level-0 ones pruned; finally writes <code>PlayerCachedChunkLocation = C</code>.</li>
+</ol>
+<table>
+<tr><th>Native</th><th>RVA</th><th>Role</th></tr>
+<tr><td>get_system(obj)</td><td>0x425f2e0</td><td>object &rarr; SolarSystem*</td></tr>
+<tr><td>SetLevel(S, &amp;chunkKey, level)</td><td>0x42512e0</td><td>if chunk in ChunkMap and <code>+0xfd != 0</code>: <code>chunk+0xa4 = level</code></td></tr>
+<tr><td>Apply(S, &amp;chunkKey)</td><td>0x424cbc0 (&rarr; 0x424d400)</td><td>if applied(+0xa0) != target(+0xa4): level 0 despawns, 1/2 create objects; applied = target</td></tr>
+</table>
+<p><b>Chunk hold</b> (<code>mb_chunkhold.hpp</code>, commit d70be9a) uses exactly SetLevel+Apply to keep a 3&times;3&times;3 cube loaded around a far AI ship: 0 &rarr; 316 rocks within 1 s, stable, no crash, <code>CurrentLoadedChunks</code> stays 125.</p>
+<div class="sig">chunk_hold_update(sid, ship) &nbsp;| chunk_hold_release(sid) &nbsp;| chunk_hold_tick(sid) &nbsp;| chunk_hold_settling(sid) &nbsp;| chunk_hold_keep_only(sids) &nbsp;| chunk_hold_release_all()</div>
+<ul>
+<li>Never for the ship the player flies; no hold within <code>CH_NEAR_CH</code> (5) chunks of the player in the same system; the player's own zone (&plusmn;2) is never set or cleared; per-chunk refcount; cap 150 chunks.</li>
+<li><b>Safety</b>: exe size 149 200 896 and FNV-1a hashes of 4 KB at each RVA (<code>0x425f2e0 0x7a5cc955385905fc</code>, <code>0x42512e0 0xcd568e69c197486e</code>, <code>0x424cbc0 0xa7d5bf1b9846e2b0</code>) must match; every native call under SEH; any failure releases all and disables the feature for the session (<code>CHUNKHOLD</code> log). Called from the game thread only (never from delayed Lua callbacks).</li>
+<li>Belt counters wait 4 s after a set so the actors can appear. Forced rock passes at +1 s and +3 s.</li>
+</ul>
+<h4>Dead ends</h4>
+<table>
+<tr><th>Attempt</th><th>Why it fails</th></tr>
+<tr><td>write <code>ship.bForceLoadChunks</code></td><td>never read by the loader</td></tr>
+<tr><td>write <code>controller.PlayerCachedChunkLocation</code> + <code>LoadChunks()</code></td><td>LoadChunks recomputes the centre from the PlayerObject and overwrites the field (LOADTEST negative)</td></tr>
+<tr><td>fake / second PlayerObject</td><td>nothing iterates players; a sim mutation risks desync</td></tr>
+<tr><td>raise ViewDistance / ChunkLoadingDistance</td><td>cube explodes at 270 km</td></tr>
+<tr><td>pawn / camera / view target tricks</td><td>LoadChunks reads none of them</td></tr>
+</table>
+
+<h3 id="fuel-damage">Refuel, cargo &amp; flee</h3>
+<ul>
+<li><b>Fuels / ores</b> are item ids shared by INI, item objects and Lua UI (<code>docks.txt</code>/<code>items.txt</code>); cargo capacity unknown (probe idea only).</li>
+<li><b>Flee on damage</b> (<code>flee_now</code>): hull value drop (350&rarr;320 seen; 206&rarr;202 triggers) halts the ship and goes home; idle ships check hull in step 0 after <code>MINE_FLEE_GRACE_S</code>; skipped when the player flies the ship (<code>player_flies</code>: <code>PilotID == controller id</code>, partly <span class="badge u">UNVERIFIED</span>). <code>IsShipInCombat()</code> and <code>TargettedBy</code> give early warning; shields are 0 on these ships. HALT happens at trip end (after unload).</li>
+<li><b>Belt choice</b> (<code>belt_target</code>): same system only, ore must exist in the sector, score = squared chunk distance; current sector and an explicit sector id win; AUTO is the default.</li>
+</ul>
+
+<!-- ============ MOD ============ -->
+<h2 id="mod">MiningBenchMod (C++ UE4SS mod)</h2>
+<p>Engine package is Fleet (module <code>mine</code> = the former MiningBenchMod mining loop). Data files and <code>MiningBench.ini</code> live in <code>Mods/MSFleet/dlls</code> (Fleet shares no file with any other mod). The standalone mining mod is detected by module path only (<code>mb_is_standalone_path</code>); while it is online the Mine role is refused. ShipControl owner is <code>fleet</code> (API 5 owner-scoped exports).</p>
+<p><b>Needs ShipControl 0.3.1 (API 4) and MSCore 0.8.15 (API 16, rock registry).</b> Every ship move, the speed guard and the bubble ladder run in ShipControl. Without it, Start and Collect refuse (see <a href="#sc-policy">ShipControl fail-closed policy</a>). The mining side keeps the mining facts: docks, jobs, cargo and the beam hold.</p>
+<p>Header-only split, one responsibility per file, each starting with a banner (WHAT / WHY / DEPENDS ON / USED BY / GAME FACTS). No game SDK headers: every field and function is found by reflection name. Include order (dependency order, <code>dllmain.cpp</code>): <code>mb_version, mb_common, mb_wd_logic, mb_pattern, mb_compat, mb_config, mb_ue, mb_mscore, mb_math, mb_docks, mb_docktags, mb_ships, mb_weapons, mb_orders, mb_filters, mb_cmdstate, mb_rocks, mb_registry, mb_shipctl, mb_steer, mb_net, mb_dockjob, mb_pin, mb_warp, mb_warpreal, mb_belt, mb_mining, mb_bubble, mb_chunkhold, mb_devcmd, mb_testcmd, mb_watchdog, mb_compat_run</code>; <code>dllmain.cpp</code> is only the entry point and the tick glue.</p>
+
+<h3 id="files">Source map</h3>
+<table>
+<tr><th>File</th><th>Lines</th><th>What</th></tr>
+<tr><td><code>mb_common.hpp</code></td><td>226</td><td>includes, globals, string/file/log helpers, <code>alive()</code>, <code>log_line</code> (keep-list: lines only logged if they contain a keep word or debug is on)</td></tr>
+<tr><td><code>mb_config.hpp</code></td><td>515</td><td><code>Config</code>, <code>MiningBench.ini</code> parse + hot reload, per-ship <code>[ship.&lt;id&gt;]</code> overrides via <code>eff_cfg(sid)</code></td></tr>
+<tr><td><code>mb_ue.hpp</code></td><td>586</td><td>reflection plumbing: property get/set, PNum/PVector/Quat readers, ProcessEvent calls, struct dumps, inventory totals</td></tr>
+<tr><td><code>mb_math.hpp</code></td><td>75</td><td>quaternion/vector helpers, no UE calls</td></tr>
+<tr><td><code>mb_docks.hpp</code></td><td>222</td><td>dock + item lookup, <code>docks.txt</code>/<code>items.txt</code>, MiningBeacon finder</td></tr>
+<tr><td><code>mb_net.hpp</code></td><td>348</td><td>dock network: one queue per dock, reservations, holding slots, <code>NetDocks.txt</code> / <code>NetShips.txt</code></td></tr>
+<tr><td><code>mb_ships.hpp</code></td><td>196</td><td>bench-ship scan, <code>ships.txt</code>, one-shot cleanup of old orders/beacons</td></tr>
+<tr><td><code>mb_weapons.hpp</code></td><td>125</td><td>weapon lookup and firing</td></tr>
+<tr><td><code>mb_orders.hpp</code></td><td>411</td><td>AddInputCommand wrapper, order creation, <code>OrderBuild</code> step machine <code>ob_*</code></td></tr>
+<tr><td><code>mb_filters.hpp</code></td><td>214</td><td>logistic filters <code>pf_*</code></td></tr>
+<tr><td><code>mb_cmdstate.hpp</code></td><td>112</td><td>command poller state, <code>DockJob</code>, MiningCmd.txt reader</td></tr>
+<tr><td><code>mb_rocks.hpp</code></td><td>511</td><td>rock list, aim frame, picking</td></tr>
+<tr><td><code>mb_shipctl.hpp</code></td><td>387</td><td>loads ShipControl (<code>sc_api.h</code>), claims / releases ships for owner <code>mining</code>, SC_watch / SC_zero / move / bubble wrappers, host callbacks setup, <code>SC_NEED_TEXT</code></td></tr>
+<tr><td><code>mb_steer.hpp</code></td><td>533</td><td>move job start / finish / tick (dual wrapper: the job runs in ShipControl), speed monitor readers (<code>spd_update_sc</code>, <code>spd_get</code>), <code>zero_all</code> / <code>zero_all_dual</code>, ShipControl host callbacks (<code>sc_host_*</code>). Steering, aim and speed sampling moved to ShipControl</td></tr>
+<tr><td><code>mb_dockjob.hpp</code></td><td>457</td><td>dock/undock jobs, occupancy</td></tr>
+<tr><td><code>mb_pin.hpp</code></td><td>64</td><td>map pin hook</td></tr>
+<tr><td><code>mb_warp.hpp</code></td><td>499</td><td>instant warp, arrival math, jump cost</td></tr>
+<tr><td><code>mb_warpreal.hpp</code></td><td>359</td><td>real warp (variant e)</td></tr>
+<tr><td><code>mb_belt.hpp</code></td><td>263</td><td>sector read, belt target, <code>Sectors.txt</code></td></tr>
+<tr><td><code>mb_mining.hpp</code></td><td>1102</td><td>the mining loop state machine + status files</td></tr>
+<tr><td><code>mb_bubble.hpp</code></td><td>453</td><td>mining's answers to the ShipControl bubble ladder (<code>sc_host_first_blocker</code>, <code>sc_host_bubble_profile</code>, <code>sc_host_on_bubble</code>, <code>sc_host_near_rock</code>), <code>beam_tick</code> (laser hold), <code>bubble_status</code> / <code>bubble_sim</code> dev commands. Holds no bubble state</td></tr>
+<tr><td><code>mb_chunkhold.hpp</code></td><td>496</td><td>far-chunk streaming</td></tr>
+<tr><td><code>mb_testcmd.hpp</code></td><td>1163</td><td>command poller + dispatcher (<code>run_cmd</code>)</td></tr>
+</table>
+
+<h3 id="funcs">Function reference</h3>
+
+<h4>mb_ue.hpp <small>reflection helpers</small></h4>
+<table>
+<tr><th>Function</th><th>Does</th></tr>
+<tr><td><code>first_of(cls)</code> / <code>find_by_id(cls, id)</code></td><td>first object of class / object whose <code>ID</code> property equals id (cached lookups, <code>cached_ok</code>)</td></tr>
+<tr><td><code>obj_id(o)</code>, <code>obj_display(o)</code>, <code>read_text_prop</code></td><td>save id / display name (<code>DisplayName</code> TextProperty, fallback <code>GetDisplayName</code>)</td></tr>
+<tr><td><code>get_int_prop / set_int_prop / get_bool_prop / set_bool_prop / get_obj_prop</code></td><td>named property access</td></tr>
+<tr><td><code>pnum_prop</code>, <code>call_pnum</code>, <code>call_int</code>, <code>call_text</code>, <code>call_struct_text</code></td><td>read PNum props / call getter UFunctions</td></tr>
+<tr><td><code>get_loc</code>, <code>quat4</code>, <code>pvec_text</code>, <code>pvec_set_axis</code></td><td>position / rotation readers and writers</td></tr>
+<tr><td><code>put(fn, buf, name, src, n)</code></td><td>write a parameter into a ProcessEvent buffer</td></tr>
+<tr><td><code>inv_total(ship, item)</code></td><td>count of an item in the ship inventory</td></tr>
+<tr><td><code>count_bench(ship, prop)</code></td><td>number of MiningBench blocks (BuildingBlocks or Subobjects)</td></tr>
+<tr><td><code>actor_vec_call</code>, <code>rot_zero</code>, <code>dump_struct*</code>, <code>type_text</code></td><td>misc</td></tr>
+</table>
+
+<h4>mb_orders.hpp</h4>
+<table>
+<tr><th>Function</th><th>Does</th></tr>
+<tr><td><code>add_input(receiver, cmd, err)</code></td><td>calls <code>AddInputCommand</code> on the controller</td></tr>
+<tr><td><code>send_new_order / send_new_deliver_order / send_update_order / send_update_order_dock / send_delete_order</code></td><td>order command senders</td></tr>
+<tr><td><code>order_by_id</code>, <code>obj_arr</code></td><td>find an order in <code>ship.Orders</code></td></tr>
+<tr><td><code>dock_leg_start(ship, pfx, err)</code></td><td>start a dock leg via existing DeliverOrder</td></tr>
+<tr><td><code>set_autopilot(sid, on, err)</code></td><td><code>SetShipAutopilot</code></td></tr>
+<tr><td><code>resolve_cmd_dock(cfg, refuel, why)</code>, <code>dist_target_m</code></td><td>dock from config; <code>DistanceToTarget</code> in m</td></tr>
+<tr><td><code>ob_start / ob_tick / ob_plan_refuel / ob_plan_unload</code></td><td>order builder state machine (steps: skip0, delete, new order, update dock, filters...)</td></tr>
+</table>
+
+<h4>mb_warp.hpp / mb_warpreal.hpp</h4>
+<table>
+<tr><th>Function</th><th>Does</th></tr>
+<tr><td><code>warp_sector_cmd(sid, arg)</code></td><td>instant warp: arrival via <code>GetJumpArrivalLocation</code>, plausibility check, <code>ShipTeleportInput</code></td></tr>
+<tr><td><code>warp_send(sid, sys, chunk, arr, wrap, err, set_target)</code></td><td>builds and sends the teleport command</td></tr>
+<tr><td><code>arrival_of</code>, <code>jump_cost</code>, <code>sec_axes</code>, <code>sec_warp_dist</code>, <code>get_chunk</code>, <code>sys_id</code></td><td>sector/arrival/cost math. If <code>arrival_dist==0</code> uses a 400 m ring (26 214 400 raw) (BUG1 fix)</td></tr>
+<tr><td><code>piloting_input</code>, <code>pilot_console_of</code></td><td>seat command / console of a ship</td></tr>
+<tr><td><code>current_ship_id()</code></td><td>ship the player pilots: <code>PilotID == controller id</code>, fallback single <code>PilotConsoleID &gt; 0</code></td></tr>
+<tr><td><code>warp_check(dt)</code>, <code>warp_wait_tick()</code></td><td>post-warp verification / undock-first wait</td></tr>
+<tr><td><code>warp_real_cmd(sid, "&lt;id|pinned&gt;")</code></td><td>queue a real warp</td></tr>
+<tr><td><code>warp_real_tick(dt)</code>, <code>wr_start/wr_e_start/wr_e_aim/wr_e_step/wr_e_thrust/wr_next</code></td><td>state machine, run from the command poll only</td></tr>
+<tr><td><code>send_ship_throttle(sid, delta, err)</code></td><td>the ShipMovementInputCommand trick</td></tr>
+<tr><td><code>warp_cancel(sid)</code></td><td>abort, erase queue (called from <code>mine_halt</code>, <code>cancel_dock_job</code>)</td></tr>
+</table>
+
+<h4>mb_belt.hpp</h4>
+<table>
+<tr><th>Function</th><th>Does</th></tr>
+<tr><td><code>sectors_read()</code></td><td>list every SolarSystemSector with system, chunk, half extents, name, ores</td></tr>
+<tr><td><code>belt_target(ship, belt, item, tried, cur, tname, ...)</code></td><td>pick the sector for the needed ore (AUTO / none / id)</td></tr>
+<tr><td><code>belt_fuel_ok(ship, sec, why)</code></td><td>jump cost &le; <code>GetAvailableJumpFuel</code> (drive only)</td></tr>
+<tr><td><code>cur_sector_id</code>, <code>sector_of</code>, <code>ship_pos</code> (property fallback because no <code>GetChunkLocation</code> fn), <code>sec_ores</code>, <code>ore_label</code></td><td>helpers</td></tr>
+<tr><td><code>sectors_file_tick(dt)</code></td><td>writes <code>Sectors.txt</code> every 10 s</td></tr>
+</table>
+
+<h4>mb_mining.hpp <small>loop</small></h4>
+<table>
+<tr><th>Function</th><th>Does</th></tr>
+<tr><td><code>mining_tick(dt)</code></td><td>per-frame driver (from <code>cmd_tick</code>), steps every bench ship, writes status</td></tr>
+<tr><td><code>mine_step(sid, MineSt&amp;, dt)</code></td><td>the state machine</td></tr>
+<tr><td><code>mine_cmd(sid, start)</code> / <code>mine_cmd_all(start)</code></td><td>Start/Stop loop; Start resets queue position; Stop = soft stop (finish trip, fly home, park)</td></tr>
+<tr><td><code>mine_halt(sid)</code></td><td>hard stop (latches HALT), releases chunk hold, cancels warp</td></tr>
+<tr><td><code>trip_begin / trip_end / go_home / after_undock</code></td><td>dock-trip lifecycle (trip kinds: unload, refuel, ...; <code>force</code> param for button trips)</td></tr>
+<tr><td><code>belt_go(ship, sid, m, cfg, item, mark_cur)</code></td><td>pick a belt and start the real warp</td></tr>
+<tr><td><code>warp_belt_cmd(sid)</code></td><td>"Warp to belt" button / <code>warp_belt</code> command</td></tr>
+<tr><td><code>rock_in_range / cargo_full / cargo_pct / hold_left</code></td><td>checks</td></tr>
+<tr><td><code>flee_now / player_flies</code></td><td>damage reaction</td></tr>
+<tr><td><code>mine_status_write / mine_status_x_write / mine_log_write / mlog / mset</code></td><td>UI status files</td></tr>
+<tr><td><code>mine_set_bench(bench)</code></td><td>register current bench ships (also drops stale chunk holds)</td></tr>
+</table>
+<h4>State machine <small>(MineSt)</small></h4>
+<pre>
+ MS_OFF  -- Start --> MS_CHECK --(docked? no undock needed when HOLD/no trip)--> undock
+ MS_CHECK : cargo/fuel/hull checks, nothing in range for MINE_BELT_EMPTY_S (empty_t, sum of 5 s periods) -> belt_go
+ MS_SEEK  : find rock in radius (rock_in_range), approach; "Arrived, seeking rock"; chunk_hold_update while undocked
+ MS_MINE  : face + approach + fire laser/scooper; per-row `got` counter; amount 0 = unlimited
+ MS_WARP  : real warp to belt sector (queued), then enter_seek
+ trip     : cargo full or fuel low -> go_home -> dock -> unload/refuel (jobs) -> MS_HOLD (dock hold timer)
+ MS_HOLD  : hold at dock, dock_hold_limit -> MS_DLWAIT (undock, wait 30 s, retry up to 10) -> HALT
+ flee     : hull drop -> halt + home; HALT latched by STOP ALL
+</pre>
+<p>Constants: <code>MINE_BELT_EMPTY_S</code>, <code>MINE_FLEE_GRACE_S</code>, <code>MINE_DOCK_RETRIES=10</code>, <code>MINE_DOCK_RETRY_WAIT_S=30</code>, <code>MINE_DIAG_PERIOD_S=120</code> (removed diags). Hop-bug fix: <code>empty_t</code> was reset every MS_OFF&rarr;CHECK pass (committed, b06dfdb).</p>
+
+<h4>mb_shipctl.hpp <small>ShipControl wrappers (fail closed: no ShipControl = no move, no speed guard, no bubble)</small></h4>
+<table>
+<tr><th>Function</th><th>Does</th></tr>
+<tr><td><code>sc_load()</code></td><td><code>LoadLibraryW</code> of <code>ue4ss\Mods\ShipControl\dlls\main.dll</code> (sibling of this mod), binds the exports, fills the ScHost by API level (<code>sc_host_size()</code>), <code>SC_set_host</code> once. Retry at most every 10 s. Logs <code>SHIPCTL loaded</code> / <code>SHIPCTL load failed</code> once</td></tr>
+<tr><td><code>sc_claim_ship(sid, why*)</code> / <code>sc_release_ship(sid)</code></td><td>claim / release for owner <code>mining</code>; the held set is <code>g_sc_held</code></td></tr>
+<tr><td><code>sc_sync(sid, active)</code></td><td>per tick from <code>mining_tick</code>: when the loop is not active, <code>mv_cancel</code> then release</td></tr>
+<tr><td><code>sc_release_all()</code>, <code>sc_host_clear()</code></td><td>mod unload: <code>SC_release_all("mining")</code>, then the callbacks are cleared (zeroed ScHost of the same size)</td></tr>
+<tr><td><code>sc_speed_block()</code>, <code>sc_speed_tune()</code>, <code>sc_watch_ship(sid, on)</code>, <code>sc_tick_speed(dt)</code>, <code>sc_speed_read(sid, out)</code>, <code>sc_speed_zero(sid)</code></td><td>speed exports. <code>sc_speed_block()</code> returns null when usable (loaded, API &gt;= 2, caps bit 2)</td></tr>
+<tr><td><code>sc_move_block()</code>, <code>sc_move_ready(sid)</code></td><td>caps bit 4 (move jobs). Ready = claimed and watched; the first call watches the ship (<code>SC_watch</code>)</td></tr>
+<tr><td><code>sc_move_start</code>, <code>sc_move_cancel</code>, <code>sc_move_status</code>, <code>sc_tick_frame</code></td><td>move exports, try/catch wrappers</td></tr>
+<tr><td><code>sc_bubble_block()</code>, <code>sc_bub_on_ship(sid)</code>, <code>sc_tick_bubble(dt)</code>, <code>sc_bubble_status(sid, out)</code></td><td>bubble ladder: caps bit 8 and API 4; <code>sc_bub_on_ship</code> = ladder usable, speed guard on, claimed</td></tr>
+<tr><td><code>sc_policy_ok()</code></td><td>the gate of Start, Collect and move jobs: loaded, move, bubble and speed usable. Refuses with <code>SC_NEED_TEXT</code></td></tr>
+</table>
+
+<h4>mb_steer.hpp <small>move job wrappers, speed readers, host callbacks</small></h4>
+<table>
+<tr><th>Function</th><th>Does</th></tr>
+<tr><td><code>move_start(sid, cmd, seq, target, pt, ore_pt)</code></td><td>face_rock / approach_rock start. Refuses when ShipControl is not usable (<code>error: </code> + <code>SC_NEED_TEXT</code>). Picks the rock (or point / floating ore), builds <code>ScMoveReq</code> (mode 0 rock, 1 point, 2 ore), <code>sc_move_start</code>. Returns <code>waiting</code> or the error text. The legacy steps are gone (SC6-D2)</td></tr>
+<tr><td><code>mv_active(sid)</code>, <code>mv_active_sc(sid)</code></td><td>job record exists / job runs in ShipControl (<code>sc_on</code>)</td></tr>
+<tr><td><code>mv_cancel(sid)</code></td><td><code>SC_move_cancel</code> (aim offset stopped, no zero, no callback), erase the record</td></tr>
+<tr><td><code>mv_finish(sid, res)</code></td><td>erase the record, <code>sc_move_cancel</code> (no-op after ShipControl ended it), <code>zero_all_dual</code>, <code>seq=.. result:</code> trace, <code>g_cmd.result</code></td></tr>
+<tr><td><code>move_tick(dt)</code></td><td>every engine tick: <code>sc_tick_frame(dt)</code> for the ShipControl jobs, then <code>sc_mv_sync</code>. -1 ends them with <code>error: MSCore flight unavailable</code></td></tr>
+<tr><td><code>sc_mv_sync(sid)</code></td><td>copies phase, warp wait, heading error, Throttle step and ore point from <code>SC_move_status</code> into the record; the command ship's error goes to <code>g_last_err</code></td></tr>
+<tr><td><code>sc_host_tlog</code>, <code>sc_host_move_done</code>, <code>sc_host_warp_begin</code>, <code>sc_host_remain</code>, <code>sc_host_target_ok</code>, <code>sc_host_ore_loc</code></td><td>ShipControl callbacks: trace line; job end (<code>mv_finish</code>); far-trip warp (<code>move_warp_begin</code> for the job being started, <code>g_sc_start_mv</code>); surface distance to the registry rock; rock actor alive; ore actor location (<code>K2_GetActorLocation</code>)</td></tr>
+<tr><td><code>spd_ids()</code></td><td>ships that need the speed guard: command ship, move-job ships, dock-job ships</td></tr>
+<tr><td><code>spd_update_sc(dt)</code></td><td>every 0.25 s (cmd_tick): watch set = <code>spd_ids()</code> (<code>SC_watch</code>), <code>SC_tick_speed</code>, the mode line (<code>SHIPCTL speed:</code>), and the fresh aborts: <code>mv_finish(sid, "error: ABORT speed v/lim=..")</code></td></tr>
+<tr><td><code>spd_get(sid)</code></td><td><code>SC_speed</code> reading as a <code>SpeedMon</code> by value; <code>have = 0</code> when not watched or ShipControl off</td></tr>
+<tr><td><code>zero_all(ship)</code></td><td><code>MSCore_ship_zero</code> (<code>ms_zero_ship</code>); fallback Throttle = 0 and <code>rot_zero</code></td></tr>
+<tr><td><code>zero_all_dual(ship)</code></td><td><code>SC_zero</code> (owner mining) while ShipControl does the speed guard, else <code>zero_all</code></td></tr>
+<tr><td><code>view_send(cid, yaw, pitch, err)</code></td><td><code>MSCore_view_send</code> wrapper; still used by the real warp aim (<code>wr_e_aim</code>) and dev commands</td></tr>
+<tr><td><code>pilot_console_of(sid, how, count)</code></td><td>PilotConsoleObject by ShipID, then ParentID. The move job no longer calls it (ShipControl asks <code>MSCore_ship_console</code>)</td></tr>
+<tr><td><code>power_grid(ship)</code>, <code>power_dead(g, known)</code></td><td><code>FL_POWER</code> read through MSCore and the no-power test. Used by the power monitor (<code>power_track</code>, mb_mining.hpp) and dev probes. The approach low-power rule is in ShipControl</td></tr>
+<tr><td><code>reactors_of(ship)</code></td><td>reads <code>Reactors</code> by name (still in mining, see Gotchas)</td></tr>
+</table>
+
+<h4>mb_bubble.hpp <small>mining side of the ShipControl bubble ladder</small></h4>
+<table>
+<tr><th>Function</th><th>Does</th></tr>
+<tr><td><code>bubble_tick(dt)</code></td><td><code>sc_tick_bubble(dt)</code> when ShipControl runs the ladder (caps bit 8, speed guard on). Runs before <code>beam_tick</code> and <code>mining_tick</code></td></tr>
+<tr><td><code>sc_host_first_blocker(sid, sys, phase, rock, p, b, clear_m, out)</code></td><td>registry query on the segment p..b (<code>reg_area_seeded</code>, <code>bubble_skip_id</code>, <code>seg_blocker</code>); fills the blocker distance, radius, centre, <code>geom_ok</code> and <code>rock_r</code> (<code>reg_geom</code>)</td></tr>
+<tr><td><code>sc_host_bubble_profile(sid, out)</code></td><td>mining's side of one pass: active (SEEK, MINE, COLLECT, SWEEP and not SW_WARP), thrust, point / ore flags, job flags, target rock, flight destination (<code>flight_dst</code>). 0 = not a ShipControl ship (its ladder state is erased)</td></tr>
+<tr><td><code>sc_host_on_bubble(sid, ev)</code></td><td>kind 3 FLY: <code>mv_cancel</code>, <code>zero_all_dual</code>, <code>move_start(approach_rock, point)</code>. kind 1 REPLAN: <code>bub_do_replan</code>. kind 2 SKIP: <code>bub_do_skip</code></td></tr>
+<tr><td><code>sc_host_near_rock(sid, p, r, c, rad)</code></td><td>1 when the nearest rock is too near the ship (<code>bubble_too_near</code>); centre and radius out</td></tr>
+<tr><td><code>bub_do_replan(sid, ship, m, blk)</code></td><td>REPLAN fix: the blocker is left out of the target choice for this visit (<code>g_path_skip</code>), then <code>path_guard</code> against the target (SEEK only)</td></tr>
+<tr><td><code>bub_do_skip(sid, ship, m, phase, blk, blk_d)</code></td><td>SKIP fix: SEEK gives the target up (<code>path_give_up</code>); waypoint / ore cancels the flight (a SWEEP ore is marked unreachable, the sweep phase changes)</td></tr>
+<tr><td><code>bub_ladder(sid, ...)</code></td><td>ladder state for the status line, from <code>SC_bubble_status</code>; zeros when ShipControl does not run the ship</td></tr>
+<tr><td><code>beam_tick(dt)</code></td><td>laser hold: a firing ship's laser is held off while another bench ship is inside its beam (<code>ship_in_beam</code>, 300 m zone, <code>zone_hold_for</code>); yields the rock after <code>BEAM_YIELD_S</code>. Logs <code>BEAM hold / resume / yield</code>, <code>SHIPBLOCK add / remove</code></td></tr>
+<tr><td><code>bubble_dev(cmd)</code></td><td><code>bubble_status:&lt;ship&gt;</code>, <code>bubble_sim:&lt;ship&gt;:&lt;rock&gt;</code>: read only, writes <code>MiningBubble.txt</code></td></tr>
+</table>
+
+<h4>Moved to ShipControl <small>removed from mining (SC2b, SC3, SC6-D2)</small></h4>
+<table>
+<tr><th>Removed from mining</th><th>Now in ShipControl</th></tr>
+<tr><td>speed sampler <code>spd_sample</code>, speed monitor <code>g_spds</code>, abort decision</td><td><code>speed_sample</code>, <code>speed_judge</code>, <code>speed_tick</code> (sc_speed.hpp). Mining reads them through <code>SC_speed</code></td></tr>
+<tr><td><code>move_job_fn</code>, <code>move_aim_step</code>, <code>view_aim_drive</code>, <code>warp_wait_step</code>, the legacy steps of <code>move_start</code></td><td><code>step_job</code> (sc_move.hpp) with <code>phase1_decide</code>, <code>approach_step</code>, <code>view_offset</code> (sc_logic_steer.hpp) and <code>warp_settle_done</code> (sc_logic_path.hpp)</td></tr>
+<tr><td>move aim math <code>aim_calc*</code>, <code>pt_rloc</code></td><td><code>aim_pt</code>, <code>pt_rloc_calc</code>, <code>frame_from_flight</code>, <code>sc_calib_learn</code> (sc_frame.hpp). Mining keeps <code>act_frame</code>, <code>act_aim</code>, <code>act_aim_pt</code> (mb_rocks.hpp) for the rock picker, sweep and probes</td></tr>
+<tr><td>bubble ladder <code>bubble_one</code>, <code>bub_exec</code>, bubble state, <code>bubble_braking</code></td><td><code>bubble_one</code>, <code>bubble_exec</code>, <code>bub_pass_fn</code> (sc_bubble_run.hpp); <code>g_bub</code> (sc_bubble.hpp); <code>bubble_step</code>, <code>bubble_gate</code>, <code>bubble_plan</code> (sc_logic_bubble.hpp)</td></tr>
+<tr><td>low power <code>lp_flag</code>, <code>lp_limits</code>, <code>lp_state</code>, the approach timeout and Throttle cap</td><td><code>lp_state_from</code>, <code>approach_timeout_s</code>, <code>lowpower_throttle_cap</code>, <code>power_no_power</code> (sc_logic_steer.hpp); the <code>FL_POWER</code> read through MSCore_ship_flight</td></tr>
+<tr><td>pilot console lookup and Throttle / rotation writes of the job</td><td><code>MSCore_ship_console</code>, <code>MSCore_ship_set_throttle</code>, <code>MSCore_ship_zero</code>, <code>MSCore_view_send</code> (through ShipControl)</td></tr>
+</table>
+
+<h3 id="cmdbus">Command bus (Lua &rarr; C++)</h3>
+<p>The Lua UI writes <code>MiningCmd.txt</code> (next to the DLL): one line <code>&lt;seq&gt;|&lt;ship_id&gt;|&lt;cmd&gt;</code>. <code>cmd_poll</code> runs a line once when <code>seq</code> is greater than the last executed seq. <b>Gotcha:</b> every writer must use the same seq scale: the UI uses <code>os.time()*1000</code>; the Dev Menu used <code>os.time()</code> and its commands were refused as old (fixed, restart the game to reseed from the file).</p>
+<table>
+<tr><th>Command</th><th>Effect</th></tr>
+<tr><td><code>mine_start / mine_stop</code> (per ship), <code>mine_start_all / mine_stop_all</code> (sid 0)</td><td>loop control</td></tr>
+<tr><td><code>stop_all</code></td><td>hard stop everything (latches HALT, erases jobs, clears warp)</td></tr>
+<tr><td><code>dock_mining</code>, <code>dock_refuel</code>, <code>dock_auto</code>, <code>undock</code></td><td>dock jobs (with <code>trip_begin(force)</code> when from UI buttons)</td></tr>
+<tr><td><code>warp_belt</code>, <code>warp_sector:&lt;id|pinned&gt;</code>, <code>warp_cur:&lt;id|pinned&gt;</code>, <code>warp_by_name:&lt;name&gt;</code></td><td>warps (cur = ship the player pilots, real warp since 6g)</td></tr>
+<tr><td><code>thr_up / thr_down / thr_zero</code></td><td>throttle tests</td></tr>
+<tr><td><code>chunkhold:release_all</code></td><td>Dev Menu "Release all chunk holds"</td></tr>
+<tr><td><code>debug_on / debug_off</code></td><td>log every line (no keep-list filter) until <code>debug_off</code>; see <a href="#logging">Logging</a></td></tr>
+</table>
+<p>There are also face_rock / approach_rock / laser / tractor / rock selection test commands from the Test tab.</p>
+
+<h3 id="statusfiles">Status / data files <small>(next to Fleet main.dll, Mods/MSFleet/dlls)</small></h3>
+<table>
+<tr><th>File</th><th>Writer</th><th>Format</th></tr>
+<tr><td><code>MiningBench.ini</code></td><td>Lua UI (instant save) &amp; user</td><td>global keys + <code>[ship.&lt;id&gt;]</code> overrides, hot-reloaded</td></tr>
+<tr><td><code>MiningCmd.txt</code></td><td>Lua</td><td><code>seq|ship|cmd</code></td></tr>
+<tr><td><code>MiningStatus.txt</code></td><td>C++</td><td><code>id|name|simple(idle/mining/traveling/refueling/unloading)|state: result</code></td></tr>
+<tr><td><code>MiningStatusX.txt</code></td><td>C++ 1 s + at job start/end</td><td><code>id|run|cargo%|speed m/s|next|left items or -1|job|jobphase|resource|sys,chx,chy,chz</code></td></tr>
+<tr><td><code>MiningLog.txt</code></td><td>C++ on change</td><td><code>id|hh:mm:ss|text</code>, last 20 per ship</td></tr>
+<tr><td><code>NetDocks.txt</code></td><td>C++ every 1 s</td><td>dock network: <code>id|raw status|occupant|purpose|since s|queue|...|name|cleared</code>, one row per dock</td></tr>
+<tr><td><code>NetShips.txt</code></td><td>C++ every 1 s</td><td>ships in the dock network: name, holding slot, priority, phase (none|flying|holding|cleared)</td></tr>
+<tr><td><code>MiningOre.txt</code></td><td>C++ on change</td><td><code>count|unix seconds</code> of floating ore (Collect ore button label)</td></tr>
+<tr><td><code>MiningPinned.txt</code></td><td>C++</td><td>last pinned sector id, 0 = none</td></tr>
+<tr><td><code>Sectors.txt</code></td><td>C++ every 10 s</td><td><code>id|name|ores|ore ids|sys,chunk</code> (field 5 for km)</td></tr>
+<tr><td><code>docks.txt</code>, <code>items.txt</code>, <code>ships.txt</code></td><td>C++</td><td>pickers for the UI</td></tr>
+<tr><td>dock occupancy</td><td>C++ (<code>dock_occ_write</code>)</td><td>for "Dock [Unload: ship]" role tags</td></tr>
+</table>
+
+<h3 id="ini">INI keys <small>(<code>apply_kv</code>)</small></h3>
+<table>
+<tr><th>Key</th><th>Meaning</th></tr>
+<tr><td><code>enabled</code>, <code>repeat</code></td><td>gate the loop / repeat the queue</td></tr>
+<tr><td><code>resource</code>, <code>amount</code>, <code>items=ITEM_X:n,...</code></td><td>mining queue (an empty <code>items=</code> clears the queue)</td></tr>
+<tr><td><code>dock_id</code>, <code>dock_name_filter</code>, <code>refuel_dock_id</code></td><td>number = save id, text = name</td></tr>
+<tr><td><code>belt_sector</code></td><td><code>AUTO</code>, none, or sector id</td></tr>
+<tr><td><code>radius</code>, <code>mining_distance</code></td><td>distance strings (m / km)</td></tr>
+<tr><td><code>idle_seconds</code></td><td>go home after N idle seconds; also refuel stall halt (0 = off)</td></tr>
+<tr><td><code>dock_hold_limit</code></td><td>default 300 s, 0 off</td></tr>
+<tr><td><code>fuel_margin</code>, <code>fuel_amount</code></td><td>fuel min / refill amount</td></tr>
+<tr><td>warp options</td><td>flee / warp-on-start / warp-when-no-ore</td></tr>
+</table>
+
+<h3 id="logging">Logging</h3>
+<p><code>log_line()</code> (mb_common.hpp) writes a line only when debug is on, or when the lower-cased line contains one of these keep words (substring match, <code>sector </code> and <code>reg </code> keep their trailing space):</p>
+<div class="sig">error, fail, warn, exception, halt, stopped, loaded, mining loop, going to, dock retry, mine weapons, warpsector, sector , fuelchk, fuelwarp, jumpcost, warpcur, warpreal, chunkhold, devstation, sweep, fault, compat, combat, attack, reg , dockdiag</div>
+<p><b>Gotcha:</b> a line without a keep word is silently dropped unless debug is on. This applies to <code>tlog</code> lines too (prefix <code>test cmd: </code> has no keep word): a success result such as <code>result: ok ...</code> is dropped, <code>result: error: ...</code> is kept. Add the word when adding a log tag. Logs go to <code>UE4SS.log</code>.</p>
+<p><b>Debug switch</b>: <code>debug_on</code> / <code>debug_off</code> (dev commands, mb_devcmd.hpp). Send them through the command file: <code>&lt;epoch ms&gt;|&lt;ship id&gt;|debug_on</code>. The seq must be above the last one (the Lua UI uses <code>os.time()*1000</code>). Runtime only: off after every start.</p>
+<p><b>Lines to look for</b> (Fleet side; the ShipControl side is under <a href="#sc-logs">ShipControl log lines</a>): <code>SHIPCTL loaded</code>, <code>SHIPCTL load failed</code> (kept). <code>SHIPCTL claim ship=N owner=mining</code>, <code>SHIPCTL claim refused</code>, <code>SHIPCTL release</code>, <code>SHIPCTL speed: using ShipControl</code>, <code>BEAM hold / resume / yield</code>, <code>SHIPBLOCK add / remove</code> (need debug). A refusal shows in the UI and in the result line <code>seq=.. result: error: ShipControl not installed or too old ..</code> (kept).</p>
+
+<!-- ============ SHIPCONTROL ============ -->
+<h2 id="shipcontrol">ShipControl (separate mod)</h2>
+<p>Ship control for other mods: the owner registry (one behaviour per ship), the speed guard, the move jobs (face or approach a rock, a fixed point or floating ore) and the bubble ladder (brake, replan, waypoint, skip, nudge, resume when a rock is on the nose). MiningBenchMod is the first user. ShipControl reads and writes game state only through MSCore (its code holds no game class or property names, apart from one error text) (see <a href="#mscore-api">MSCore native API used by mods</a>). Statements below are from the source; the in-game state is under <a href="#open">Open questions</a>.</p>
+<table>
+<tr><th>Item</th><th>Value</th></tr>
+<tr><td>Version</td><td>0.3.1 (<code>sc_version.hpp</code>), API level 4 (<code>SC_API_LEVEL</code> in <code>sc_api.h</code>, <code>SC_api()</code> returns 4)</td></tr>
+<tr><td>Release repo</td><td><code>xxalex3xx97/ShipControl</code> (public). ShipControl 0.3.0 released 2026-11-20, before MiningBenchMod 0.3.0 (vault log)</td></tr>
+<tr><td>Source</td><td>Git submodule <code>external\ShipControl\</code> of MSFleet (pinned in <code>deps.lock</code>, repo <code>xxalex3xx97/ShipControl</code>): <code>sc_api.h</code> (the C ABI, the contract), <code>dllmain.cpp</code> (entry point, exports, owner registry glue), <code>sc_owner.hpp</code>, <code>sc_speed.hpp</code>, <code>sc_move.hpp</code>, <code>sc_bubble*.hpp</code> (engines), <code>sc_logic_*.hpp</code> (pure rules), <code>sc_frame.hpp</code>, <code>sc_mscore.hpp</code>, <code>sc_flight_abi.h</code> (MsFlight copy), <code>CMakeLists.txt</code> (one target: <code>dllmain.cpp</code>)</td></tr>
+<tr><td>Runtime needs</td><td>MSCore 0.8.13 (flight API 10), loaded from <code>..\..\MSCore\dlls\main.dll</code> relative to ShipControl's own <code>dlls</code> folder. Without it the owner registry still works; speed, move and bubble refuse</td></tr>
+<tr><td>Load</td><td>UE4SS C++ mod: <code>start_mod</code> / <code>uninstall_mod</code>; <code>enabled.txt</code> enables it. Load line: <code>[ShipControl] ShipControl v0.3.1 loaded (SC0 owner registry)</code> (the text still says SC0)</td></tr>
+</table>
+
+<h3 id="sc-split">Division of labour</h3>
+<ul>
+<li><b>Mining decides</b>: which rock or point, the dock, start and stop, the dock queue, path checks (<code>path_guard</code>), the laser hold, cargo and orders. Today the only owner is <code>mining</code>.</li>
+<li><b>ShipControl moves</b>: builds one move job per ship from one MSCore flight snapshot per tick, steps the Throttle and the aim offset, ends the job with a result text, runs the speed guard and the bubble ladder.</li>
+<li><b>MSCore holds all game names</b>. ShipControl calls <code>MSCore_ship_flight</code>, <code>MSCore_ship_set_throttle</code>, <code>MSCore_ship_zero</code>, <code>MSCore_ship_console</code>, <code>MSCore_view_send</code>.</li>
+</ul>
+
+<h3 id="sc-api">API levels</h3>
+<table>
+<tr><th>Level</th><th>Adds</th><th>Needs at runtime</th></tr>
+<tr><td>1</td><td>owner registry: <code>SC_api, SC_caps, SC_kill, SC_claim, SC_owner, SC_release, SC_release_all</code></td><td>nothing</td></tr>
+<tr><td>2</td><td>speed monitor: <code>SC_set_host, SC_set_tune, SC_watch, SC_tick_speed, SC_speed, SC_zero</code>. ScHost 24 bytes</td><td>MSCore API &gt;= 10 (0.8.13)</td></tr>
+<tr><td>3</td><td>move jobs: <code>SC_move_start, SC_move_cancel, SC_move_active, SC_move_status, SC_tick_frame</code>. ScHost 80 bytes</td><td>MSCore flight</td></tr>
+<tr><td>4</td><td>bubble ladder: <code>SC_tick_bubble, SC_bubble_status</code>. ScHost 112 bytes (4 more callbacks)</td><td>MSCore flight</td></tr>
+</table>
+<p>Append only: an export or a field is never changed or reordered. A level 2 or 3 caller keeps working against a newer DLL.</p>
+
+<h3 id="sc-exports">Exports</h3>
+<p>Every export returns <code>int</code>. Where an export can refuse, the reason goes to <code>wchar_t* err, int errlen</code>. Each export catches its own exceptions: a failure is a return code, never a throw. The kill switch is described below.</p>
+<table>
+<tr><th>Export</th><th>Signature</th><th>Returns</th></tr>
+<tr><td><code>SC_api</code></td><td><code>int SC_api(void)</code></td><td>API level (4)</td></tr>
+<tr><td><code>SC_caps</code></td><td><code>int SC_caps(void)</code></td><td>capability bits, see below</td></tr>
+<tr><td><code>SC_kill</code></td><td><code>int SC_kill(int on, wchar_t* err, int errlen)</code></td><td>1 ok, 0 failed</td></tr>
+<tr><td><code>SC_claim</code></td><td><code>int SC_claim(const wchar_t* owner, int ship, wchar_t* err, int errlen)</code></td><td>1 owned now (free or same owner), 0 refused (err: <code>owned by X</code>)</td></tr>
+<tr><td><code>SC_owner</code></td><td><code>int SC_owner(int ship, wchar_t* out, int outlen)</code></td><td>1 owned (name copied), 0 free or failed</td></tr>
+<tr><td><code>SC_release</code></td><td><code>int SC_release(const wchar_t* owner, int ship, wchar_t* err, int errlen)</code></td><td>1 released or was free, 0 refused (another owner)</td></tr>
+<tr><td><code>SC_release_all</code></td><td><code>int SC_release_all(const wchar_t* owner, wchar_t* err, int errlen)</code></td><td>number released, -1 failed</td></tr>
+<tr><td><code>SC_set_host</code></td><td><code>int SC_set_host(const ScHost* host)</code></td><td>1 ok, 0 refused (size or killed)</td></tr>
+<tr><td><code>SC_set_tune</code></td><td><code>int SC_set_tune(const ScTune* tune)</code></td><td>1 ok, 0 refused (size or killed)</td></tr>
+<tr><td><code>SC_watch</code></td><td><code>int SC_watch(const char* owner, int sid, int on)</code></td><td>1 ok, 0 refused (other owner, MSCore too old, killed)</td></tr>
+<tr><td><code>SC_tick_speed</code></td><td><code>int SC_tick_speed(double dt)</code></td><td>&gt;= 0 fresh aborts this step, -1 MSCore unusable or killed</td></tr>
+<tr><td><code>SC_speed</code></td><td><code>int SC_speed(int sid, ScSpeed* out)</code></td><td>1 ok, 0 not watched or failed</td></tr>
+<tr><td><code>SC_zero</code></td><td><code>int SC_zero(const char* owner, int sid)</code></td><td>1 zeroed, 0 refused or failed</td></tr>
+<tr><td><code>SC_move_start</code></td><td><code>int SC_move_start(const char* owner, int sid, ScMoveReq* req, wchar_t* err, int errlen)</code></td><td>1 started (<code>req-&gt;out_cid</code>, <code>out_steps</code> set), 0 refused (err = <code>error: ...</code>)</td></tr>
+<tr><td><code>SC_move_cancel</code></td><td><code>int SC_move_cancel(const char* owner, int sid)</code></td><td>1 cancelled or none, 0 other owner or killed</td></tr>
+<tr><td><code>SC_move_active</code></td><td><code>int SC_move_active(int sid)</code></td><td>1 job runs, 0 none</td></tr>
+<tr><td><code>SC_move_status</code></td><td><code>int SC_move_status(int sid, ScMoveStatus* out)</code></td><td>1 ok (active 0 when no job), 0 refused</td></tr>
+<tr><td><code>SC_tick_frame</code></td><td><code>int SC_tick_frame(double dt)</code></td><td>&gt;= 0 jobs stepped, -1 killed or MSCore unusable (every job ended first)</td></tr>
+<tr><td><code>SC_tick_bubble</code></td><td><code>int SC_tick_bubble(double dt)</code></td><td>&gt;= 0 ships passed, -1 killed or MSCore unusable (nothing written)</td></tr>
+<tr><td><code>SC_bubble_status</code></td><td><code>int SC_bubble_status(int sid, ScBubbleStatus* out)</code></td><td>1 ok (have 0 when no state), 0 refused</td></tr>
+</table>
+
+<h3 id="sc-caps">Capability bits (SC_caps)</h3>
+<table>
+<tr><th>Bit</th><th>Value</th><th>Meaning</th></tr>
+<tr><td>0</td><td>1</td><td>owner registry</td></tr>
+<tr><td>1</td><td>2</td><td>speed monitor (MSCore usable)</td></tr>
+<tr><td>2</td><td>4</td><td>move jobs (API 3)</td></tr>
+<tr><td>3</td><td>8</td><td>bubble ladder (API 4)</td></tr>
+</table>
+<p><code>SC_caps()</code> is <code>1 | (MSCore flight loads ? 2|4|8 : 0)</code>: bits 1 to 3 come from one MSCore check and are set or cleared together. A caller checks the bit it needs; a caller that sees a bit clear must not use that feature. <code>SC_caps</code> is not refused by the kill switch.</p>
+
+<h3 id="sc-owner">Owner registry</h3>
+<ul>
+<li>One owner per ship. <code>SC_claim</code>: free or same owner = 1; another owner = 0 with <code>owned by X</code>. <code>SC_release</code> frees a ship only for its holder (a free ship is 1).</li>
+<li><code>SC_zero</code>, <code>SC_watch</code> (on = 1) and <code>SC_move_start</code> check the owner: free or the same owner only. A refused move start returns <code>error: ship owned by X</code>.</li>
+<li>Owner names: claim, release and release_all take a <code>wchar_t</code> owner that must be ASCII, 1 to 127 characters. The <code>char*</code> owners (watch, zero, move) must be non-empty.</li>
+<li><code>SC_release</code> also drops that owner's move job on the ship (no callback; aim offset zeroed, ship zeroed when MSCore is up) and the ladder state of the ship. <code>SC_release_all</code> does the same for every ship of the owner and drops ladder states of ships left with no owner.</li>
+<li>Per-ship state (speed monitor, move job, ladder state) is keyed by the caller's ship id.</li>
+</ul>
+
+<h3 id="sc-host">ScHost (SC_set_host)</h3>
+<p>The caller's table of callbacks. Accepted sizes: <code>24</code> (API 2), <code>80</code> (API 3) and <code>sizeof(ScHost)</code> = <code>112</code> (API 4). Any other size is refused. <code>SC_set_host</code> zeroes its copy and copies <code>min(size, 112)</code>, so a level 2 or 3 caller gets its own prefix. Callbacks run on the game thread, may call <code>SC_*</code>, and must never throw. A null callback fails closed: a null <code>target_ok</code> or <code>ore_loc</code> ends the move with <code>error: rock lost</code>, a null <code>bubble_profile</code> erases the ship's ladder state, a null <code>first_blocker</code> reads as clear.</p>
+<table>
+<tr><th>Offset</th><th>Field</th><th>Level</th><th>Meaning</th></tr>
+<tr><td>0</td><td><code>int32 size</code></td><td>all</td><td>24, 80 or 112</td></tr>
+<tr><td>8</td><td><code>log(const wchar_t*)</code></td><td>2</td><td>ShipControl log text</td></tr>
+<tr><td>16</td><td><code>on_speed_abort(int sid, double ratio)</code></td><td>2</td><td>once per abort, after the ship is zeroed</td></tr>
+<tr><td>24</td><td><code>tlog(const wchar_t*)</code></td><td>3</td><td>every move-job text line</td></tr>
+<tr><td>32</td><td><code>on_move_done(int sid, int seq, const wchar_t* result)</code></td><td>3</td><td>job ended by ShipControl (already erased, ship zeroed); runs after the lock is released</td></tr>
+<tr><td>40</td><td><code>warp_begin(int sid, const ScMoveReq* req) -&gt; int</code></td><td>3</td><td>once inside <code>SC_move_start</code>, kind 1 (approach); 1 = warp sent, the job waits for the landing</td></tr>
+<tr><td>48</td><td><code>remain_m(int sid, const double ship_m[3], double* out_m) -&gt; int</code></td><td>3</td><td>surface distance (m) to the rock with tag &gt; 0, for the warp settle; mode 0 only</td></tr>
+<tr><td>56</td><td><code>target_ok(int sid, void* handle) -&gt; int</code></td><td>3</td><td>1 = rock actor still valid</td></tr>
+<tr><td>64</td><td><code>ore_loc(int sid, void* handle, double* out3_uu) -&gt; int</code></td><td>3</td><td>1 = ore actor location (uu)</td></tr>
+<tr><td>72</td><td><code>braking(int sid) -&gt; int</code></td><td>3</td><td>1 = a bubble brake holds Throttle 0</td></tr>
+<tr><td>80</td><td><code>first_blocker(int sid, int sys, int phase, int rock, const double p[3], const double b[3], double clear_m, ScBlockHit* out) -&gt; int</code></td><td>4</td><td>blocker id on p..b (0 clear, &lt; 0 ship sphere); fills <code>out</code></td></tr>
+<tr><td>88</td><td><code>bubble_profile(int sid, ScBubbleProfile* out) -&gt; int</code></td><td>4</td><td>1 = profile filled; 0 = refused, ShipControl erases the ladder state</td></tr>
+<tr><td>96</td><td><code>on_bubble(int sid, const ScBubbleEvent* ev) -&gt; int</code></td><td>4</td><td>ladder event: kind 1 REPLAN, 2 SKIP, 3 FLY; 1 = done (FLY: flight started)</td></tr>
+<tr><td>104</td><td><code>near_rock(int sid, const double p[3], double ship_r_m, double* out_c3, double* out_r) -&gt; int</code></td><td>4</td><td>1 = ship too near a rock; centre and radius out</td></tr>
+</table>
+
+<h3 id="sc-structs">Structs</h3>
+<p>Offsets of all structs are checked by <code>static_assert</code> in <code>sc_api.h</code> (x64). <code>ScTune</code> and <code>ScSpeed</code> have no <code>static_assert</code>; their <code>size</code> field must equal <code>sizeof</code> and is checked at runtime.</p>
+<table>
+<tr><th>Struct</th><th>Size</th><th>Fields and notes</th></tr>
+<tr><td><code>ScMoveReq</code></td><td>128</td><td><code>size, kind</code> (0 face, 1 approach), <code>seq</code> (-1 internal), <code>mode</code> (0 world point + optional handle, 1 chunk point <code>sys, ch[3], loc[3]</code>, 2 floating ore), <code>tag</code> (registry rock id, warp settle), <code>pt_uu[3]</code> (uu), <code>handle</code>, <code>radius_m</code> (0 for points and ore), <code>stop_m</code> (surface stop distance, m, kind 1). OUT: <code>out_cid, out_steps</code></td></tr>
+<tr><td><code>ScMoveStatus</code></td><td>64</td><td><code>active, phase</code> (1 aim, 2 approach), <code>warp_wait, thr, kind, err_deg</code> (-1 none yet), <code>t_s, ore_loc[3]</code></td></tr>
+<tr><td><code>ScBlockHit</code></td><td>56</td><td><code>geom_ok, d</code> (blocker centre to the nose line, m), <code>block_r</code> (m), <code>rock_r</code> (m, 0 = no id), <code>c[3]</code> (m)</td></tr>
+<tr><td><code>ScBubbleProfile</code></td><td>72</td><td><code>active, thrust, pt_on, ore_on, job_active, warp_wait, rock, dst_ok, dst_m[3]</code> (m), <code>clearance_m</code></td></tr>
+<tr><td><code>ScBubbleEvent</code></td><td>88</td><td><code>kind</code> (1 REPLAN, 2 SKIP, 3 FLY), <code>phase, act, blk, reason</code> (FLY: 1 waypoint, 2 nudge, 3 resume), <code>sys, blk_d, ch[3], loc[3]</code> (FLY target, mining PtTarget meaning)</td></tr>
+<tr><td><code>ScBubbleStatus</code></td><td>56</td><td><code>have, braking, replans, pending, wp, resume, blk, phase, why, rock, blk_d</code></td></tr>
+<tr><td><code>ScTune</code></td><td>size field + <code>double speed_k</code></td><td><code>speed_k</code> = <code>steer_probe_speed_k</code> (limit = max speed x speed_k). ShipControl default 60</td></tr>
+<tr><td><code>ScSpeed</code></td><td>size field + <code>have, v_raw, lim_raw, aborted</code></td><td>raw per s; <code>have</code> = 1 when <code>v</code> is valid; <code>aborted</code> = over-limit already reported</td></tr>
+</table>
+
+<h3 id="sc-tick">Tick model</h3>
+<p>Host-driven: ShipControl has no engine hook. The mod calls the ticks. In MiningBenchMod <code>cmd_tick</code> (mb_testcmd.hpp):</p>
+<pre>
+every engine tick (step 2):    move_tick(dt)          -&gt; SC_tick_frame(dt)            move jobs
+0.25 s block (CMD_POLL_S):
+  thr_check
+  spd_update_sc(step)          -&gt; SC_set_tune, SC_watch, SC_tick_speed(step)   speed guard
+  pin_hook_ensure, cmd_poll, warp_check, warp_real_tick, pin_file_tick, jobs_tick, warp_wait_tick,
+  fast_watch_tick, probe_avoid_tick, probe_power_tick
+  bubble_tick(step)            -&gt; SC_tick_bubble(step)                        bubble ladder
+  beam_tick, mining_tick, registry_frame, station_destroy_tick
+</pre>
+<p>Order: frame first (every engine tick), then speed, then bubble (both in the 0.25 s block). ShipControl has no thread of its own: a tick that is not called stops its feature.</p>
+
+<h3 id="sc-mining">How mining calls it (mb_shipctl.hpp)</h3>
+<ul>
+<li><b>Load</b>: <code>sc_load()</code> does <code>LoadLibraryW</code> of <code>..\..\ShipControl\dlls\main.dll</code> (relative to the mining DLL), binds the exports, fills the ScHost sized by API level and calls <code>SC_set_host</code> once. It runs in the mod constructor and again at Start, retried at most every 10 s. Logs <code>SHIPCTL loaded: &lt;path&gt;</code> or <code>SHIPCTL load failed: &lt;path&gt;</code> once.</li>
+<li><b>Claim</b>: <code>sc_claim_ship(sid)</code>, owner <code>mining</code>, from Start (<code>mine_cmd</code>), Collect (<code>sweep_cmd</code>) and <code>move_start</code>. Held ships are in <code>g_sc_held</code>. A refusal returns <code>ship &lt;err&gt;</code> (for example <code>ship owned by X</code>).</li>
+<li><b>Release</b>: <code>sc_sync(sid, active)</code> every tick from <code>mining_tick</code>. When the loop is not active (not running, not sweeping, state HALT or OFF) it cancels the move job (<code>mv_cancel</code>) and releases the claim. <code>mine_forget_ship</code> releases a destroyed ship. The destructor calls <code>sc_host_clear()</code>, then <code>sc_release_all()</code> (logs the count).</li>
+<li><b>Speed watch</b>: <code>spd_update_sc</code> sets the watch set (<code>g_sc_watch</code>) to <code>spd_ids()</code> (command ship, move-job ships, dock-job ships) with <code>SC_watch</code>. <code>g_sc_speed_on</code> = ShipControl does the speed guard this poll.</li>
+<li><b>Move jobs</b>: <code>sc_move_ready(sid)</code> checks caps bit 4, the claim and the watch (watching the ship on first use). <code>move_start</code> builds the <code>ScMoveReq</code> and calls <code>sc_move_start</code>. <code>g_sc_start_mv</code> lets <code>sc_host_warp_begin</code> reach the job being started.</li>
+<li><b>Host callbacks</b> (set in <code>sc_load</code>): <code>sc_host_log</code> (goes to mining's <code>log_line</code>, so the keep-list filter applies), <code>sc_host_abort</code> (queues a fresh speed abort in <code>g_sc_abort</code>), <code>sc_host_tlog</code>, <code>sc_host_move_done</code>, <code>sc_host_warp_begin</code>, <code>sc_host_remain</code>, <code>sc_host_target_ok</code>, <code>sc_host_ore_loc</code>, <code>sc_host_first_blocker</code>, <code>sc_host_bubble_profile</code>, <code>sc_host_on_bubble</code>, <code>sc_host_near_rock</code>. <code>braking</code> is null (the legacy bubble brake is gone).</li>
+</ul>
+
+<h3 id="sc-policy">Fail-closed policy and refusal text</h3>
+<p>Start, Collect and move jobs in mining refuse unless ShipControl is loaded and the move, bubble and speed caps are usable (<code>sc_policy_ok</code>). There is no legacy path (removed in SC6-D2). The exact text (<code>SC_NEED_TEXT</code>, mb_shipctl.hpp):</p>
+<pre>error: ShipControl not installed or too old (needs API 4); update MSCore Manager</pre>
+<p>Start sets the loop status to <code>error</code> with this text. The command result is <code>error: ...</code>. A claim refused by another owner gives <code>error: ship owned by X</code>.</p>
+<p>ShipControl's own refusals (<code>err</code> of <code>SC_move_start</code>, and the job end texts), in the order they are checked:</p>
+<table>
+<tr><th>Text</th><th>When</th></tr>
+<tr><td><code>error: ShipControl killed</code></td><td>kill switch on</td></tr>
+<tr><td><code>error: ship owned by X</code></td><td>another owner holds the ship</td></tr>
+<tr><td><code>error: move job already running</code></td><td>a job exists for the ship</td></tr>
+<tr><td><code>error: MSCore flight unavailable</code></td><td>MSCore flight not bound</td></tr>
+<tr><td><code>error: ship not found</code></td><td>flight snapshot: ship gone or not alive</td></tr>
+<tr><td><code>error: PilotConsoleObject not found</code></td><td><code>MSCore_ship_console</code> &lt;= 0</td></tr>
+<tr><td><code>error: Throttle steps unreadable</code></td><td>steps &lt; 1</td></tr>
+</table>
+
+<h3 id="sc-kill">Kill switch and fault handling</h3>
+<ul>
+<li><code>SC_kill(1)</code> refuses every control export (claim, release, set_host, set_tune, watch, speed, zero, move start, bubble status) until <code>SC_kill(0)</code>. <code>SC_tick_speed</code> and <code>SC_tick_bubble</code> return -1 and write nothing. <code>SC_tick_frame</code> ends every move job with <code>error: ShipControl killed</code> and writes nothing to the ship. Logs <code>kill switch ON</code> / <code>kill switch OFF</code>. Mining's own zero (<code>zero_all</code>) is not behind the switch.</li>
+<li>Every move step runs under SEH (<code>sc_seh_run</code>, a plain function with no C++ objects). A fault logs <code>MOVE fault ship=N job=face_rock|approach_rock code=0x...</code>, ends that job with <code>error: target lost</code> (a second fault there logs <code>MOVE fault finish faulted too</code>), and the other jobs go on.</li>
+<li>Every bubble ship pass runs under SEH too. A fault logs <code>BUBBLE fault ship=N code=0x...</code> and erases that ship's ladder state.</li>
+<li>A failed Throttle write logs <code>MOVE throttle write failed ship=N: &lt;err&gt;</code> once per job. A failed view send ends the job with <code>error: view_send &lt;err&gt;</code>.</li>
+</ul>
+
+<h3 id="sc-speed">Speed guard</h3>
+<ul>
+<li>Limit = <code>GetModifiedMaxSpeed</code>, else <code>GetMaxSpeed</code> (raw per s), times speed_k (<code>SC_set_tune</code>, default 60).</li>
+<li>Position: the ship actor location (uu, converted to raw) when the actor frame reads; else chunk x 2048 m + object <code>Location</code> (fallback). A sample that gives a ratio above 10 is a glitch: dropped, nothing zeroed.</li>
+<li>Ratio v / lim above 1.1: the ship is zeroed on every step while over. The first step over is reported once (<code>ABORT speed ship=N v/lim=..</code>, then <code>on_speed_abort</code>). A ratio below 1 re-arms the report. Mining turns the fresh abort into <code>error: ABORT speed v/lim=..</code> on the job.</li>
+</ul>
+
+<h3 id="sc-move">Move jobs</h3>
+<p>One job per ship (<code>g_jobs_mv</code>). Kind 0 = face_rock (aim only), kind 1 = approach_rock (aim, then thrust). Mode 0 = rock actor (fixed point and handle), 1 = chunk point, 2 = floating ore (the ore position is re-read through the host, about every second when within 100 m).</p>
+<p><b>Start</b> (<code>SC_move_start</code>), first failure returns: owner may act; no job running; MSCore flight bound; flight POSE + STATE read (ship alive); console id; Throttle steps &gt; 0; build the job; for kind 1, <code>warp_begin</code> (1 = warp sent, job waits); store the job, set <code>out_cid</code> and <code>out_steps</code>.</p>
+<p><b>Each tick</b> (<code>step_job</code>): one flight snapshot (POSE; POWER too in the approach when not warping); turn rate from a quat sample every 0.25 s; frame and aim against the target; phase 1 (aim): face done under 2 deg, face timeout 30 s, approach starts under 10 deg; aim offset sent with <code>MSCore_view_send</code> every 0.1 s (dead zone 7 deg added, capped at 20 deg, aligned = one (0,0) send); no thrust while a bubble brake holds; low power (approach timeout 300 s, divided by MaxLowPowerSpeed in low power, Throttle cap from LowPowerThrottle); approach step: target 0 above 10 deg error, full steps beyond 500 m, linear down to 1 step inside, step rises by 1 per 0.5 s and falls at once, brake at -2 once past the stop distance until under 1 m/s; Throttle written every tick; trace line about once a second.</p>
+<p>A far approach warp waits: no thrust until the landing (at least 2 s, at most 30 s, and within 1000 m of the target). Trace <code>far warp landed ship=N after X s</code>.</p>
+<table>
+<tr><th>Job end text</th><th>Meaning</th></tr>
+<tr><td><code>ok heading_error=..deg</code></td><td>face done</td></tr>
+<tr><td><code>ok surface_m=.. speed=.. m/s</code></td><td>approach done: stop distance reached, speed under 1 m/s</td></tr>
+<tr><td><code>error: face timeout err=..</code></td><td>face not done in 30 s</td></tr>
+<tr><td><code>error: approach timeout</code></td><td>approach over 300 s (300 / MaxLowPowerSpeed in low power)</td></tr>
+<tr><td><code>error: rock lost</code></td><td>rock actor gone (<code>target_ok</code>), ore read failed, or the aim failed</td></tr>
+<tr><td><code>error: point lost</code></td><td>chunk point could not be placed in the ship frame; or a point job's frame read failed</td></tr>
+<tr><td><code>error: ship not found during move</code>, <code>error: Quat unreadable</code>, <code>error: MSCore flight unavailable</code></td><td>snapshot failed in the tick</td></tr>
+<tr><td><code>error: target lost</code></td><td>a fault inside the job step (SEH)</td></tr>
+</table>
+<p>Frame: the ship frame is the actor frame when it reads (uu); otherwise the object pose (chunk x 2048 m + raw Location / 65536, axes from the Quat through a calibration learned once from a ship that has both, <code>sc_calib_learn</code>). A job that has no frame ends with <code>error: rock lost</code> or <code>error: point lost</code>.</p>
+
+<h3 id="sc-bubble">Bubble ladder</h3>
+<p>One pass per watched ship and per ship with a ladder state, in each 0.25 s block. Look-ahead along the nose = speed x 4 s (at least 100 m). A blocker that is ahead and closing (or first seen while moving) brakes the ship: Throttle 0 until under 3 m/s. Then the fix:</p>
+<ul>
+<li><b>SEEK</b> (approach job): replan (path check with the blocker left out, up to 2 replans per target), then skip (the target is given up).</li>
+<li><b>WAYPOINT / ORE</b> (point or ore flight): a waypoint beside the blocker, up to 2 per flight, then skip.</li>
+<li><b>MINE</b> (drifting): nudge 100 m away from a rock that is too near; otherwise resume (brake only).</li>
+</ul>
+<p>A flown waypoint is flown again to its destination when it ends (arrived within 30 m). Activation: a game autopilot, docking autopilot or warp travel turns the ladder off (state erased). Otherwise active when a thrust move job runs or the speed is over 3 m/s. Ship radius = CollisionRadius (cached once read), default 12 m. Clearance = ship radius + <code>bubble_clearance_m</code>. A rock blocks with radius = rock radius x 0.8 + clearance. A pass over 2 ms logs <code>BUBBLE slow ship=N ms=..</code> (once per 30 s) and the ship is not checked for 10 s (never while braking).</p>
+<p>The ladder state is read through <code>SC_bubble_status</code> (mining status line, <code>bub_ladder</code>). The registry query and the rock geometry are answered by mining through <code>first_blocker</code> and <code>near_rock</code>.</p>
+
+<h3 id="sc-not-held">What ShipControl does not hold</h3>
+<ul>
+<li>The rock registry lives in MSCore (API 16, <code>MSCore_rockreg_*</code>; data and cache in <code>Mods\MSCoreockreg</code>). <code>mb_registry.hpp</code> is a thin client (feed as owner 2, get, box, seg, nearest); the blocker query (ship spheres included) is answered by mining through <code>seg_blocker</code>. Fleet requires MSCore 0.8.15.</li>
+<li>The dock queue, dock jobs and holding slots (<code>mb_net.hpp</code>, <code>mb_dockjob.hpp</code>).</li>
+<li><code>path_guard</code>, <code>path_give_up</code>, the skip lists and the choice of a replan target (<code>mb_mining.hpp</code>). ShipControl only asks for them (<code>on_bubble</code> REPLAN / SKIP).</li>
+<li><code>beam_tick</code>: the laser hold for the 300 m zone (<code>mb_bubble.hpp</code>).</li>
+<li>Rock choice, the mining state machine, cargo, orders, fuel, the warp send path, chunk hold.</li>
+</ul>
+
+<h3 id="sc-logs">ShipControl log lines</h3>
+<p>ShipControl's own lines (load, kill switch) go to UE4SS.log unfiltered with the prefix <code>[ShipControl]</code>. Its host lines go through mining's <code>log_line</code> (<code>sc_host_log</code>, <code>sc_host_tlog</code>) and follow the keep-list filter of <a href="#logging">Logging</a>.</p>
+<table>
+<tr><th>Line</th><th>Source</th><th>Without debug</th></tr>
+<tr><td><code>[ShipControl] ShipControl v0.3.1 loaded ...</code>, <code>kill switch ON</code> / <code>OFF</code></td><td>own log</td><td>written</td></tr>
+<tr><td><code>MOVE fault ship=N job=.. code=0x..</code></td><td>host log</td><td>written ("fault")</td></tr>
+<tr><td><code>BUBBLE fault ship=N code=0x..</code></td><td>host log</td><td>written ("fault")</td></tr>
+<tr><td><code>MOVE throttle write failed ship=N: ..</code>, <code>SC_zero failed ..</code></td><td>host log</td><td>written ("fail")</td></tr>
+<tr><td><code>ABORT speed ship=N v/lim=..</code></td><td>host log, and the mining trace</td><td>dropped (debug only). The job result <code>error: ABORT speed ..</code> is written</td></tr>
+<tr><td><code>BUBBLE brake ship=N phase=.. rock=.. dist=.. rad=.. speed=.. -&gt; replan|waypoint|skip|nudge|resume</code>, <code>BUBBLE slow ship=N ms=..</code></td><td>host log</td><td>dropped (debug only)</td></tr>
+<tr><td><code>ACTFRAME calibrated qmode=.. ax=..</code>, <code>SC_watch refused ..</code>, <code>SC_zero refused ..</code></td><td>host log</td><td>dropped (debug only)</td></tr>
+<tr><td><code>start approach_rock ship=N seq=.. cid=.. rock=..</code>, <code>approach phase, err=..</code>, <code>aim err=.. offset yaw=.. pitch=..</code>, <code>approach surface_m=.. md=.. remaining_m=..</code>, <code>far warp landed ship=N after X s</code></td><td>mining trace (<code>tlog</code>, prefix <code>test cmd: </code>)</td><td>dropped (debug only)</td></tr>
+<tr><td><code>seq=.. result: error: ..</code>, <code>view_zero failed: ..</code></td><td>mining trace</td><td>written ("error", "fail")</td></tr>
+</table>
+
+<h3 id="sc-build">Build, test, release</h3>
+<pre>
+$env:MS_GAME_DIR = '&lt;game&gt;\Windows\MainSequence'   # install target; see Build &amp; deploy
+.\tests\run.ps1                           # test_logic, run_compat, python checks (test_deps.py: submodule vs deps.lock), Lua syntax
+</pre>
+<p>For MiningBenchMod, <code>build.ps1</code> also copies <code>sc_api.h</code>, <code>sc_logic_path.hpp</code>, <code>sc_logic_steer.hpp</code>, <code>sc_logic_bubble.hpp</code> and <code>sc_flight_abi.h</code> into its mirror, so the mining build sees the same ABI and rules. <code>tests/test_shipcontrol.cpp</code> covers the pure rules (warp settle, hazard direction, path geometry, steering, power, approach, view offset, aim, calibration, move ABI, bubble ladder) and the owner registry.</p>
+<p><b>Release</b> (done 2026-11-20; the same script call shape): <code>scripts\release-mod.ps1 -Name ShipControl -Repo xxalex3xx97/ShipControl -Version 0.3.0 -Files @(...) -Empty @('Mods/ShipControl/enabled.txt') -Requires xxalex3xx97/MSCore@0.8.13</code>. The script writes <code>mscore.mod</code> and <code>manifest.txt</code> (<code>min_mscore_native</code>, default 0.5.0 via <code>-MinNative</code>, and <code>requires=</code>). Zip paths must be <code>Mods/</code> or <code>Paks/</code>; source files are refused. Release order: MSCore 0.8.13, then ShipControl 0.3.0, then MiningBenchMod 0.3.0 (see the release contents under Build &amp; deploy).</p>
+
+<!-- ============ MSCORE API ============ -->
+<h2 id="mscore-api">MSCore native API used by mods</h2>
+<p>MSCore is the one module that knows the game names. Mods (MiningBenchMod, ShipControl) load <code>MSCore\dlls\main.dll</code> by path and resolve exports by name with <code>GetProcAddress</code>. Source: <code>cpp\MSCore\</code> in the MSCore repo (<code>msc_*.hpp</code>, <code>dllmain.cpp</code>). Full export list and error convention: <code>docs\mod-authors\native-api.md</code>. Current version: MSCore 0.8.13, <code>MSCore_api()</code> returns 10.</p>
+
+<h3 id="mscore-levels">Native API levels used here</h3>
+<table>
+<tr><th>API</th><th>MSCore</th><th>Exports (used by mods)</th></tr>
+<tr><td>8</td><td>0.8.10</td><td><code>MSCore_class</code> (logical class names), <code>MSCore_scan_rocks</code></td></tr>
+<tr><td>9</td><td>0.8.12</td><td><code>MSCore_ship_shields</code></td></tr>
+<tr><td>10</td><td>0.8.13</td><td>flight: <code>MSCore_ship_flight</code>, <code>MSCore_ship_set_throttle</code>, <code>MSCore_ship_zero</code>, <code>MSCore_ship_console</code>, <code>MSCore_actor_loc</code> (and <code>MSCore_view_send</code>, which ShipControl binds for its API 3 move jobs)</td></tr>
+</table>
+
+<h3 id="mscore-classes">Logical class names</h3>
+<p><code>MSCore_class(const char* logical, char* out, int n)</code> returns the game class name for a logical name (<code>1</code> found, <code>0</code> unknown or too small). Names live in <code>msc_contract.hpp</code>. Logical names: <code>asteroid, asteroid_actor, floating_ore, station, player_station, container, container_actor, item_crate, ship</code>. Mod rule: call by logical name; the game class stays in MSCore.</p>
+
+<h3 id="mscore-shields">Ship shields (API 9)</h3>
+<div class="sig">int MSCore_ship_shields(void* ship, int* cur, int* max)   // bitmask: 1 cur readable, 2 max readable, 0 none, -2 module off, -1 exception</div>
+<p>Shield in whole units (raw PNum / 65536, floored). <code>Shields</code> / <code>MaxShields</code> PNum first, <code>GetShields</code> / <code>GetMaxShields</code> when the PNum is missing. Negative or NaN = unreadable (<code>-1</code>). Source <code>msc_ships.hpp</code>. Kill switch: <code>module_disable("ships")</code>.</p>
+
+<h3 id="mscore-flight">Flight (API 10)</h3>
+<table>
+<tr><th>Export</th><th>Signature</th><th>Returns</th></tr>
+<tr><td><code>MSCore_ship_flight</code></td><td><code>int sid, int mask, MsFlight* out</code></td><td><code>1</code> read, <code>0</code> ship gone, <code>-1</code> exception or a group faulted (module off), <code>-2</code> flight module off, <code>-3</code> bad size or null out</td></tr>
+<tr><td><code>MSCore_ship_set_throttle</code></td><td><code>int sid, int step, wchar_t* err, int errlen</code></td><td><code>1</code> ok (writes the <code>Throttle</code> IntProperty), <code>0</code> fail</td></tr>
+<tr><td><code>MSCore_ship_zero</code></td><td><code>int sid, wchar_t* err, int errlen</code></td><td><code>1</code> ok: <code>Throttle = 0</code> and <code>RotationImpulseInput</code> X, Y, Z = 0; <code>0</code> fail</td></tr>
+<tr><td><code>MSCore_ship_console</code></td><td><code>int sid</code></td><td><code>&gt; 0</code> PilotConsoleObject id (ShipID, then ParentID), <code>0</code> none, <code>-2</code> flight off, <code>-1</code> exception</td></tr>
+<tr><td><code>MSCore_actor_loc</code></td><td><code>void* actor, double* out3</code></td><td><code>1</code> ok (<code>K2_GetActorLocation</code>, uu), <code>0</code> fail, <code>-2</code> flight off, <code>-1</code> exception</td></tr>
+</table>
+<p><code>MSCore_view_send(int cid, long long yaw_raw, long long pitch_raw, wchar_t* err, int errlen)</code> sets the aim offset of a console (65536 raw per degree). It is the only rotation actuator of a move job.</p>
+<p><b>Mask groups</b> (<code>mask</code> argument, OR them): <code>FL_POSE = 1</code> (actor frame, chunk, Location, Quat, system), <code>FL_STATE = 2</code> (Throttle, steps, the three bool flags, collision radius), <code>FL_LIMITS = 4</code> (both max speeds), <code>FL_POWER = 8</code> (power grid, low-power flag, low-power limits). Each group runs under its own SEH guard: a faulted group does not blank the others; the export then disables module <code>flight</code> and returns <code>-1</code>. Each value is written only when its read worked; <code>flags</code> says which.</p>
+<h4>MsFlight <small>264 bytes, <code>msc_api.hpp</code>; byte-for-byte copy in <code>sc_flight_abi.h</code>, which ShipControl and mining (<code>mb_mscore.hpp</code>) include</small></h4>
+<table>
+<tr><th>Off</th><th>Field</th><th>Type</th><th>Group</th><th>Meaning</th></tr>
+<tr><td>0</td><td><code>size</code></td><td>int32</td><td>-</td><td>set by the caller to <code>sizeof(MsFlight)</code> (mismatch: <code>-3</code>)</td></tr>
+<tr><td>4</td><td><code>flags</code></td><td>int32</td><td>-</td><td><code>FF_*</code> bits (below)</td></tr>
+<tr><td>8</td><td><code>sid</code></td><td>int32</td><td>-</td><td>ship id</td></tr>
+<tr><td>12</td><td><code>sys</code></td><td>int32</td><td>POSE</td><td>solar system id (0 when unreadable)</td></tr>
+<tr><td>16</td><td><code>throttle</code></td><td>int32</td><td>STATE</td><td><code>Throttle</code></td></tr>
+<tr><td>20</td><td><code>steps</code></td><td>int32</td><td>STATE</td><td><code>GetThrottleSteps</code></td></tr>
+<tr><td>24</td><td><code>lp_thr</code></td><td>int32</td><td>POWER</td><td><code>FlightModel.LowPowerThrottle</code></td></tr>
+<tr><td>28</td><td><code>pad</code></td><td>int32</td><td>-</td><td>unused</td></tr>
+<tr><td>32</td><td><code>ch[3]</code></td><td>int64</td><td>POSE</td><td>chunk location (2048 m cells)</td></tr>
+<tr><td>56</td><td><code>max_mod_raw</code></td><td>int64</td><td>LIMITS</td><td><code>GetModifiedMaxSpeed</code>, raw</td></tr>
+<tr><td>64</td><td><code>max_base_raw</code></td><td>int64</td><td>LIMITS</td><td><code>GetMaxSpeed</code>, raw</td></tr>
+<tr><td>72</td><td><code>coll_radius_raw</code></td><td>int64</td><td>STATE</td><td><code>CollisionRadius</code>, raw</td></tr>
+<tr><td>80</td><td><code>act_loc[3]</code></td><td>double</td><td>POSE</td><td>actor location, uu</td></tr>
+<tr><td>104</td><td><code>fw[3]</code></td><td>double</td><td>POSE</td><td>actor forward axis</td></tr>
+<tr><td>128</td><td><code>R[3]</code></td><td>double</td><td>POSE</td><td>actor right axis</td></tr>
+<tr><td>152</td><td><code>U[3]</code></td><td>double</td><td>POSE</td><td>actor up axis</td></tr>
+<tr><td>176</td><td><code>loc_raw[3]</code></td><td>double</td><td>POSE</td><td>ship object <code>Location</code>, raw, chunk-relative</td></tr>
+<tr><td>200</td><td><code>quat[4]</code></td><td>double</td><td>POSE</td><td>ship <code>Quat</code> W, X, Y, Z, divided by 65536</td></tr>
+<tr><td>232</td><td><code>grid_prod</code></td><td>double</td><td>POWER</td><td><code>PowerGrid.TotalProduction</code></td></tr>
+<tr><td>240</td><td><code>grid_cons</code></td><td>double</td><td>POWER</td><td><code>PowerGrid.TotalConsumption</code></td></tr>
+<tr><td>248</td><td><code>grid_eff</code></td><td>double</td><td>POWER</td><td><code>PowerGrid.ConsumerEfficiency</code></td></tr>
+<tr><td>256</td><td><code>lp_frac</code></td><td>double</td><td>POWER</td><td><code>FlightModel.MaxLowPowerSpeed</code> (fraction)</td></tr>
+</table>
+<p><b>Flags</b> (<code>FF_*</code>): <code>1</code> ALIVE, <code>2</code> HAS_ACTOR (Actor non-null), <code>4</code> ACTOR_FRAME (act_loc, fw, R, U read), <code>8</code> OBJ_POSE (ch, loc_raw, quat), <code>16</code> AUTOPILOT, <code>32</code> DOCK_AP, <code>64</code> TRAVELLING (the three bool bits are set only when true, so false and unreadable look the same), <code>128</code> GRID, <code>256</code> LP_KNOWN, <code>512</code> LP_ON, <code>1024</code> LP_LIMITS, <code>2048</code> THROTTLE, <code>4096</code> STEPS, <code>8192</code> COLL (collision radius &gt; 0).</p>
+
+<h3 id="mscore-caps">Caps, kill switches and selftest</h3>
+<ul>
+<li><b>Caps line</b>: once at startup (caps_once block in <code>dllmain.cpp</code>): <code>[MSCore] COMPAT CAPS rocks=ok ships=ok flight=ok ...</code>. Each module is one cap: <code>name=ok</code> or <code>name=off:why</code>.</li>
+<li><b>Kill switch</b>: <code>module_disable(name, why)</code> turns one module off for the session and logs <code>COMPAT CAPS name=off:why (runtime)</code> once per name. The exports of that module return their failure value. Module names in the code: <code>rocks</code>, <code>ships</code>, <code>flight</code>, <code>chunkhold</code>, <code>cmd</code>, <code>refund</code>, <code>misc</code>, plus <code>widgets</code>, <code>blocks</code> (docs\ISOLATION.md).</li>
+<li><b>Selftest</b> (<code>mods\MSCore\Scripts\selfcheck.lua</code>): checks named <code>world.&lt;name&gt;</code> for <code>classes, controller, sectors, arrival, jump_cost, pin_hook, filters_read, find_item, find_dock, scan, rocks, ships, flight, chunks</code>. The <code>world.flight</code> check reads without writing: <code>OK</code> when THROTTLE, STEPS and OBJ_POSE are set and steps &gt; 0; detail <code>thr= steps= actor= objpose= grid= lpflag= console=</code>. <code>SKIP no ships</code> when the world has no ship.</li>
+</ul>
+
+<h3 id="mscore-manager">Manager: requires=, install order, updates</h3>
+<ul>
+<li><b>requires=</b> in <code>mscore.mod</code> and in the release manifest: <code>requires=owner/repo@1.2.3,owner2/repo2@0.1.0</code> (empty = no deps). Bad entries are refused.</li>
+<li><b>Install order</b>: manifest, <code>min_mscore_native</code> check, then each required dependency that is not satisfied (installed first, recursively), then the zip. A dependency that fails stops the install with <code>needs &lt;repo&gt;: &lt;why&gt;</code> before anything is staged.</li>
+<li><b>Depth guard</b>: the user request is depth 0 and each dependency hop adds 1. At depth 4 the install stops with <code>dependency chain too deep</code>.</li>
+<li><b>Remove</b>: deletes only the files listed in <code>ue4ss\Mods\MSCore\installed\&lt;mod&gt;.txt</code>. Game closed. If other mods require it, the warning <code>remove: warning: required by X: they will stop working</code> is logged (the remove goes on).</li>
+<li><b>needs: rows</b>: a mod whose <code>requires=</code> is not satisfied shows state <code>needs:&lt;repo&gt;</code>. The Update button (and <code>--update</code>) installs the missing or too old dependencies and the update together. Row states: <code>uptodate</code>, <code>update</code>, <code>needs:&lt;repo&gt;</code>, <code>error:&lt;msg&gt;</code>, <code>skipped:min_native</code>.</li>
+<li><b>CLI</b>: <code>--remove &lt;ModName&gt;</code>, <code>--update &lt;ModName&gt;</code> (headless, same as the Update button for one row). Source <code>cpp\manager\main.cpp</code>, <code>cpp\MSCore\msc_loader.hpp</code>.</li>
+</ul>
+
+<!-- ============ LUA / UI ============ -->
+<h2 id="lua">Lua &amp; UI layer</h2>
+<h3 id="lua-files">Files</h3>
+<table>
+<tr><th>File</th><th>Role</th></tr>
+<tr><td><code>native_mining.lua</code>, <code>native_probe.lua</code></td><td>opens the Mining window (<code>NP.openMining</code>); native_probe has dead exports to trim</td></tr>
+</table>
+<h3 id="umg">UMG notes</h3>
+<ul>
+<li>UI is UMG: classes derive from <code>UDMSWidgetBase</code>, shown through the Widget Subsystem <code>ShowWindow</code>; <code>SetupWidget</code> must return true.</li>
+<li>Game window shell <code>WBP_Window_01_C</code>: <code>WBP_WindowHeader, Footer, ContentBorder, Content (named slot), WindowName, CloseWindow (multicast delegate), ShowCloseWindowButton</code>. Raw create is full-screen with title "Unspecified"; Lua cannot bind multicast delegates, so the mod ships its own close handling.</li>
+<li><code>WBP_CleanButton_Text_C</code> props: <code>Text, TextSize, OnPressed (multicast), HoveredColour, PressedColour, Selected, DefaultColour, DisabledColour</code>.</li>
+<li><b>Class load</b>: <code>AssetRegistryHelpers:GetAsset(FAssetData)</code> (LoadAsset is dead). Never call <code>KismetSystemLibrary</code> soft-path functions (UE4SS crash). Never call methods on invalid UObjects (native crash).</li>
+<li><code>Row_*</code> layout-only widgets are NOT findable by <code>GetWidgetFromName</code>: mark them Is Variable (<code>FIXED_NAMES</code> in gen_paste). A <code>SizeBox</code> paste needs <code>bOverride_WidthOverride/HeightOverride=True</code>.</li>
+<li>Read edit boxes only on the visible tab: an <code>FText GetText</code> on a hidden one crashed the game (FText guard).</li>
+</ul>
+
+<h3 id="deploy">Build &amp; deploy</h3>
+<pre>
+# C++ (needs VS2022 BuildTools + RE-UE4SS at &lt;repo&gt;\build\RE-UE4SS, not in git)
+# MS_GAME_DIR = the game's Windows\MainSequence folder (the game root that holds Binaries). The default in build.ps1 is a
+# Steam path on the author's machine, so set it first: $env:MS_GAME_DIR = '&lt;game&gt;\Windows\MainSequence'
+cd &lt;repo&gt;
+.\build.ps1 -Mod MSFleet              # Fleet engine: compile only (check for 'error C')
+.\build.ps1 -Mod MSFleet -Install     # Fleet engine: compile + back up (build\backups\main.&lt;ts&gt;.dll) + install (game CLOSED)
+                                     # note: cwd changes after -Install; full game restart needed for any DLL change
+
+# Lua: copy to  &lt;game&gt;\...\Mods\SandboxMenu\Scripts\   (Ctrl+R reloads; not mid-callback)
+
+# UMG pak (ue\MiningUnitUI)
+scripts\cook.ps1 [-Versioned] ; scripts\pack_fleet.ps1   -> pakchunk103-FleetUI_P (ue\MiningUnitUI\build\out-fleet)
+</pre>
+<p><b>Cook mode</b>: <code>cook.ps1</code> cooks unversioned by default; <code>-Versioned</code> only when retoc rejects the unversioned cook. Cook writes to <code>ue\MiningUnitUI\Saved\Cooked</code> and the script does not clear it: delete that folder by hand when switching between the two modes, so no cook of the other mode is left behind.</p>
+<p><b>Three mods at runtime</b>: MSCore (MSCoreManager, Install/Repair MSCore), ShipControl and MiningBenchMod. <code>build.ps1</code> installs one native mod per run, so run it once for ShipControl and once for MiningBenchMod. Install order: MSCore first, then ShipControl, then MiningBenchMod (the manager installs a mod's <code>requires=</code> before the mod).</p>
+<p><b>Release order and contents</b>: released 2026-11-20 in this order: MSCore 0.8.13, then ShipControl 0.3.0, then MiningBenchMod 0.3.0 (the mining release went out at 02:55, after ShipControl at 02:30). MSCore: the native DLL plus the new manager exe (it reads <code>requires=</code>, <code>needs:</code> rows, <code>--update</code>). ShipControl: <code>Mods/ShipControl/dlls/main.dll</code>, <code>mscore.mod</code>, empty <code>enabled.txt</code>. MiningBenchMod: <code>Mods/MiningBenchMod/dlls/main.dll</code> and <code>mscore.mod</code> with <code>requires=xxalex3xx97/ShipControl@0.3.0</code> and <code>min_mscore_native</code> (set with <code>release-mod.ps1 -Requires ... -MinNative 0.8.13</code>; the script default is 0.5.0). <code>build.ps1 -Install</code> writes <code>mscore.mod</code> with <code>requires=xxalex3xx97/ShipControl@&lt;version&gt;</code>, the version read from <code>external\ShipControl\sc_version.hpp</code> (0.3.1 on this checkout); <code>build.ps1</code> refuses a submodule that is not at the <code>deps.lock</code> pin.</p>
+<p>Check the game is not running with <code>tasklist</code> (MainSequence / UnrealEditor) before installing. Workflow of the repo: <code>main</code> is protected, never push to it: feature branch, pull request, CI (<code>ci</code> check) green, then merge. No attribution trailers.</p>
+
+<!-- ============ GOTCHAS ============ -->
+<h2 id="gotchas">Gotchas &amp; hard rules</h2>
+<div class="note bad">
+<ul>
+<li><b>Native crashes kill the whole game.</b> Always <code>alive()</code>-check UObjects that may be stale; actor pointers are freed by streaming (<code>actor_ok</code>).</li>
+<li>A delayed callback (<code>ExecuteWithDelay</code>) that calls <code>FindFirstOf</code> after the action ended crashed with an access violation in <code>process_simple_actions</code>. Do not <code>Ctrl+R</code> mid-callback.</li>
+<li>Looping <code>FindAllOf</code> / reflection over every rock each second freezes the game: cache + refresh every 5-10 s. <code>first_of</code> is a full UObject walk: cache the controller.</li>
+<li>Lua string paths: use forward slashes (<code>C:/...</code>); <code>"\U"</code> is an invalid escape and the whole script fails to load. No <code>lua</code>/<code>luac</code> on PATH: syntax is only checked in game (UE4SS console).</li>
+<li>Desktop logging: <code>io.open</code> a file on the Desktop and an agent can read it directly (truncate on probe press).</li>
+<li><b>Always undock before any warp or teleport.</b> Each ship runs its own AI; the Fleet window only commands. Mods must not interfere with co-op; don't restore an old backup over the user's live save.</li>
+<li>Don't invent requirements: build what the user asked.</li>
+<li><b>UMG SizeBox:</b> <code>MinDesiredHeight</code> with its override flag set is <b>not applied at runtime</b>. Use <code>HeightOverride</code> (measured: header row 21 vs 40 units).</li>
+<li><b>No widget tree walks from Lua.</b> <code>GetChildrenCount</code> / <code>GetContent</code> loops crashed the game (the log ended inside the walk). Never tree-walk from a hook or timer: use named lookups (<code>GetWidgetFromName</code>, see the UMG notes).</li>
+<li><b>ScHost size must match the ShipControl API level:</b> 112 for level 4, 80 for level 3, 24 for level 2. SC_set_host refuses any other size, and an API 3 ShipControl rejects the 112-byte host. <code>sc_host_size()</code> in mb_shipctl.hpp picks the size from <code>SC_api()</code>.</li>
+<li><b>Mod <code>log_line</code> is filtered</b> unless debug is on: a line without a keep word is dropped (see Logging). A ShipControl callback line (<code>BUBBLE brake</code>, <code>ABORT speed</code>) reaches the log through the same filter.</li>
+<li><b><code>windows.h</code> macros:</b> <code>min</code> and <code>max</code> break <code>std::min</code> / <code>std::max</code> calls: write <code>(std::min)(a, b)</code>, as in sc_logic_path.hpp. Do not name a variable <code>near</code>.</li>
+<li><b>Game-fragile names live only in MSCore.</b> Mods call logical names (<code>MSCore_ship_flight</code>, <code>MSCore_class</code>); a game update should only need an MSCore fix. Names still held by mining (follow-up SC7, vault <code>MiningBenchMod/tasks/2026-11-20-SC3-SC6-spec.md</code>): <code>DMSPlayerShipObject</code> lookups (about 60 <code>find_by_id</code> sites), pose reads (<code>act_frame</code>, <code>get_chunk</code>, <code>get_loc</code>, <code>quat4</code>, the Actor chain in mb_rocks.hpp), ID / PilotID / Dock / DockID / Health / Inventory / InventorySize / CurrentOrderIndex / Orders / Weapons rows, <code>reactors_of</code>, inventory reads (<code>inv_total</code>, ItemTotals), the mb_devcmd probes, the SolarSystem ChunkMap, the warp send path.</li>
+</ul>
+</div>
+
+<h2 id="open">Open questions</h2>
+<ul>
+<li><span class="badge u">UNKNOWN</span> Where <code>PlayerObject+0x94</code> (chunk location) is written each tick (almost certainly the sim, from the piloted ship or character); logic of BP events <code>FixedUpdate</code> and <code>SetLocalPlayerChunk</code> (Blueprint graphs in <code>BP_PlayerController_C</code>, not read).</li>
+<li><span class="badge u">UNKNOWN</span> Use of <code>FlightModel.WarpFuelConsumption</code> and <code>WarpFuelStats.FuelConsumptionRate</code>; the exact divisor of <code>GetJumpCost</code>; the meaning of Dock flag bit30 and <code>FlightModel+0x30</code>.</li>
+<li><span class="badge u">UNKNOWN</span> The central dispatcher receiver-id &rarr; object <code>ProcessInput</code> (is a PlayerObject receiver forwarded to the piloted ship?); the constructor of <code>ShipMovementInputCommand</code>.</li>
+<li><span class="badge u">UNKNOWN</span> Whether far, never-visited chunks always exist in <code>ChunkMap</code> with <code>+0xfd</code> set (true for the tested sector 1008).</li>
+<li><span class="badge i">UNTESTED</span> Low-fuel belt hop case, chunk release on dock/stop, full AUTO loop hop with 3 ships.</li>
+<li>Ideas not built: ping resources in other systems, cargo capacity probe, README refresh, trim <code>native_probe.lua</code> dead exports, <code>SPEC.md</code> line 89 text.</li>
+<li><span class="badge u">UNKNOWN</span> <b>ShipControl, far warp with landing wait</b>: not yet run in game with ShipControl (<code>far warp landed ship=N after X s</code> is the check). Warp settle: 2 s minimum, 30 s maximum, landed within 1000 m of the target.</li>
+<li><span class="badge u">UNKNOWN</span> <b>ShipControl, per-frame cost</b> of <code>MSCore_ship_flight</code> (one POSE + STATE read per move job per engine tick, plus POWER in the approach) is not measured. The SC2b check "frame time with 4+ moving ships no worse" is open.</li>
+<li><span class="badge u">UNKNOWN</span> <b>SC7 migration</b>: the names listed under Gotchas (f) still in mining. Not started. Until then mining keeps those reads and ShipControl stays game-name free.</li>
+<li><span class="badge u">UNKNOWN</span> <b>Attacker / follow / defend</b> behaviours are not in ShipControl (not started). Only the owner registry, speed guard, move jobs and bubble ladder exist.</li>
+<li><b>Hits and enemies</b> (from <code>main-sequence/probe-findings-2026-11-19.md</code>, live probe runs 1-4; summary for the attacker mode):
+<ol>
+<li><span class="badge v">VERIFIED</span> No event gives damage, attacker and victim together. <code>OnTakeDamage(HitLocation)</code> on the victim actor (BP class hook) gives only the side that was hit, no amount, no source. The attacker has to be derived (who fires, beam geometry, <code>TargettedBy</code>).</li>
+<li><span class="badge v">VERIFIED</span> Native base-class hooks (<code>/Script/MainSequence.DMSPlayerShip:OnTakeDamage</code>, <code>Weapon:SetFiring</code>, <code>Weapon:OnFire</code>) never fired. BP-class hooks fire: <code>BP_Scout_C:OnTakeDamage</code>, <code>BP_RelicDirk_C:OnTakeDamage</code>, <code>BP_BasicCannon_C:OnFire</code>, <code>BP_MiningLaser_C:SetFiring</code>.</li>
+<li><span class="badge v">VERIFIED</span> The mining laser damages ships in its beam (run 4: 14 of 14 hits came while a laser fired, about every 0.2 s, victims 71-168 m from the shooter). The shield takes the first hits; then the hull drops about 7 per s.</li>
+<li><span class="badge v">VERIFIED</span> <code>DMSWorldSubsystem:GetDMSWorld()</code> gives <code>EnemyShips</code> and <code>EnemyStations</code>, readable by name and indexable (435 ships and 220 stations counted in run 1, all systems). Chunk and location frame match ours. Do not use <code>FindAllOf</code> (it froze the game).</li>
+<li><span class="badge v">VERIFIED</span> Enemies move: about 30 m/s while <code>CurrentTask</code> = 2 (attack / hunt). <code>CurrentTask</code> 4 = holding, does not move. Positions must be re-read each poll, never cached.</li>
+</ol></li>
+</ul>
+
+<h2 id="history">Timeline</h2>
+<table>
+<tr><th>Date</th><th>Milestone</th></tr>
+<tr><td>2026-10-26</td><td>Mod setup (retoc, UE4SS, FModel, UAssetGUI), Lua Sandbox menu, steering by ViewInput, laser/tractor, dock flow via DeliverOrder</td></tr>
+<tr><td>2026-10-27</td><td>Mining loop M3, player body jump attempt (abandoned), UMG UI migration, real orders refuel/unload</td></tr>
+<tr><td>2026-10-28</td><td>Mining Unit block + own actor, native window (UE 5.7.4 project), Ship/Items/Operation/Log tabs, per-ship steering, dock wait, dock picker</td></tr>
+<tr><td>2026-10-29</td><td>Warp: probes &rarr; sector list &rarr; instant teleport &rarr; Ghidra &rarr; real warp via ShipMovementInputCommand; belt selector, flee, fleet picker, rock fallback, chunk hold (far mining works)</td></tr>
+</table>
+
+</main>
+<script>
+// build sidebar from h2/h3 headings
+const nav=document.getElementById('nav'),main=document.getElementById('main');
+let grp=null;
+main.querySelectorAll('h2,h3,h4[id]').forEach(h=>{
+  if(!h.id)return;
+  if(h.tagName==='H2'){const g=document.createElement('div');g.className='grp';g.textContent=h.textContent;nav.appendChild(g);}
+  else if(h.tagName==='H3'||h.tagName==='H4'){
+    const a=document.createElement('a');a.href='#'+h.id;a.textContent=h.textContent.replace(/\s+/g,' ').trim();a.dataset.k=(a.textContent+' '+(h.nextElementSibling?h.nextElementSibling.textContent.slice(0,400):'')).toLowerCase();nav.appendChild(a);}
+});
+// h2 anchors too
+main.querySelectorAll('h2').forEach(h=>{const a=document.createElement('a');a.href='#'+h.id;a.textContent=h.textContent;a.style.fontWeight='600';a.dataset.k=h.textContent.toLowerCase();nav.insertBefore(a,[...nav.querySelectorAll('.grp')].find(g=>g.textContent===h.textContent).nextSibling);});
+document.getElementById('q').addEventListener('input',e=>{
+  const v=e.target.value.trim().toLowerCase();
+  nav.querySelectorAll('a').forEach(a=>a.classList.toggle('hide',!!v&&!a.dataset.k.includes(v)));
+  nav.querySelectorAll('.grp').forEach(g=>g.style.display=v?'none':'');
+});
+</script>
+</body>
+</html>

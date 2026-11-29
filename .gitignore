@@ -1,0 +1,15 @@
+legacy/
+tools/*
+!tools/compat_dump.py
+*.zip
+build/
+save-backup/
+graphify-out/
+dist/
+tests/out/
+__pycache__/
+tests/*.exe
+tests/*.obj
+!tools/compat_names.py
+*.pyc
+*.exe

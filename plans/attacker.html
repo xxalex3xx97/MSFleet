@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Fleet attacker + defender plan</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#0e1420;--card:#16202f;--ink:#e8eef7;--mut:#93a4bb;--acc:#4fd1c5;--warn:#f6ad55;--bad:#fc8181;--ok:#68d391;--blue:#63b3ed}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Segoe UI",system-ui,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:24px 20px 80px}
+h1{font-size:2.6rem;margin:.2em 0 .1em}
+h2{font-size:2rem;margin:1.6em 0 .4em;color:var(--acc);border-bottom:2px solid #24344b;padding-bottom:.2em}
+h3{font-size:1.2rem;margin:.6em 0 .2em;color:var(--warn)}
+.card{background:var(--card);border-radius:14px;padding:18px 22px;margin:12px 0;box-shadow:0 2px 10px #0006}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:14px}
+ul{margin:.3em 0;padding-left:1.2em}li{margin:.25em 0}
+code{background:#0b101a;padding:1px 6px;border-radius:5px;color:var(--ok);font-size:.92em}
+.mut{color:var(--mut)}
+.tag{display:inline-block;padding:2px 10px;border-radius:99px;background:#24344b;margin:2px;font-size:.85rem}
+svg{width:100%;height:auto;background:#0b101a;border-radius:12px}
+.st rect{fill:#1b2a40;stroke:#3b5478;stroke-width:2;rx:12;transition:all .3s}
+.st text{fill:var(--ink);font-weight:700;font-size:17px;text-anchor:middle}
+.st.on rect{fill:#0f5a55;stroke:var(--acc);stroke-width:4;filter:drop-shadow(0 0 8px var(--acc))}
+.arrow{stroke:#5d7599;stroke-width:2.5;fill:none;marker-end:url(#ah)}
+.arrow.on{stroke:var(--warn);stroke-width:4;stroke-dasharray:8 5;animation:dash .6s linear infinite}
+@keyframes dash{to{stroke-dashoffset:-13}}
+.lbl{fill:var(--mut);font-size:12.5px;text-anchor:middle}
+.lbl.on{fill:var(--warn);font-weight:700}
+.ladder .rung{display:flex;gap:12px;align-items:center;padding:10px 14px;margin:6px 0;border-radius:10px;background:#1b2a40;border-left:8px solid #3b5478;transition:all .3s;opacity:.55}
+.ladder .rung.on{opacity:1;background:#0f5a55;border-color:var(--acc);transform:translateX(10px)}
+.ladder .n{font-size:1.5rem;font-weight:800;width:2.2rem;color:var(--warn)}
+.sit{height:12px;border-radius:6px;background:#24344b;margin-top:8px;overflow:hidden}
+.sit i{display:block;height:100%;background:var(--ok);width:0;animation:fill 8s linear infinite}
+@keyframes fill{to{width:100%}}
+table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #24344b;padding:6px 8px;text-align:left;vertical-align:top}
+th{color:var(--mut);font-weight:600}
+.risk{border-left:6px solid var(--bad)}.vis{border-left:6px solid var(--warn)}
+</style></head><body><main>
+<h1>Fleet attacker + defender plan</h1>
+<p class="mut">Plain version: one ship that hunts on its own, a Defender that is the same engine on a leash, and Escort keeps working on the same fight core.</p>
+
+<div class="card"><h3>Goal</h3>
+A good <b>ATTACKER</b> ship that hunts on its own (not tied to the captain), plus a <b>DEFENDER</b> (same engine, with an anchor and a leash). <b>Escort</b> keeps working and shares the same fight core.</div>
+
+<h2>1. State machine</h2>
+<div class="card">
+<svg viewBox="0 0 1060 330" id="sm">
+<defs><marker id="ah" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8aa3c7"/></marker></defs>
+<g class="st" id="s0"><rect x="20" y="130" width="150" height="64"/><text x="95" y="168">IDLE</text></g>
+<g class="st" id="s1"><rect x="230" y="130" width="150" height="64"/><text x="305" y="168">APPROACH</text></g>
+<g class="st" id="s2"><rect x="440" y="130" width="150" height="64"/><text x="515" y="168">FIGHT</text></g>
+<g class="st" id="s3"><rect x="650" y="130" width="150" height="64"/><text x="725" y="168">RETREAT</text></g>
+<g class="st" id="s4"><rect x="860" y="130" width="150" height="64"/><text x="935" y="168">RETURN</text></g>
+<path class="arrow" id="t0" d="M170 150H230"/><text class="lbl" id="l0" x="200" y="120">enemy found</text>
+<path class="arrow" id="t1" d="M380 150H440"/><text class="lbl" id="l1" x="410" y="120">&lt;1500 m</text>
+<path class="arrow" id="t2" d="M590 150H650"/><text class="lbl" id="l2" x="620" y="120">ladder RETREAT</text>
+<path class="arrow" id="t3" d="M800 150H860"/><text class="lbl" id="l3" x="830" y="120">docked, refuelled</text>
+<path class="arrow" id="t4" d="M935 194V260H95V194"/><text class="lbl" id="l4" x="515" y="280">back at anchor, calm 30 s, hull &gt;= 80% -> resume</text>
+<path class="arrow" id="t5" d="M515 130V60H935V130" style="marker-end:url(#ah)"/><text class="lbl" id="l5" x="725" y="50">leash exceeded / target dead, none left -> RETURN</text>
+<path class="arrow" id="t6" d="M305 130V90H110" style="display:none"/>
+</svg>
+<ul>
+<li><b>IDLE</b>: no enemy. UI "when no enemies": hold / dock / follow / group centre.</li>
+<li><b>APPROACH</b>: target &gt; 1500 m. If &gt; 6000 m warp inside the sector, landing ~1800 m short; else approach job.</li>
+<li><b>FIGHT</b>: shared core (below).</li>
+<li><b>RETREAT</b>: ladder RETREAT: stop fire, dock-refuel once, latched.</li>
+<li><b>RETURN</b>: leash exceeded or no target: back to anchor / idle place.</li>
+<li class="mut">No patrol state: the enemy scan lists the whole system.</li></ul></div>
+
+<h2>2. Survivability ladder (above everything)</h2>
+<div class="card ladder" id="lad0">
+<div class="rung"><span class="n">1</span><b>CALM</b><span class="mut">no threat, normal work</span></div>
+<div class="rung"><span class="n">2</span><b>FIGHT</b><span class="mut">engaged, hull ok</span></div>
+<div class="rung"><span class="n">3</span><b>EVADE</b><span class="mut">hurt: strafe harder, break line</span></div>
+<div class="rung"><span class="n">4</span><b>RETREAT</b><span class="mut">hull below flee % (default 30): leash, dock-repair, resume at hull &gt;= 80% + 30 s calm</span></div>
+</div>
+
+<h2>3. Target priority</h2>
+<div class="card ladder" id="lad1">
+<div class="rung"><span class="n">T1</span><div><b>Tier 1</b>: enemies within 1500 m of a protected own ship (captain, escorts, miners, anchor ship)</div></div>
+<div class="rung"><span class="n">T2</span><div><b>Tier 2</b>: all other eligible enemies</div></div>
+<div class="rung"><span class="n">P</span><div>Inside a tier: UI <b>Pick target</b> = closest (default) / farthest / lowhull / highhull. <b>Hysteresis</b> keeps the current target.</div></div>
+<div class="rung"><span class="n">X</span><div><b>Excluded</b>: dead, hull 0, out of area, blacklisted, stations, non-mobile</div></div>
+</div>
+<div class="card"><h3>BIG enemies</h3>
+<code>BPO_RelicDestroyer</code>: hull 3000, attack 840 m, detect 1260 m, outranges our 700 m cannon.
+Engage only if <b>group strength &gt;= 1.5x the enemy max hull</b>; otherwise stay out of its 1500 m. No kiting.</div>
+
+<h2>4. Fight diagram (shared core)</h2>
+<div class="card">
+<svg viewBox="0 0 1000 340" id="fd">
+<defs><marker id="ah2" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0L8 4L0 8z" fill="#f6ad55"/></marker></defs>
+<circle cx="800" cy="170" r="300" fill="none"/>
+<!-- range band: target at 800; 250-450 m => x 550..350 -->
+<rect x="350" y="20" width="200" height="300" fill="#4fd1c522" stroke="#4fd1c5" stroke-dasharray="6 6"/>
+<text x="450" y="40" class="lbl on" style="fill:#4fd1c5">range band 250-450 m</text>
+<text x="450" y="312" class="lbl">too close: reverse | too far: forward (only if nose &lt; 20 deg)</text>
+<line x1="800" y1="170" x2="350" y2="170" stroke="#2d4160" stroke-dasharray="3 6"/>
+<!-- target -->
+<g transform="translate(800,170)"><polygon points="-28,0 22,-22 22,22" fill="#fc8181"/><text y="50" class="lbl" style="fill:#fc8181">TARGET</text></g>
+<!-- ship -->
+<g id="ship"><polygon points="30,0 -18,-16 -18,16" fill="#63b3ed"/><text y="36" class="lbl" x="-5">OUR SHIP</text><line id="beam" x1="30" y1="0" x2="300" y2="0" stroke="#f6ad55" stroke-width="3" stroke-dasharray="10 8" style="animation:dash .4s linear infinite"/></g>
+<!-- strafe arrows -->
+<g stroke="#f6ad55" stroke-width="3" fill="none" marker-end="url(#ah2)">
+<path d="M450 90V120" style="marker-end:url(#ah2)"/><path d="M450 250V220" style="marker-end:url(#ah2)"/></g>
+<text x="500" y="80" class="lbl on">strafe L/R/up/down</text>
+<text x="500" y="270" class="lbl on">1.5-3 s phases + jitter, ~32 m/s</text>
+</svg>
+<ul>
+<li>Continuous <b>face job</b>: nose on target (within 5 deg) always.</li>
+<li>Throttle holds 250-450 m: forward only when nose within 20 deg, reverse when too close.</li>
+<li>Strafe weave: left/right/up/down, 1.5-3 s phases with jitter (~32 m/s).</li>
+<li>Fire when nose within 5 deg and range &lt;= 700 m.</li>
+<li>Kill detection, nearest-threat pick with hysteresis, give-up (15 s no progress / 60 s) -> blacklist; no stations / dead / non-mobile.</li></ul></div>
+
+<h2>5. Modes</h2>
+<div class="grid">
+<div class="card"><h3>Attacker</h3><ul><li><b>Hunt</b>: search area = whole sector / chosen sector / radius around rally point.</li><li><b>Hold position</b>: engage only what comes within X m of the point / ship / dock.</li></ul></div>
+<div class="card"><h3>Defender</h3><ul><li>Anchor: ship or dock.</li><li>Radius R (default 15 km), give-up 25 km, return flag.</li><li>No anchor: refuses with a note.</li></ul></div></div>
+
+<h2>6. Settings and UI</h2>
+<div class="card"><table>
+<tr><th>Files</th><td><code>FleetAttack.txt</code> id|search|searchKm|pick|flee|idle|big<br><code>FleetDefend.txt</code> id|anchor|Rkm|giveupKm|flee|pick|return<br>written atomically by the Fleet UI Lua, like <code>FleetEscort.txt</code></td></tr>
+<tr><th>INI knobs</th><td><code>atk_on</code> <code>atk_engage_m</code> 1500 <code>atk_protect_m</code> 1500 <code>atk_warp_min_m</code> 6000 <code>atk_big_ratio_pct</code> 150 <code>atk_big_avoid_m</code> 1500 <code>atk_big_enable</code> 1</td></tr>
+<tr><th>Reused</th><td>strafe weave <code>esc_fight_strafe</code>; range band <code>esc_fight_range_lo_m</code> / <code>hi_m</code></td></tr>
+<tr><th>UI</th><td>Existing Attack and Defend role pages (all widgets already in the pak; Lua only). New "Hold position" in the Search area selector. Anchors encoded <code>ship:&lt;id&gt;</code> / <code>dock:&lt;id&gt;</code>.</td></tr></table></div>
+
+<h2>7. Slices</h2>
+<div class="card">
+<h3>Wave 1 (parallel)</h3>
+<ul>
+<li><b>S0+K1</b> INI fix + knobs: <code>ensure_key</code> stops when the file has [sections]; splice missing keys above the first section.</li>
+<li><b>P1</b> pure attack logic + tests (target scoring, strength, state step, parsers).</li>
+<li><b>P2</b> Lua: real <code>fleet.attack_set</code> / <code>fleet.defend_set</code> merging partial values, applyRole writes, anchor encoding, Hold special, UI tests.</li>
+<li><b>F1</b> mechanical extraction of the fight core from the escort into a shared unit (escort behaviour unchanged).</li>
+<li><b>M1</b> MSCore "big" flag in the enemy flags word.</li></ul>
+<h3>Then</h3><ul><li><b>A1</b> attacker glue &rarr; <b>A2</b> defender + idle modes &rarr; in-game tests.</li></ul></div>
+
+<h2>8. In-game tests</h2>
+<div class="grid">
+<div class="card"><h3>Log lines</h3><span class="tag">PROBE atk</span><span class="tag">atk_pick</span><span class="tag">atk_strength</span><span class="tag">atk_avoid</span><span class="tag">atk_task</span><span class="tag">atk dockhull</span><span class="tag">ATK state changes</span><br>then existing: <span class="tag">PROBE fight</span><span class="tag">fire_ratio</span><span class="tag">first_fire</span><span class="tag">hit?</span><span class="tag">kill?</span></div>
+<div class="card"><h3>Scenarios</h3><ul><li>hunt</li><li>far target warp</li><li>protect priority</li><li>Destroyer: weak vs strong group</li><li>retreat and resume</li><li>hold / defender radius</li><li>pause</li></ul></div></div>
+
+<h2>9. Risks</h2>
+<div class="card risk"><ul><li>dock repair / undock loop</li><li>hull unit mismatch in the strength estimate</li><li>bullets fall short near 400 m</li><li>warp landing near a Destroyer</li><li>unverified aim sign</li></ul></div>
+
+<h2>10. Visible choices (defaults - tell me to change)</h2>
+<div class="card vis"><ul>
+<li>Tiers fixed; UI pick works inside a tier.</li>
+<li>Adjacent sectors = current sector in v1.</li>
+<li>Hold added to Search area.</li>
+<li>Big enemies only with 1.5x strength.</li>
+<li>Defender without anchor refuses.</li>
+<li>Retreat at UI flee % (default 30); "fight till the end" = 0.</li>
+<li>No patrol.</li>
+<li>Engage-big and strafe weave are INI-only.</li></ul></div>
+</main>
+<script>
+// state machine animation
+const S=[0,1,2,3,4].map(i=>document.getElementById('s'+i));
+const seq=[[0,null],[1,0],[2,1],[3,2],[4,3],[0,4]];
+let k=0;
+function step(){
+ const [s,t]=seq[k%seq.length];
+ S.forEach((e,i)=>e.classList.toggle('on',i==s));
+ for(let i=0;i<=5;i++){const on=(i==t)||(k%seq.length==2&&false);
+  document.getElementById('t'+i)?.classList.toggle('on',i==t);
+  document.getElementById('l'+i)?.classList.toggle('on',i==t);}
+ k++;
+}
+step();setInterval(step,1500);
+// ladders: highlight rungs one by one
+document.querySelectorAll('.ladder').forEach(l=>{const r=[...l.querySelectorAll('.rung')];let i=0;
+ setInterval(()=>{r.forEach((e,j)=>e.classList.toggle('on',j==i));i=(i+1)%r.length},1300);});
+// fight: ship weaves inside band, nose on target
+const ship=document.getElementById('ship'),beam=document.getElementById('beam');
+let t0=performance.now();
+function frame(now){
+ const t=(now-t0)/1000;
+ const x=450+70*Math.sin(t*0.9), y=170+95*Math.sin(t*2.1)*Math.cos(t*0.7);
+ const a=Math.atan2(170-y,800-x)*180/Math.PI;
+ ship.setAttribute('transform',`translate(${x},${y}) rotate(${a})`);
+ const d=Math.hypot(800-x,170-y);
+ beam.setAttribute('x2',Math.min(d-30,700*0.5));
+ requestAnimationFrame(frame);}
+requestAnimationFrame(frame);
+</script></body></html>

@@ -1,0 +1,2289 @@
+// FILE: mods/MSFleet/mb_logic.hpp
+// WHAT: pure logic: config structs and INI value parsing (Config, apply_kv, eff_cfg, parse_distance, parse_items), command line
+//       parsing, and the small rule functions the mining loop, belt and fuel code use (no game objects).
+// WHY separate: these have no UE or Windows calls, so the unit tests (tests/test_logic.cpp) can compile and run them alone.
+// DEPENDS ON (exact): std headers only (algorithm, array, cctype, cmath, cstdint, cstdlib, iterator, map, set, string, utility, vector) and sc_logic_path.hpp (ShipControl, pure geometry). No UE4SS, no Windows.h.
+// USED BY: mb_common.hpp (includes this first), mb_config.hpp, mb_cmdstate.hpp, mb_belt.hpp, mb_mining.hpp, mb_dockjob.hpp, mb_testcmd.hpp, tests/test_logic.cpp
+// RULE: keep this file free of UE/Windows headers and STR(); use L"" literals.
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cmath>
+#include <cstdint>
+#include <ctime>
+#include <cstdlib>
+#include <iterator>
+#include <map>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "sc_logic_path.hpp"   // path/warp/hazard geometry (shared with ShipControl)
+#include "sc_logic_steer.hpp"  // approach Throttle, timeout, low-power cap and no-power rules (shared with ShipControl)
+#include "sc_logic_bubble.hpp" // bubble ladder rules (shared with ShipControl; moved in SC3-C)
+
+namespace
+{
+    // WHAT: the fuels and ores the Operation tab can refuel / unload, one index per item.
+    // WHY: the INI keys, the item object names and the Lua UI share the same order.
+    constexpr int N_FUEL = 3;
+    constexpr int N_ORE = 9;
+    constexpr const char* FUEL_KEY[N_FUEL] = {"hydrogen", "warp", "deuterium"};
+    constexpr const char* FUEL_ITEM[N_FUEL] = {"ITEM_HydrogenFuel", "ITEM_WarpFuel", "ITEM_EnrichedFuel"};
+    constexpr int FUEL_BIT[N_FUEL] = {1, 4, 2};   // tag mask bit per FUEL index: H=1 D=2 W=4
+    constexpr const char* ORE_KEY[N_ORE] = {"titanium", "nickel", "cobalt", "iridium", "waterice", "silica", "graphite", "lonsdaleite", "strangematter"};
+    constexpr const char* ORE_ITEM[N_ORE] = {"ITEM_TitaniumOre", "ITEM_NickelOre", "ITEM_CobaltOre", "ITEM_IridiumOre", "ITEM_WaterIce", "ITEM_Silica", "ITEM_Graphite", "ITEM_Lonsdaleite", "ITEM_StrangeMatterCrystal"};
+
+    // WHAT: one refuel rule: on (1/0), threshold (refuel when fuel is below it), amount (wait-for-items and filter amount).
+    // WHY: per fuel, so each fuel can be switched and sized on its own.
+    struct FuelCfg
+    {
+        int on = 0;
+        int threshold = 300;
+        int amount = 300;
+    };
+    // WHAT: every mining setting. g_cfg holds the global values; eff_cfg(id) returns a copy with the [ship.<id>] overrides applied. Units are in each field comment.
+    // WHY: one struct for both, so the same parser (apply_kv) and the same INI keys work everywhere.
+    // WHAT: band rule. A small/fast band pair equal to the default 250/350 FOLLOWS the preferred distance (lo = pref-50, hi = pref+50); any other pair is the user's override and is kept.
+    inline void band_from_pref(int pref, int& lo, int& hi) { if (lo == 250 && hi == 350) { lo = pref - 50 < 50 ? 50 : pref - 50; hi = pref + 50; } }
+    struct Config
+    {
+        // 1 = mod active for this ship, 0 = off. Per-ship overridable. (INI: enabled)
+        int enabled = 1;
+        // text: item to mine, by object name, display name or numeric ID; empty = none. (INI: resource)
+        std::string resource = "";
+        // items: ore amount to mine (ore gained); 0 = unlimited (mine until cargo full). (INI: amount)
+        int amount = 0;
+        // ordered queue of (item, amount) rows from INI items=; has_items = key present even if empty. Replaces resource/amount (eff_cfg copies the current row into them).
+        std::vector<std::pair<std::string, int>> items;
+        bool has_items = false;
+        // save object ID of the dock (numeric); 0 = unset. (INI: dock_id)
+        int dock_id = 0;
+        std::string dock_name_filter = "";   // in-game dock name; overrides dock_id when non-empty
+        std::string dock_id_name = "";       // dock_id written as a name (resolved to id by in-game name)
+        // text: belt warp target. "none"/"" = never warp, "auto" = closest sector with the needed ore (default), digits = sector id. Per-ship. (INI: belt_sector)
+        std::string belt = "auto";
+        // raw PNum passed to MiningBeacon::SetRange once per dock; 0 = leave unchanged. Scale unknown (see the range log lines). (INI: range_raw)
+        int range_raw = 0;
+        // text distance: legacy, ignored (max_radius no longer clamps radius). Key kept so old INIs parse. (INI: max_radius)
+        std::string max_radius = "50km";
+        // text distance, e.g. 5km: mining radius, replaces range_raw when set. 0 = unlimited; in belt mode warp_range caps it. Older key: Update 18 added mining_distance as the per-ship distance; both are still read. (INI: radius)
+        std::string radius = "0";
+        // s: idle limit for the mining loop: go home after this long with nothing in range or no ore gained; after wait_seconds, halt a refuel whose fuel cargo has not changed for this long ("refuel stalled"). 0 = off. (INI: idle_seconds)
+        int idle_seconds = 0;
+        // s: max time at the dock for unload/refuel with items left; then undock, wait 30 s, dock again (10 rounds, then undock + idle). Not an error. 0 = no limit. (INI: dock_hold_limit)
+        int dock_hold_limit = 300;
+        // km: a dock trip longer than this warps when the ship has warp fuel. (INI: warp_trip_km)
+        int warp_trip_km = 5;
+        // s: how often tick_work runs (ship scan, lists). Minimum 1 (clamped on load). (INI: log_interval_seconds)
+        int log_interval_seconds = 10;
+        // s: minimum time between order attempts per ship. No order is issued in M3a, so this is inactive. (INI: order_retry_seconds)
+        int order_retry_seconds = 30;
+        // count: max order attempts per ship per game session. (INI: max_attempts)
+        int max_attempts = 3;
+        // 1 = after unloading, undock and mine again; 0 = stop and wait. Not acted on yet (M3a). Per-ship overridable. (INI: repeat)
+        int repeat = 0;
+        int record = 0;                      // no effect since 0.0.1 (recorder removed); kept so old INI files still load
+        int record_interval_seconds = 2;     // global only
+        bool kill_switch = false;            // 1 = the mod stops touching the game completely (hot reload). Global only. (INI: kill_switch)
+        bool watchdog = true;                // 1 = freeze watchdog on: MiningFreeze.txt lines when the game thread stalls 10 s. Global only. (INI: watchdog)
+        int flee_on_target = 1;              // 1 = a ship targeted by a hostile (or in combat) flees to a dock like after a hull hit. Global only. (INI: flee_on_target)
+        int path_clearance_m = 4;            // clear-path check: extra clearance (m) beyond the rock block radius. Global only. (INI: path_clearance_m)
+        int bubble_clearance_m = 6;         // bubble reflex: extra clearance (m) beyond ship radius + rock block radius. Global only. (INI: bubble_clearance_m)
+        int flee_target_range_km = 5;        // a hostile targeter farther than this (km) does not trigger the flee. Global only. (INI: flee_target_range_km)
+        int flee_resume = 1;                 // 1 = a pool miner that fled and docked resumes once repaired (hull >= 80%) and calm. Global only. (INI: flee_resume)
+        int flee_resume_calm_s = 120;        // seconds without hostile sign / hull drop before the flee resume. Global only. (INI: flee_resume_calm_s)
+        int low_power_return = 1;            // 1 = a ship in low power for LOWPOWER_GRACE_S while flying/mining goes to dock like fuel low. Global only. (INI: low_power_return)
+        int fleet_station_names = 1;         // 1 = docks.txt gets station id/name (one station walk per 60 s); 0 = never walk stations. Global only. (INI: fleet_station_names)
+        int escort_on = 1;                   // 1 = ships in a FleetEscort group keep their distance from the target, 0 = off. Global only. (INI: escort_on)
+        int auto_start_on_load = 1;          // 1 = on game/save load every ship of every role starts once as if Start was pressed, 0 = off. Global only. (INI: auto_start_on_load)
+        int escort_band_m = 60;              // metres of slack around the keep distance before an escort moves. Global only. (INI: escort_band_m)
+        int escort_gap_s = 1;                // minimum seconds between escort move restarts. Global only. (INI: escort_gap_s)
+        int escort_fight_leash_m = 1200;     // fight leash: max distance from the captain in metres, 100-5000. Global only. (INI: escort_fight_leash_m)
+        int escort_follow = 1;               // 1 = escorts warp after a target in another system or sector, 0 = off. Global only. (INI: escort_follow)
+        int escort_warp_gap_s = 10;          // minimum seconds between follow warps of one escort. Global only. (INI: escort_warp_gap_s)
+        int escort_defend = 1;               // 1 = escorts hold at the dock of a docked target and show "defending", 0 = old follow behaviour. Global only. (INI: escort_defend)
+        int escort_fight = 1;                // escort fight switch 0-1. Plumbing only, no effect yet. Global only. (INI: escort_fight)
+        int esc_evade_hull_pct = 50;          // escort EVADE when hull % below this, 1-99. Global only. (INI: esc_evade_hull_pct)
+        int esc_evade_shield_hull_pct = 70;  // shield-only EVADE needs hull % below this, 1-99. Global only. (INI: esc_evade_shield_hull_pct)
+        int esc_evade_shield_pct = 25;       // escort EVADE when shield % below this and hull < 100, 1-99. Global only. (INI: esc_evade_shield_pct)
+        int esc_retreat_hull_pct = 30;       // escort RETREAT when hull % below this, 1-99. Global only. (INI: esc_retreat_hull_pct)
+        int esc_retreat_hull_noshield_pct = 60; // escort RETREAT when shields are 0 and hull % below this, 1-99. Global only. (INI: esc_retreat_hull_noshield_pct)
+        int esc_quick_drive = 1;             // escorts use the quick ShipControl drive profile (API 6). Global only. (INI: esc_quick_drive)
+        int esc_brake_factor_pct = 100;      // quick profile braking strength %. (INI: esc_brake_factor_pct)
+        int esc_turn_rate_pct = 300;         // quick profile aim offset cap % of 20 deg. (INI: esc_turn_rate_pct)
+        int esc_fight_strafe = 1;            // escorts strafe (dodge) while fighting, 0-1. Global only. (INI: esc_fight_strafe)
+        int esc_friendly_hold = 1;           // ships do not fire while a friendly ship is in the line of fire (df_friendly_block), 0-1. Global only. (INI: esc_friendly_hold)
+        int fight_los_hold = 1;              // no fire while a rock blocks the line to the target; ships turn to the next approach angle until clear, 0-1. Global only. (INI: fight_los_hold)
+        int fight_los_timeout_s = 45;        // line blocked this long (s) with every approach angle tried -> blacklist the target (enemy inside a rock). 0 = never. Global only. (INI: fight_los_timeout_s)
+        int esc_fight_range_lo_m = 250;      // fight range band low edge (m), reverse below, 50-2000. Global only. (INI: esc_fight_range_lo_m)
+        int esc_fight_range_hi_m = 450;      // fight range band high edge (m), forward above, 50-2000, >= lo+50. Global only. (INI: esc_fight_range_hi_m)
+        int esc_bullet_mps = 148;            // fallback bullet speed (m/s), used only when it cannot be learned or esc_bullet_learn = 0, 100-2000. Global only. (INI: esc_bullet_mps)
+        int esc_bullet_learn = 1;            // 1 = bullet speed learned live (weapon speed x measured sim rate), 0 = always esc_bullet_mps, 0-1. Global only. (INI: esc_bullet_learn)
+        int esc_lead_sweep_pct = 25;         // lead sweep: aim past the true lead by this % of the lead offset while the nose is off target (0 = off), 0-100. Global only. (INI: esc_lead_sweep_pct)
+        int esc_lead_on = 1;                 // 1 = aim at the lead point, 0 = at the raw target, 0-1. Global only. (INI: esc_lead_on)
+        double esc_fire_gate_deg = 4.0;      // fire only with the nose this close (deg) to the lead point (hysteresis: keep firing below 2x), 0.5-10. Global only. (INI: esc_fire_gate_deg)
+        int esc_target_sticky_m = 800;       // the current fight target stays while within this distance (m), 300-3000. Global only. (INI: esc_target_sticky_m)
+        int esc_defend_zone_m = 3000;        // HARD defend zone (m) around the ESCORTED ship: escort only engages targets inside it and breaks off past it, 500-20000. Global only. (INI: esc_defend_zone_m)
+        int esc_recall_mult_x10 = 20;        // HARD recall: escort farther than this x esc_defend_zone_m from the escorted ship drops the fight and flies back; tenths (20 = 2.0), 12-50. Global (a FleetEscort.txt group field can override). (INI: esc_recall_mult_x10)
+        int esc_zone_blacklist_s = 30;       // s a target is blacklisted after a zone break-off, 5-300. Global only. (INI: esc_zone_blacklist_s)
+        double esc_lead_t_max_s = 0.0;       // optional manual cap on the lead flight time (s), 0 = off (default: look ahead the full flight time, limited by the bullet lifetime), 0-10. Global only. (INI: esc_lead_t_max_s)
+        int esc_fast_v_mps = 100;            // target |v| (m/s) above this (or dodging) = fast class: raw aim, fast band + reach, 30-400. Global only. (INI: esc_fast_v_mps)
+        int esc_fight_range_fast_lo_m = 250; // fight band low edge vs fast targets (m), 50-2000. Global only. A pair equal to the default 250/350 follows esc_fight_dist_m (band_from_pref).
+        int esc_fight_range_fast_hi_m = 350; // fight band high edge vs fast targets (m), 50-2000, >= lo+50. Global only.
+        int esc_fight_dist_m = 300;          // preferred fight distance (m): centre of the small + fast bands (pref-50..pref+50) unless those keys are overridden, 150-1500. Global only. (INI: esc_fight_dist_m)
+        int esc_min_dist_m = 250;            // minimum distance (m): closer than this to a living target = reverse, never forward, 100-1000. Global only. (INI: esc_min_dist_m)
+        int esc_dodge_when_hit = 1;          // 1 = the strafe weave runs only after the ship or its group lost hull / shield in the last esc_weave_after_hit_s seconds; 0 = always weave (old behaviour), 0-1. Global only. (INI: esc_dodge_when_hit)
+        int esc_weave_after_hit_s = 4;       // seconds the weave stays on after the last hull / shield drop (esc_dodge_when_hit = 1), 1-30. Global only. (INI: esc_weave_after_hit_s)
+        int esc_target_radius_m = 12;        // assumed target radius (m) for the distance-scaled fire gate atan(radius/d), 3-60. Global only. (INI: esc_target_radius_m)
+        int esc_bullet_radius_m = 2;         // bullet radius (m) added to the target radius in the fire gate (DAT_PlayerBullet Radius 2.0), 0-10. Global only. (INI: esc_bullet_radius_m)
+        double esc_spray_gate_deg = 10.0;    // wide fire gate (deg) when the target is closer than 200 m or fast, 2-20. Global only. (INI: esc_spray_gate_deg)
+        int esc_fast_reach_m = 300;          // fire reach (m) vs fast targets, 100-700. Global only.
+        int esc_fight_range_small_lo_m = 250; // fight band low edge vs small targets (m), 50-2000. Global only. (INI: esc_fight_range_small_lo_m)
+        int esc_fight_range_small_hi_m = 350; // fight band high edge vs small targets (m), 50-2000, >= lo+50. Global only. (INI: esc_fight_range_small_hi_m)
+        int esc_strafe_aim_hold = 1;         // 1 = no new strafe phase while the lead error > 2*gate, 0-1. Global only. (INI: esc_strafe_aim_hold)
+        double esc_dodge_gate_deg = 5.0;     // fire gate (deg) while the target dodges (acceleration above esc_dodge_accel_mps2), 0.5-20. Global only. (INI: esc_dodge_gate_deg)
+        int esc_dodge_accel_mps2 = 15;       // target acceleration (m/s^2) above which it counts as dodging, 1-200. Global only. (INI: esc_dodge_accel_mps2)
+        int esc_fight_face_quick = 1;        // 1 = the fight face job uses the quick profile (esc_turn_rate_pct applies), 0-1. Global only. (INI: esc_fight_face_quick)
+        int esc_overshoot_m = 10;            // quick profile metres past the goal tolerated. (INI: esc_overshoot_m)
+        int atk_on = 1;                      // attack engine on, 0-1. Global only. (INI: atk_on)
+        int atk_engage_m = 1500;             // attack engage distance (m), 200-20000. Global only. (INI: atk_engage_m)
+        int atk_stations = 1;                // attackers / defenders / escorts engage enemy stations (defenders / escorts only inside weapon reach), 0-1. Global only. (INI: atk_stations)
+        int atk_station_finish_pct = 25;     // finish rule: a station at or below this % of its max hull is shot by every ship that has it in reach (ships ignored), 0 = off, 0-100. Global only. (INI: atk_station_finish_pct)
+        int atk_protect_m = 1500;            // attack protect radius (m), 200-20000. Global only. (INI: atk_protect_m)
+        int atk_warp_min_m = 6000;           // legacy: unused, attackers/defenders now use warp_trip_km. Global only. (INI: atk_warp_min_m)
+        int atk_big_ratio_pct = 150;         // a target counts as big above this % of our strength, 50-1000. Global only. (INI: atk_big_ratio_pct)
+        int atk_big_avoid_m = 1500;          // avoid distance to a big target (m), 200-20000. Global only. (INI: atk_big_avoid_m)
+        int atk_big_enable = 1;              // big-target avoidance on, 0-1. Global only. (INI: atk_big_enable)
+        int ship_zone_m = 50;                // mining ship zone radius (m), 10-1000. Global only. (INI: ship_zone_m)
+        int noy_skip_visits = 3;             // no-yield visits before a rock is skipped, 1-20. Global only. (INI: noy_skip_visits)
+        int deplete_s = 5;                   // depleted rock: no ore for this long (s), 1-60. Global only. (INI: deplete_s)
+        int path_skip_ttl_s = 300;           // path skip expiry (s), 30-3600. Global only. (INI: path_skip_ttl_s)
+        int rock_check_s = 5;                // rock scan period (s), 1-60. Global only. (INI: rock_check_s)
+        int belt_empty_s = 10;               // seek with no rock in range for this long before a belt hop (s), 1-120. Global only. (INI: belt_empty_s)
+        int sos_clear_quiet_s = 15;          // responders clear an SOS after this many quiet seconds in the sector, 3-300. Global only. (INI: sos_clear_quiet_s)
+        int sos_timeout_s = 600;             // responders give up an assigned SOS after this long (s), 60-3600. Global only. (INI: sos_timeout_s)
+        int escort_fight_range_m = 0;       // manual weapon range test knob; 0 = use MSCore. Global only. (INI: escort_fight_range_m)
+        bool fleet_repair_on_refuel = false; // true = after a refuel dock the ship is repaired to full hull (MSCore, creative = free). Global only. (INI: fleet_repair_on_refuel)
+        int reactor_auto_input = 1;          // 1 = reactors of active mining ships get bAutoInputFuel on (checked at task start and every 60 s). Global only. (INI: reactor_auto_input)
+        int dock_retry_seconds = 10;         // seconds before a refused refuel/undock is sent again, 1-300. Global only. (INI: dock_retry_seconds)
+        int refuel_stall_seconds = 60;       // seconds without fuel change at a refuel dock before it counts as stalled, 10-600. Global only. (INI: refuel_stall_seconds)
+        std::string pool_rows;               // miner pool rows ore:dock:rate:auto:kind:ports:belt separated by ; (written by the Fleet window). Global only. (INI: pool_rows)
+        // text distance, e.g. 50km: belt mode only. Rocks farther than this from the ship count as none (the ship warps instead of flying there), and radius is capped by it. Empty/0/bad = 50 km. Per-ship. (INI: warp_range)
+        std::string warp_range = "50km";
+        std::string mining_distance = "50m";    // per-ship: mining distance from the rock, e.g. 200m / 0.2km (empty = unset)
+        int fuel_margin = 0;                    // per-ship: fuel margin (int), 0 = unset
+        int fuel_amount = 0;                    // per-ship: fuel amount (int), 0 = unset
+        int raw_per_meter = 65536;              // global: raw PNum per meter (calibration)
+        int steer_probe_speed_k = 60;           // global: speed limit = MaxSpeed * k (raw per second)
+        int refuel_dock_id = 0;               // numeric dock id, 0 = none
+        std::string refuel_dock_name = "";      // refuel_dock_id written as an in-game name
+        // per ore: unload docks in list order (INI: unload_docks_<orekey>=id,id). Empty = this ore is not unloaded. Per-ship overridable.
+        std::vector<int> ore_docks[N_ORE];
+        // misc docks (INI: unload_docks_misc=id,id). Receive non-ore cargo and ores with an empty list. Global only, merged with [MISC] tags.
+        std::vector<int> misc_docks;
+        // refuel docks in list order (INI: refuel_docks=id,id). refuel_dock_id is tried first. Per-ship overridable.
+        std::vector<int> refuel_docks;
+        // parking docks (INI: parking_docks=id,id). Merged with [PARKING] tags; never an unload/misc/refuel dock. Per-ship overridable.
+        std::vector<int> park_docks;
+        // s: wait at the dock after the order list (global only). (INI: wait_seconds)
+        int wait_seconds = 10;
+        // per fuel: on / refuel threshold / amount (global only). (INI: fuel_<key>_on / _threshold / _amount)
+        FuelCfg fuel[N_FUEL] = {{1, 300, 300}, {1, 300, 300}, {0, 300, 300}};
+    };
+    // WHAT: the active global config, read by tick_work and the feature code. Replaced as a whole by reload_config; a failed parse keeps the old value.
+    Config g_cfg;
+    // WHAT: raw key/value text of each [ship.<id>] INI section, keyed by save ship ID.
+    // WHY: kept as text, so eff_cfg() re-applies it to the current g_cfg on every lookup; a reload replaces it.
+    std::map<int, std::map<std::string, std::string>> g_ship_kv;   // [ship.<id>] sections
+    // WHAT: copy of s without leading and trailing spaces, tabs, CR and LF (empty if all blank).
+    // WHY: INI lines arrive with CRLF endings and stray spaces.
+    std::string trim(const std::string& s)
+    {
+        auto b = s.find_first_not_of(" \t\r\n");
+        if (b == std::string::npos) return "";
+        auto e = s.find_last_not_of(" \t\r\n");
+        return s.substr(b, e - b + 1);
+    }
+    // WHAT: string to int; def when the text is not a number.
+    // WHY: INI values are typed by hand, and a typo must fall back to the default instead of throwing inside the tick.
+    int to_int(const std::string& s, int def)
+    {
+        try { return std::stoi(s); } catch (...) { return def; }
+    }
+    // WHAT: text distance to meters; -1 when empty or invalid. Accepts 5km, 2500m, or a plain number (meters).
+    // WHY: the Lua UI stores typed text as-is (log 2026-10-27), so the mod must parse these forms itself.
+    double parse_distance(const std::string& t0)
+    {
+        std::string t = trim(t0);
+        for (auto& ch : t) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (t.empty()) return -1.0;
+        double mul = 1.0;
+        if (t.size() >= 2 && t.compare(t.size() - 2, 2, "km") == 0) { mul = 1000.0; t = trim(t.substr(0, t.size() - 2)); }
+        else if (t.back() == 'm') t = trim(t.substr(0, t.size() - 1));
+        if (t.empty()) return -1.0;
+        char* end = nullptr;
+        double v = std::strtod(t.c_str(), &end);
+        if (end == t.c_str() || *end != '\0' || v < 0.0) return -1.0;
+        const double r = v * mul;
+        if (!std::isfinite(r)) return -1.0;   // inf, nan, or km overflow
+        return r;
+    }
+    // WHAT: "item:amount,item:amount" to ordered rows. A segment without ':' gets amount 0; empty segments are skipped.
+    // WHY: the ini queue format; one row per segment, order kept.
+    std::vector<std::pair<std::string, int>> parse_items(const std::string& t)
+    {
+        std::vector<std::pair<std::string, int>> out;
+        size_t p = 0;
+        while (p <= t.size())
+        {
+            size_t e = t.find(',', p);
+            if (e == std::string::npos) e = t.size();
+            const std::string seg = trim(t.substr(p, e - p));
+            if (!seg.empty())
+            {
+                const size_t c = seg.rfind(':');
+                out.push_back({c == std::string::npos ? seg : trim(seg.substr(0, c)), c == std::string::npos ? 0 : to_int(trim(seg.substr(c + 1)), 0)});
+            }
+            p = e + 1;
+        }
+        return out;
+    }
+    // WHAT: "a,b,c" to trimmed tokens; empty tokens dropped.
+    // WHY: dock lists in the INI are comma separated.
+    std::vector<std::string> split_csv(const std::string& t)
+    {
+        std::vector<std::string> out;
+        size_t p = 0;
+        while (p <= t.size())
+        {
+            size_t e = t.find(',', p);
+            if (e == std::string::npos) e = t.size();
+            const std::string seg = trim(t.substr(p, e - p));
+            if (!seg.empty()) out.push_back(seg);
+            p = e + 1;
+        }
+        return out;
+    }
+    // WHAT: one dock id from a list token; 0 when the token is not digits (names are not allowed in lists).
+    int dock_token(const std::string& t)
+    {
+        if (t.empty() || t.find_first_not_of("0123456789") != std::string::npos) return 0;
+        return to_int(t, 0);
+    }
+    // WHAT: "id,id" to dock ids in list order; bad and 0 tokens dropped.
+    std::vector<int> dock_list(const std::string& t)
+    {
+        std::vector<int> out;
+        for (const auto& tok : split_csv(t))
+            if (int d = dock_token(tok)) out.push_back(d);
+        return out;
+    }
+    // WHAT: tags in one dock name. [TITANIUM] etc (one ore per tag), [MISC], [AUTO-FILTER]. Square brackets, any case; spaces, _ and - inside the brackets are ignored ("[Water Ice]" = [WATERICE]).
+    // WHY: user rule 2026-11-18: a tagged dock is paired by name, no INI write. The Lua window (MiningUnitUI) reads the same result from DockTags.txt.
+    struct DockTag { int id = 0; std::vector<int> ores; bool misc = false; bool autof = false; bool park = false; bool refuel = false; int fuel = 0; };
+    std::vector<DockTag> g_dock_tags;   // docks that carry at least one tag; refreshed by dock_tags_refresh (mb_docktags.hpp)
+    int g_dock_walk_n = 0;      // dock walks done (dock_tags_refresh)
+    int g_dock_seen_n = 0;      // real docks (no NPC/abandoned/ship) in the last walk
+    bool g_dock_fast = false;   // true: walk every 2 s (autostart waits for the first walk that sees docks)
+    std::string tag_norm(const std::string& s) { std::string o; for (unsigned char ch : s) if (ch != ' ' && ch != '_' && ch != '-' && ch != '\t') o += static_cast<char>(std::toupper(ch)); return o; }
+    DockTag dock_tag_parse(int id, const std::string& name) {
+        DockTag t; t.id = id; size_t p = 0;
+        while ((p = name.find('[', p)) != std::string::npos) {
+            const size_t e = name.find(']', p + 1);
+            if (e == std::string::npos) break;
+            const std::string w = tag_norm(name.substr(p + 1, e - p - 1));
+            const std::string wn = (w == "ICE") ? tag_norm("waterice") : w;
+            if (w == "MISC") t.misc = true;
+            else if (w == "PARKING") t.park = true;
+            else if (w == "AUTOFILTER") t.autof = true;
+            else if (w == "REFUEL") t.refuel = true;
+            else if (w == "HYDROGEN") t.fuel |= 1;
+            else if (w == "DEUTERIUM") t.fuel |= 2;
+            else if (w == "WARP") t.fuel |= 4;
+            else for (int i = 0; i < N_ORE; ++i)
+                if (wn == tag_norm(ORE_KEY[i]) && std::find(t.ores.begin(), t.ores.end(), i) == t.ores.end()) t.ores.push_back(i);
+            p = e + 1;
+        }
+        return t; }
+    // WHAT: true when a ship's name ore tags belong to the user (Fleet must not assign it). `tags` = ship_tags_parse(name); fleet_ore = ore index Fleet itself wrote into that ship's name (-1 = none).
+    // WHY: a single tag on a ship Fleet has an own entry for is Fleet's (even if the ore differs: the entry, not the ore, is the proof); any other tag is the user's.
+    inline bool fleet_tag_user_owned(const std::vector<std::pair<int, int>>& tags, int fleet_ore) { return !tags.empty() && !(tags.size() == 1 && fleet_ore >= 0); }
+    // WHAT: ship NAME tags -> ordered {ore index, amount} (amount 0 = until cargo full). [TITANIUM] [TITANIUM:200] [Titanium : 200]; ore words as dock tags; unknown words skipped; non-numeric/empty amount = 0 (tag kept); a repeated ore is dropped (first wins).
+    std::vector<std::pair<int, int>> ship_tags_parse(const std::string& name) {
+        std::vector<std::pair<int, int>> out; size_t p = 0;
+        while ((p = name.find('[', p)) != std::string::npos) {
+            const size_t e = name.find(']', p + 1);
+            if (e == std::string::npos) break;
+            const std::string body = name.substr(p + 1, e - p - 1);
+            const size_t c = body.find(':');
+            const std::string w = tag_norm(c == std::string::npos ? body : body.substr(0, c));
+            std::string a = c == std::string::npos ? std::string() : trim(body.substr(c + 1));
+            const int amt = (!a.empty() && a.find_first_not_of("0123456789") == std::string::npos) ? to_int(a, 0) : 0;
+            const std::string wn = (w == "ICE") ? tag_norm("waterice") : w;
+            for (int i = 0; i < N_ORE; ++i)
+                if (wn == tag_norm(ORE_KEY[i])) { bool dup = false; for (const auto& q : out) if (q.first == i) dup = true; if (!dup) out.push_back({i, amt}); break; }
+            p = e + 1; }
+        return out; }
+    // WHAT: ship display name per ship id (UTF-8), filled each scan by mine_set_ships; eff_cfg reads it for name tags.
+    std::map<int, std::string> g_ship_names;
+    // WHAT: "ITEM_NickelOre:100,ITEM_TitaniumOre:50" for a tag list ("" when empty). Same format as the INI items= key.
+    std::string ship_tags_items(const std::vector<std::pair<int, int>>& t) {
+        std::string s; for (const auto& q : t) s += (s.empty() ? "" : ",") + std::string(ORE_ITEM[q.first]) + ":" + std::to_string(q.second); return s; }
+    // WHAT: misc = [MISC]-tagged docks then manual misc picks; an ore with an empty list uses misc. Ore lists = tagged docks first (id order), then the manual picks not already there. A [MISC] dock is never an ore-tag dock.
+    void apply_dock_tags(Config& c) {
+        // [REFUEL] docks (not also [PARKING]) are refuel-only: never an ore/misc target
+        std::vector<int> rtag;
+        for (const DockTag& t : g_dock_tags) if (t.refuel && !t.park) rtag.push_back(t.id);
+        std::vector<int> misc;
+        for (const DockTag& t : g_dock_tags) if (t.misc) misc.push_back(t.id);
+        for (int d : c.misc_docks) if (std::find(misc.begin(), misc.end(), d) == misc.end()) misc.push_back(d);
+        // [PARKING] docks are never an unload/refuel/misc target: strip them from every list before the empty-list fallback
+        std::vector<int> park;
+        for (const DockTag& t : g_dock_tags) if (t.park) park.push_back(t.id);
+        for (int d : c.park_docks) if (std::find(park.begin(), park.end(), d) == park.end()) park.push_back(d);
+        c.park_docks = park;
+        auto strip = [&](std::vector<int>& v) { v.erase(std::remove_if(v.begin(), v.end(), [&](int d) { return std::find(park.begin(), park.end(), d) != park.end(); }), v.end()); };
+        auto stripR = [&](std::vector<int>& v) { v.erase(std::remove_if(v.begin(), v.end(), [&](int d) { return std::find(rtag.begin(), rtag.end(), d) != rtag.end(); }), v.end()); };
+        // refuel list = [REFUEL]-tagged docks first (id order), then manual picks; parking wins over refuel
+        std::vector<int> refuel;
+        for (const DockTag& t : g_dock_tags) if (t.refuel && std::find(park.begin(), park.end(), t.id) == park.end()) refuel.push_back(t.id);
+        for (int d : c.refuel_docks) if (std::find(refuel.begin(), refuel.end(), d) == refuel.end() && std::find(park.begin(), park.end(), d) == park.end()) refuel.push_back(d);
+        c.refuel_docks = refuel;
+        stripR(misc); strip(misc);
+        c.misc_docks = misc;
+        for (int i = 0; i < N_ORE; ++i) {
+            std::vector<int> out;
+            for (const DockTag& t : g_dock_tags) if (!t.misc && std::find(t.ores.begin(), t.ores.end(), i) != t.ores.end()) out.push_back(t.id);
+            for (int d : c.ore_docks[i]) if (std::find(out.begin(), out.end(), d) == out.end()) out.push_back(d);
+            stripR(out); strip(out);
+            if (out.empty()) out = misc;
+            c.ore_docks[i] = out; } }
+    // WHAT: {dock id, ore index} for every [AUTO-FILTER] dock (never [MISC]): one pair per ore tag (tag order), else the first ore (ore order) whose list in any of cfgs (RAW configs, no tags merged) holds the dock. No ore = no pair.
+    std::vector<std::pair<int, int>> autofilter_pairs(const std::vector<DockTag>& tags, const std::vector<Config>& cfgs) {
+        std::vector<std::pair<int, int>> out;
+        for (const DockTag& t : tags) {
+            if (!t.autof || t.misc || t.park || t.refuel) continue;
+            bool isPark = false; for (const Config& c : cfgs) if (std::find(c.park_docks.begin(), c.park_docks.end(), t.id) != c.park_docks.end()) isPark = true; if (isPark) continue;
+            // never a dock in a misc list
+            bool isMisc = false; for (const Config& c : cfgs) if (std::find(c.misc_docks.begin(), c.misc_docks.end(), t.id) != c.misc_docks.end()) isMisc = true; if (isMisc) continue;
+            if (!t.ores.empty()) { for (int o : t.ores) out.push_back({t.id, o}); continue; }
+            int ore = -1;
+            for (int i = 0; ore < 0 && i < N_ORE; ++i)
+                for (const Config& c : cfgs)
+                    if (std::find(c.ore_docks[i].begin(), c.ore_docks[i].end(), t.id) != c.ore_docks[i].end()) { ore = i; break; }
+            if (ore >= 0) out.push_back({t.id, ore}); }
+        return out; }
+    // WHAT: ids of [PARKING] docks, in tag (id) order.
+    inline std::vector<int> park_ids(const std::vector<DockTag>& tags) { std::vector<int> o; for (const DockTag& t : tags) if (t.park) o.push_back(t.id); return o; }
+    // WHAT: refuel candidates that serve fuel mask `need` (a [REFUEL] dock with fuel tags serves only those; no fuel tag or untagged = all fuels). Nothing matches = cands unchanged.
+    // WHY: a dock tagged [HYDROGEN] must not be picked when deuterium is what the ship lacks.
+    inline std::vector<int> refuel_by_fuel(const std::vector<int>& cands, const std::vector<DockTag>& tags, int need) {
+        if (need == 0) return cands;
+        std::vector<int> o;
+        for (int d : cands) {
+            int mask = 0;
+            for (const DockTag& t : tags) if (t.id == d && t.refuel) mask = t.fuel;
+            if (mask == 0 || (mask & need) != 0) o.push_back(d); }
+        return o.empty() ? cands : o; }
+    // WHAT: parking ids nearest first (dist_m parallel to ids); dist < 0 (unknown) last; ties keep order. Sizes differ = unchanged.
+    inline std::vector<int> park_order(std::vector<int> ids, const std::vector<double>& dist_m) {
+        if (ids.size() != dist_m.size()) return ids;
+        std::vector<size_t> ix(ids.size()); for (size_t i = 0; i < ix.size(); ++i) ix[i] = i;
+        std::stable_sort(ix.begin(), ix.end(), [&](size_t a, size_t b) { const bool ua = dist_m[a] < 0, ub = dist_m[b] < 0; if (ua != ub) return ub; return !ua && dist_m[a] < dist_m[b]; });
+        std::vector<int> o; for (size_t i : ix) o.push_back(ids[i]); return o; }
+    // WHAT: should an idle ship park now? Needs a parking dock, no user stop, no error, and not already docked at one.
+    inline bool park_wanted(const std::vector<int>& ids, int docked_at, bool user_stop, bool err) {
+        return !ids.empty() && !user_stop && !err && std::find(ids.begin(), ids.end(), docked_at) == ids.end(); }
+    // WHAT: current queue row per ship id (runtime only; 0 = first row). Advanced by item_advance, reset by mine_cmd start.
+    std::map<int, int> g_item_idx;
+    // WHAT: copies the keys present in kv into c. An empty value counts as missing and keeps c's value.
+    // WHY: the same parser serves the global section and the [ship.<id>] sections. per_ship: a per-ship dock_id must not be overridden by an inherited dock_name_filter (the filter wins over dock_id), so the filter is cleared.
+    void apply_kv(Config& c, const std::map<std::string, std::string>& kv, bool per_ship)
+    {
+        auto get = [&](const char* k) -> const std::string* {
+            auto it = kv.find(k);
+            return (it == kv.end() || it->second.empty()) ? nullptr : &it->second;
+        };
+        if (auto v = get("enabled")) c.enabled = to_int(*v, 1);
+        if (auto v = get("repeat")) c.repeat = to_int(*v, 0);
+        if (auto v = get("resource")) c.resource = *v;
+        if (auto v = get("amount")) c.amount = to_int(*v, 0);
+        // outside get(): an empty items= still counts as present (clears the queue)
+        { auto it = kv.find("items"); if (it != kv.end()) { c.items = parse_items(it->second); c.has_items = true; } }
+        if (auto v = get("dock_id"))
+        {
+            c.dock_id = 0;
+            c.dock_id_name.clear();
+            // a non-digit value is a dock NAME (resolved to an id later); digits are a save ID.
+            if (v->find_first_not_of("0123456789") != std::string::npos) c.dock_id_name = *v;
+            else c.dock_id = to_int(*v, 0);
+            if (per_ship && !get("dock_name_filter")) c.dock_name_filter.clear();
+        }
+        if (auto v = get("dock_name_filter")) c.dock_name_filter = *v;
+        if (auto v = get("belt_sector")) c.belt = *v;
+        // an empty distance value means "default" (the struct default stays); "0" is how radius/max_radius are switched off
+        if (auto v = get("radius")) { if (!trim(*v).empty()) c.radius = *v; }
+        if (auto v = get("idle_seconds")) c.idle_seconds = to_int(*v, 0);
+        if (auto v = get("dock_hold_limit")) c.dock_hold_limit = to_int(*v, 300);
+        if (auto v = get("warp_trip_km")) c.warp_trip_km = to_int(*v, 5);
+        if (auto v = get("mining_distance")) { if (!trim(*v).empty()) c.mining_distance = *v; }
+        if (auto v = get("warp_range")) { if (!trim(*v).empty()) c.warp_range = *v; }
+        if (auto v = get("fuel_margin")) c.fuel_margin = to_int(*v, 0);
+        if (auto v = get("fuel_amount")) c.fuel_amount = to_int(*v, 0);
+        if (auto v = get("refuel_dock_id"))
+        {
+            c.refuel_dock_id = 0;
+            c.refuel_dock_name.clear();
+            if (v->find_first_not_of("0123456789") != std::string::npos) c.refuel_dock_name = *v;
+            else c.refuel_dock_id = to_int(*v, 0);
+        }
+        // list keys use kv.find, not get(): a present key with an empty value clears the list
+        for (int i = 0; i < N_ORE; ++i)
+        {
+            auto it = kv.find(std::string("unload_docks_") + ORE_KEY[i]);
+            if (it != kv.end()) c.ore_docks[i] = dock_list(it->second);
+        }
+        { auto it = kv.find("unload_docks_misc"); if (it != kv.end()) c.misc_docks = dock_list(it->second); }
+        { auto it = kv.find("parking_docks"); if (it != kv.end()) c.park_docks = dock_list(it->second); }
+        { auto it = kv.find("refuel_docks"); if (it != kv.end()) c.refuel_docks = dock_list(it->second); }
+    }
+    // WHAT: Mine-role Fleet miner assignment: ship id -> (ore index, dock id), filled by fleet_assign_tick (mod_mine.hpp). eff_cfg reads it.
+    std::map<int, std::pair<int, int>> g_fleet_assign;
+    std::set<int> g_pool_idle;   // Fleet Mine miners the pool keeps idle (no rate and no Auto, or leftover). Filled by fleet_assign_tick.
+    // WHAT: gives sid its assigned ore (items {ore, 0 = unlimited}) unless tags or INI items already set a queue. true = applied (eff_cfg then puts the dock first).
+    bool fleet_apply(Config& c, int sid) {
+        const auto a = g_fleet_assign.find(sid);
+        if (a == g_fleet_assign.end() || c.has_items || a->second.first < 0 || a->second.first >= N_ORE) return false;
+        c.items.clear(); c.items.push_back({ORE_ITEM[a->second.first], 0}); c.has_items = true; return true; }
+    // WHAT: effective config for ship sid: g_cfg plus its [ship.<sid>] overrides.
+    // WHY: every per-ship decision goes through this copy, so g_cfg is never changed for one ship. A copy is returned, so callers cannot write back.
+    Config eff_cfg(int sid)
+    {
+        Config c = g_cfg;
+        auto it = g_ship_kv.find(sid);
+        if (it != g_ship_kv.end()) apply_kv(c, it->second, true);
+        { const auto nm = g_ship_names.find(sid); if (nm != g_ship_names.end()) { const auto tg = ship_tags_parse(nm->second); if (!tg.empty()) { c.items.clear(); for (const auto& q : tg) c.items.push_back({ORE_ITEM[q.first], q.second}); c.has_items = true; } } }   // name tags replace the INI queue (INI untouched)
+        const bool fl_on = fleet_apply(c, sid);
+        if (c.has_items)
+        {
+            if (c.items.empty()) { c.resource.clear(); c.amount = 0; }
+            else
+            {
+                auto ix = g_item_idx.find(sid);
+                int i = ix == g_item_idx.end() ? 0 : ix->second;
+                if (i < 0 || i >= (int)c.items.size()) i = 0;
+                c.resource = c.items[i].first;
+                c.amount = c.items[i].second;
+            }
+        }
+        apply_dock_tags(c);
+        if (fl_on) { const auto& a = g_fleet_assign[sid]; auto& v = c.ore_docks[a.first]; auto d = std::find(v.begin(), v.end(), a.second); if (d != v.end()) std::rotate(v.begin(), d, d + 1); }   // own dock first, others stay as fallback
+        return c;
+    }
+    // WHAT: parses "<seq>|<ship>|<cmd>". false when any part is malformed: seq and ship must be digits, cmd must not be empty.
+    // WHY: Lua writes a millisecond-epoch seq (13 digits), which overflows int. So only the last 9 digits are kept (log: every command was "malformed" before this fix). The last 9 digits wrap about every 11.5 days; cmd_poll only checks seq != last, so a wrap does not block commands.
+    bool parse_cmd_line(const std::string& line, int& seq, int& sid, std::string& cmd)
+    {
+        const size_t a = line.find('|');
+        const size_t b = a == std::string::npos ? std::string::npos : line.find('|', a + 1);
+        if (b == std::string::npos) return false;
+        std::string s0 = line.substr(0, a);
+        const std::string s1 = line.substr(a + 1, b - a - 1);
+        cmd = trim(line.substr(b + 1));
+        if (s0.empty() || s0.find_first_not_of("0123456789") != std::string::npos) return false;
+        if (s1.empty() || s1.find_first_not_of("0123456789") != std::string::npos) return false;
+        // Lua writes ms-epoch seq (13 digits) -> keep last 9 so it fits int
+        if (s0.size() > 9) s0 = s0.substr(s0.size() - 9);
+        seq = to_int(s0, -1);
+        sid = to_int(s1, -1);
+        return seq >= 0 && sid >= 0 && !cmd.empty();
+    }
+    // search radius (m) around the anchor from the existing settings: radius (max_radius is a legacy key and is ignored). <= 0 = unlimited (radius unset).
+    constexpr double MINE_BELT_NEAR_M = 50000.0;   // default warp_range (m): belt mode, rocks beyond it count as none -> warp
+    double mine_radius_m(const Config& c)
+    {
+        const bool belt = !(c.belt.empty() || c.belt == "none");
+        double near_m = parse_distance(c.warp_range);
+        if (near_m <= 0.0) near_m = MINE_BELT_NEAR_M;
+        double r = parse_distance(c.radius);
+        if (r <= 0.0) return belt ? near_m : -1.0;
+        if (belt && r > near_m) r = near_m;   // a rock farther than this is not worth the flight, warp instead
+        return r;
+    }
+    // WHAT: true when the belt setting means "never warp" (empty or "none").
+    bool belt_off(const std::string& b) { return b.empty() || b == "none"; }
+    // WHAT: squared distance between two chunk locations.
+    double csq(const int64_t a[3], const int64_t b[3])
+    {
+        double s = 0;
+        for (int i = 0; i < 3; ++i) { const double d = static_cast<double>(a[i] - b[i]); s += d * d; }
+        return s;
+    }
+
+    // WHAT: result text is a success ("ok" or "ok: ...").
+    // WHY: job, move and undock results are all text; one test keeps the checks the same everywhere.
+    bool ok_res(const std::wstring& r) { return r.rfind(L"ok", 0) == 0; }
+
+    // WHAT: belt setting as a wanted sector id: digits -> that number, anything else -> 0 (no sector wanted).
+    int belt_want(const std::string& belt)
+    {
+        const bool digits = !belt.empty() && belt.find_first_not_of("0123456789") == std::string::npos;
+        return digits ? std::atoi(belt.c_str()) : 0;
+    }
+
+    // WHAT: true when chunk ch lies inside the sector box (centre sec_ch, half extents he) on all three axes.
+    bool sector_contains(const int64_t sec_ch[3], const int64_t he[3], const int64_t ch[3])
+    {
+        for (int i = 0; i < 3; ++i) if (std::llabs(ch[i] - sec_ch[i]) > he[i]) return false;
+        return true;
+    }
+
+    // WHAT: home box of one ship: the sector (chunk box) holding its unload dock. on = home rule active (belt off, radius unset).
+    struct HomeBox { bool on = false; int sec = 0, sys = 0; int64_t ch[3] = {0, 0, 0}, he[3] = {0, 0, 0}; };
+    // WHAT: true when the point uu (world units, 100 uu per m) lies in the home box chunk range (2048 m chunks).
+    inline bool home_box_has_uu(const HomeBox& b, const double uu[3])
+    {
+        int64_t ch[3];
+        for (int i = 0; i < 3; ++i) ch[i] = static_cast<int64_t>(std::floor(uu[i] / 100.0 / 2048.0));
+        return sector_contains(b.ch, b.he, ch);
+    }
+    // WHAT: home rule applies when the belt is off and no radius is set (unlimited search = the old far-rock case).
+    inline bool home_rule_on(const Config& c) { return belt_off(c.belt) && parse_distance(c.radius) <= 0.0; }
+
+    // WHAT: belt target sort score, lower = better: the wanted sector -2, the current sector -1, any other sector its squared chunk distance.
+    double belt_score(int id, int want, int cur, double dist_sq)
+    {
+        return id == want ? -2.0 : (id == cur ? -1.0 : dist_sq);
+    }
+
+    // WHAT: one row of Clutter.txt / MSCore_floaters: sector id, floating ore count, system, sector centre chunk.
+    struct ClutterRow { int id = 0; int count = 0; int sys = 0; int64_t ch[3] = {0, 0, 0}; };
+    // WHAT: indices into rows, best next sector first: count > 0, same system as sys, not in tried. Most floaters first, tie = nearest centre chunk (csq to ch), then lowest id.
+    std::vector<int> clean_order(const std::vector<ClutterRow>& rows, int sys, const int64_t ch[3], const std::set<int>& tried)
+    {
+        std::vector<int> o;
+        for (size_t i = 0; i < rows.size(); ++i)
+            if (rows[i].count > 0 && rows[i].sys == sys && !tried.count(rows[i].id)) o.push_back(static_cast<int>(i));
+        std::stable_sort(o.begin(), o.end(), [&](int a, int b) {
+            const ClutterRow& x = rows[static_cast<size_t>(a)]; const ClutterRow& y = rows[static_cast<size_t>(b)];
+            if (x.count != y.count) return x.count > y.count;
+            const double dx = csq(x.ch, ch), dy = csq(y.ch, ch);
+            if (dx != dy) return dx < dy;
+            return x.id < y.id; });
+        return o;
+    }
+    // WHAT: Clutter.txt text: "<id>|<count>|<sys>,<chx>,<chy>,<chz>\n" per row (rows unchanged order).
+    std::string clutter_encode(const std::vector<ClutterRow>& rows)
+    {
+        std::string s;
+        for (const ClutterRow& r : rows)
+            s += std::to_string(r.id) + "|" + std::to_string(r.count) + "|" + std::to_string(r.sys) + "," + std::to_string(r.ch[0]) + "," + std::to_string(r.ch[1]) + "," + std::to_string(r.ch[2]) + "\n";
+        return s;
+    }
+    // WHAT: FleetClean.txt line `id|area`. area "any" (default, also for anything unknown) or digits = one sector id (area "sector", sector = n).
+    struct CleanLine { int id = 0; std::string area = "any"; int sector = 0; };
+    std::vector<CleanLine> clean_parse(const std::string& text)
+    {
+        std::vector<CleanLine> out;
+        size_t p = 0;
+        while (p <= text.size())
+        {
+            size_t e = text.find('\n', p);
+            if (e == std::string::npos) e = text.size();
+            std::string ln = text.substr(p, e - p);
+            p = e + 1;
+            while (!ln.empty() && (ln.back() == '\r' || ln.back() == ' ')) ln.pop_back();
+            if (ln.empty() || ln[0] == '#') continue;
+            const size_t bar = ln.find('|');
+            const std::string a = bar == std::string::npos ? ln : ln.substr(0, bar);
+            const std::string b = bar == std::string::npos ? std::string() : ln.substr(bar + 1);
+            if (a.empty() || a.find_first_not_of("0123456789") != std::string::npos) continue;
+            CleanLine l;
+            l.id = std::atoi(a.c_str());
+            if (l.id <= 0) continue;
+            if (!b.empty() && b.find_first_not_of("0123456789") == std::string::npos) { l.sector = std::atoi(b.c_str()); if (l.sector > 0) l.area = "sector"; }
+            out.push_back(l);
+        }
+        return out;
+    }
+
+    // WHAT: warp fuel items for a round trip over dist_chunks chunks. 1 chunk = 2.048 km, 1 warp item = 50 km, there and back (2x).
+    long long warp_fuel_need(double dist_chunks)
+    {
+        return 2LL * static_cast<long long>(std::ceil(dist_chunks * 2.048 / 50.0));
+    }
+
+    // WHAT: round-trip fuel rule. Same system: warp_fuel_need(dist) <= drive. Other system: 2 * jump_cost <= drive.
+    bool warp_fuel_ok(bool same_system, double dist_chunks, long long jump_cost, long long drive)
+    {
+        return same_system ? warp_fuel_need(dist_chunks) <= drive : 2LL * jump_cost <= drive;
+    }
+
+    // WHAT: warp fuel a decision uses. The GetAvailableJumpFuel getter when it reads >0, else the ITEM_WarpFuel cargo count (items, -1 unreadable).
+    // WHY: the getter reads the warp drive's own fuel; miners keep the fuel in cargo, so it reads 0 while the cargo holds 300 items.
+    inline long long warp_drive_pick(bool got, long long getter, long long items)
+    {
+        if (got && getter > 0) return getter;
+        return std::max(items, got ? getter : -1LL);
+    }
+
+    // WHAT: dock trip warps when it is longer than km kilometres. km <= 0 turns the trip warp off; dist_m <= 0 never warps (no divide by zero in the standoff).
+    inline bool trip_warp_wanted(double dist_m, int km) { return km > 0 && dist_m > 0.0 && dist_m > km * 1000.0; }
+
+    // WHAT: far trip warp only inside one sector: both sector ids known (> 0) and equal.
+    // WHY: a warp across sectors is not wanted; an unknown sector (0) on either side skips the warp (the ship flies as before).
+    inline bool trip_same_sector(int ship_sec, int dock_sec) { return ship_sec > 0 && ship_sec == dock_sec; }
+    // WHAT: dt that counts toward an order-build timeout: 0 while paused (a paused sim processes no commands), else dt.
+    inline double ob_dt(double dt, bool paused) { return paused ? 0.0 : dt; }
+    // WHAT: the two sectors conflict only when both are known and different. An unknown sector (0, open space outside the named sectors) never blocks a warp.
+    // WHY: the rule is warp when the flight is longer than warp_trip_km; open space has no sector, so it must not refuse the warp.
+    inline bool sectors_conflict(int a, int b) { return a > 0 && b > 0 && a != b; }
+
+    // WHAT: dock-job timeout clock reset. best_m = distance at last reset (<0 = none yet). now_m <= 0 = unreadable, ignored.
+    // Returns true (and sets best_m) on the first reading or when the ship got >= step_m closer since the last reset.
+    inline bool trip_progress(double& best_m, double now_m, double step_m = 500.0)
+    {
+        if (now_m <= 0.0) return false;
+        if (best_m < 0.0 || best_m - now_m >= step_m) { best_m = now_m; return true; }
+        return false;
+    }
+
+    // ---------- far-trip warp for our flights (WARPFLIGHT) ----------
+    constexpr double WARP_LAND_M = 300.0;            // a flight warp lands this far short of its destination (m)
+    constexpr double WARP_LAND_SIDE_M = 200.0;       // landing candidates 2 and 3: this far sideways from the base landing point (m)
+    // WHAT: why a flight of ours warps or flies. Order: off (km 0), near (inside the trip distance), autopilot, travelling, docked, piloted (player flies),
+    //       other system, no warp fuel, else warp (distance over the trip km = warp; sectors do not matter). Autopilot and travel never warp. Unknown sectors do not block.
+    enum FlightWhy { FW_WARP = 0, FW_NEAR = 1, FW_OFF = 2, FW_AUTOPILOT = 3, FW_DOCKED = 4, FW_TRAVEL = 5, FW_PILOTED = 6,
+                     FW_OTHER_SYSTEM = 7, FW_OTHER_SECTOR = 8, FW_NO_FUEL = 9, FW_LANDING = 10 };
+    inline FlightWhy flight_warp_why(double dist_m, int km, bool same_sys, int ship_sec, int dest_sec, bool docked, bool travelling,
+                                     bool autopilot, bool piloted, long long drive, double dist_chunks)
+    {
+        if (km <= 0) return FW_OFF;
+        if (!trip_warp_wanted(dist_m, km)) return FW_NEAR;
+        if (autopilot) return FW_AUTOPILOT;
+        if (travelling) return FW_TRAVEL;
+        if (docked) return FW_DOCKED;
+        if (piloted) return FW_PILOTED;
+        if (!same_sys) return FW_OTHER_SYSTEM;
+        if (!warp_fuel_ok(true, dist_chunks, 0, drive)) return FW_NO_FUEL;
+        return FW_WARP;
+    }
+    // WHAT: the destination cannot be reached by our flight at all here (other system): a sweep ore like that is skipped.
+    inline bool flight_unreachable(FlightWhy w) { return w == FW_OTHER_SYSTEM; }
+    inline const char* flight_warp_name(FlightWhy w)
+    {
+        switch (w)
+        {
+        case FW_WARP: return "warp";
+        case FW_NEAR: return "near";
+        case FW_OFF: return "warp off";
+        case FW_AUTOPILOT: return "game autopilot";
+        case FW_DOCKED: return "docked";
+        case FW_TRAVEL: return "travelling";
+        case FW_PILOTED: return "player flies";
+        case FW_OTHER_SYSTEM: return "other system";
+        case FW_OTHER_SECTOR: return "other sector";
+        case FW_NO_FUEL: return "no warp fuel";
+        default: return "landing blocked";
+        }
+    }
+    // WHAT: mining stops (leftover collect, then unload) when the cargo fill reaches this % (was 100). Also the CHECK rule, so the ship does not undock again at once.
+    constexpr int CARGO_STOP_PCT = 90;
+
+    // WHAT: cargo fill % from slot counts: other / (isz - fuel) * 100, clamped 0..100. 0 when no non-fuel slot is used, -1 when the cargo has no free slot base.
+    int cargo_pct_calc(int isz, int fuel_s, int other_s)
+    {
+        if (other_s == 0) return 0;
+        const int64_t den = static_cast<int64_t>(isz) - fuel_s;
+        if (den <= 0) return -1;
+        return static_cast<int>(std::min<int64_t>(100, static_cast<int64_t>(other_s) * 100 / den));
+    }
+
+    // WHAT: fuel in cargo is below the refuel threshold. have < 0 = unreadable, never low.
+    bool fuel_low(const FuelCfg& f, int64_t have)
+    {
+        return have >= 0 && have < f.threshold;
+    }
+
+    // WHAT: log filter for log_line. debug = Test-tab debug log (all lines). PROBE / DOCKDIAG / WARPREAL watch lines pass only with probes (marker debug_probes.txt) or on a failure word.
+    // WHY: default UE4SS.log stays quiet; probe lines are the hot ones. Other lines pass when they hold a keep word (lower-case match).
+    inline bool log_pass(const std::wstring& s, bool debug, bool probes)
+    {
+        if (debug) return true;
+        std::wstring l = s;
+        for (auto& c : l) if (c >= L'A' && c <= L'Z') c = static_cast<wchar_t>(c + 32);
+        auto has = [&](const wchar_t* k) { return l.find(k) != std::wstring::npos; };
+        if (has(L"probe ") || has(L"dockdiag") || has(L"warpreal watch"))
+            return probes || has(L"fail") || has(L"fault") || has(L"error") || has(L"warn") || has(L"exception") || has(L"mismatch");
+        static const wchar_t* keep[] = { L"error", L"warpflight", L"tripwarp", L"fail", L"warn", L"exception", L"halt", L"stopped", L"loaded", L"mining loop", L"atk pick", L"atk idle",L"going to", L"dock retry", L"mine weapons", L"warpsector", L"sector ", L"fuelchk", L"fuelwarp", L"jumpcost", L"warpcur", L"warpreal", L"chunkhold", L"devstation", L"sweep", L"fault", L"compat", L"combat", L"attack", L"reg ", L"escort", L"lite ship=", L"atk tick", L"atk waiting for world", L"atk world ready", L"los hold", L"atk protect", L"autostart", L"undock", L"stall", L"pool move", L"pool plan", L"pool:", L"registered ship", L"clean",L"rockpick",L"unload give-up", L"unload pass", L"refuel done", L"sos " L"devclear", };
+        for (auto k : keep) if (has(k)) return true;
+        return false;
+    }
+
+    // WHAT: fuel tag mask to refuel now: the low enabled fuels, else all enabled fuels (0 = none enabled).
+    // WHY: picks which [REFUEL] docks fit (see refuel_by_fuel).
+    inline int fuel_need_mask(const Config& c, const int64_t have[N_FUEL])
+    {
+        int low = 0, on = 0;
+        for (int i = 0; i < N_FUEL; ++i) {
+            if (!c.fuel[i].on) continue;
+            on |= FUEL_BIT[i];
+            if (fuel_low(c.fuel[i], have[i])) low |= FUEL_BIT[i]; }
+        return low ? low : on;
+    }
+
+    // WHAT: a refuel fuel still needs fuel: enabled and cargo below its amount (have < 0 = unreadable = needed). Same rule as hold_left.
+    // WHY: a refuelling holder with fuel still needed counts like ore in cargo (net_holder_orders), so it is not kicked before it is refuelled.
+    inline bool fl_fuel_needed(int64_t have, int64_t amount, int on) { return on != 0 && have < amount; }
+
+    // WHAT: dock job TOTAL time cap (s) from job start: max(180, 2 x dist_m / speed_ms). dist_m = distance at job start (<0 = unknown -> 180).
+    // WHY: the stall clock stays 180 s (a moving ship never hits it); this cap only bounds a hopelessly slow trip. 5 m/s = the slowest crawl the limit is sized for.
+    inline double dock_timeout_s(double dist_m, double speed_ms = 5.0) { return std::max(180.0, 2.0 * dist_m / speed_ms); }
+
+    // WHAT: ETA text "5 h 30 m" (or "30 m" under an hour) of secs, rounded down to minutes.
+    inline std::string fl_eta_text(double secs)
+    {
+        const long long mins = static_cast<long long>(secs / 60.0);
+        return mins >= 60 ? std::to_string(mins / 60) + " h " + std::to_string(mins % 60) + " m" : std::to_string(mins) + " m";
+    }
+
+    // WHAT: ore gained since the last sample: inv - last when it went up, else 0.
+    int64_t got_delta(int64_t inv, int64_t last)
+    {
+        return inv > last ? inv - last : 0;
+    }
+
+    // WHAT: queue row target reached: amount > 0 and got >= amount (amount 0 = unlimited, never done).
+    bool row_done(int amount, int64_t got)
+    {
+        return amount > 0 && got >= amount;
+    }
+
+    // WHAT: leftover-ore collect (MS_COLLECT) caps: total seconds and seconds with no ore count drop.
+    // WHY: the tractor pulls floating ore in; a stuck or unreachable piece must not hold the ship forever.
+    constexpr double COLLECT_MAX_S = 30.0;      // collect timeout (s)
+    constexpr double COLLECT_STALL_S = 8.0;     // seconds with no drop in the nearby ore count -> give up (s)
+    constexpr double COLLECT_SCAN_S = 2.0;      // ore count scan period (s): the scan is slow, see ore_near
+    constexpr double COLLECT_RANGE_M = 300.0;   // floating ore within this range counts as leftover (m)
+    enum CollectVerdict { COL_WAIT = 0, COL_DONE, COL_GIVEUP };
+
+    // WHAT: collect step verdict from the floating ore count n, elapsed seconds and stall seconds. n <= 0 = done; timeout or stall = give up; else wait.
+    CollectVerdict collect_verdict(int n, double elapsed, double stall)
+    {
+        if (n <= 0) return COL_DONE;
+        if (elapsed >= COLLECT_MAX_S || stall >= COLLECT_STALL_S) return COL_GIVEUP;
+        return COL_WAIT;
+    }
+
+    // WHAT: idle watchdog limit (s) for MS_MINE. idle_s 0 = off (returned as is). While the rock is alive: at least IDLE_ROCK_MIN_S.
+    // WHY: ore comes in bursts, a 5 s gap is not a spent rock; only a rock that is gone or a long silence ends the mining.
+    constexpr double IDLE_ROCK_MIN_S = 30.0;
+    inline double idle_limit(double idle_s, bool rock_alive)
+    {
+        return (idle_s > 0.0 && rock_alive) ? std::max(idle_s, IDLE_ROCK_MIN_S) : idle_s;
+    }
+
+    // WHAT: sweep (MS_SWEEP) limits: pick timeout (s), rescans before giving up, fly-back max distance (m), fly timeout (s), warp wait (s).
+    constexpr double SWEEP_PICK_S = 10.0;
+    constexpr int SWEEP_RESCANS = 2;
+    constexpr double SWEEP_FLY_MAX_M = 4096.0;
+    constexpr double SWEEP_FLY_TIMEOUT_S = 120.0;
+    constexpr double SWEEP_RESCAN_S = 2.0;   // wait before each rescan of the ore list (s)
+
+    // WHAT: fly back by tractor flight only when same system and within SWEEP_FLY_MAX_M; else warp.
+    // WHAT: return warp decision (SW_WARP). Arrived: same system, within WARP_ARRIVE_M of the saved point, after WARP_SETTLE_MIN_S. Give up: no arrival
+    //       after WARP_SETTLE_MAX_S. Else wait. dist_m < 0 = position unreadable while jumping; same_sys false = jumping (system 0): still travelling.
+    // WHY: the 15 s wait was too short for a jump and a jump reads system 0, so the warp was called a failure (live 2026-11-04).
+    enum SweepArrive { SA_WAIT = 0, SA_ARRIVED = 1, SA_GIVE_UP = 2 };
+    inline int sweep_arrive(double t, double dist_m, bool same_sys)
+    {
+        const bool near = same_sys && dist_m >= 0.0 && dist_m <= WARP_ARRIVE_M;
+        if (near && t >= WARP_SETTLE_MIN_S) return SA_ARRIVED;
+        return t >= WARP_SETTLE_MAX_S ? SA_GIVE_UP : SA_WAIT;
+    }
+
+    inline bool sweep_fly_back(bool same_sys, double dist_m)
+    {
+        return same_sys && dist_m <= SWEEP_FLY_MAX_M;
+    }
+
+    // WHAT: index of the smallest d[i] with done[i] == 0, or -1 when none.
+    inline int sweep_nearest(const std::vector<double>& d, const std::vector<char>& done)
+    {
+        int best = -1;
+        for (size_t i = 0; i < d.size(); ++i)
+            if (!done[i] && (best < 0 || d[i] < d[(size_t)best])) best = (int)i;
+        return best;
+    }
+
+    // WHAT: true when the shared ore scan must run: forced, never run (last_ms 0), or the last run is period_ms old or older.
+    inline bool ore_scan_due(bool force, uint64_t last_ms, uint64_t now_ms, uint64_t period_ms)
+    {
+        return force || last_ms == 0 || now_ms - last_ms >= period_ms;
+    }
+
+    // WHAT: next queue row index after idx for n rows. wrapped = true when it passed the last row (result 0).
+    int item_next(int idx, int n, bool& wrapped)
+    {
+        const int i = idx + 1;
+        wrapped = i >= n;
+        return wrapped ? 0 : i;
+    }
+
+    // WHAT: hull dropped below the baseline. baseline < 0 = no baseline yet, never a drop.
+    bool hull_dropped(int32_t baseline, int32_t h)
+    {
+        return baseline >= 0 && h < baseline;
+    }
+
+    // WHAT: destroyed-ship debounce. A scan with the destroyed signal adds 1 to the ship's count, a scan without it sets 0.
+    // WHY: one scan can read a transient value (hull 0, ship missing from the list), so a ship counts as destroyed only after SHIP_DEAD_SCANS scans in a row.
+    // signal A (hull Health 0) = SHIP_DEAD_SCANS; signal B (missing from FindAllOf) needs SHIP_MISSING_SCANS: a list read can miss a ship for a scan or two.
+    constexpr int SHIP_DEAD_SCANS = 2;
+    constexpr int SHIP_MISSING_SCANS = 3;
+    inline int dead_scan_next(int prev, bool signal)
+    {
+        return signal ? prev + 1 : 0;
+    }
+    inline bool dead_confirmed(int count, int need = SHIP_DEAD_SCANS)
+    {
+        return count >= need;
+    }
+
+    // WHAT: TArray Num read from game memory, clamped to 0..100000 before it sizes a buffer.
+    // WHY: a stale or wrong array count must not allocate or index past the array.
+    constexpr int32_t TARRAY_NUM_MAX = 100000;
+    inline int32_t clamp_tarray_num(int32_t n) { return std::clamp(n, static_cast<int32_t>(0), TARRAY_NUM_MAX); }
+
+    // WHAT: one targeter entry is hostile (legacy rule, now applied inside MSCore_ship_threat; kept for its tests). Our own mining ship: never. A readable entry: hostile unless it shares the ship's owner or faction.
+    //       An unreadable entry: hostile only when the array element type is a known object type (no owner can be read from it).
+    // WHY: an entry that shares our owner/faction is not an attacker; an unreadable non-object element is not counted either.
+    inline bool target_entry_hostile(bool live, bool own, bool same_side, bool object_type)
+    {
+        if (own) return false;
+        return live ? !same_side : object_type;
+    }
+
+    // WHAT: a targeter entry counts for the flee only when it is within range_m (m) of the ship. dist_m < 0 = unreadable: counts as near (conservative).
+    inline bool target_entry_near(double dist_m, double range_m) { return dist_m < 0.0 || dist_m <= range_m; }
+
+    // ---------- hazard flee: hull drop with no hostile targeter ----------
+    // WHAT: the flee is a hazard flee when the hull drop had no hostile targeter at the sample (the damage has no attacker).
+    inline bool hazard_flee(int hostile_n) { return hostile_n <= 0; }
+    // WHAT: distance in metres between two objects from chunk (int64 x3) and raw local loc (x3, raw units); raw_per_m = g_raw_per_m, chunk_m = DOCK_CHUNK_M.
+    inline double abs_dist_m(const int64_t ca[3], const double la[3], const int64_t cb[3], const double lb[3], double raw_per_m, double chunk_m)
+    {
+        double s = 0.0;
+        for (int i = 0; i < 3; ++i)
+        {
+            const double d = (static_cast<double>(ca[i]) - static_cast<double>(cb[i])) * chunk_m + (la[i] - lb[i]) / raw_per_m;
+            s += d * d;
+        }
+        return std::sqrt(s);
+    }
+    // WHAT: hit with no attacker at all: no near hostile, no far hostile, in_combat false. Anything targeting the ship makes the hit an attack.
+    inline bool hazard_flee_full(int hostile_near, int hostile_far, bool combat) { return hostile_near <= 0 && hostile_far <= 0 && !combat; }
+    constexpr double SAFETY_WAIT_S = 10.0;      // restart this long after the safety stop (s)
+    constexpr int SAFETY_MAX_N = 3;             // safety stops allowed per window
+    constexpr double SAFETY_WINDOW_S = 300.0;   // window (s)
+    // WHAT: a safety stop is allowed when fewer than SAFETY_MAX_N happened in the last SAFETY_WINDOW_S (hist = times of past stops, now = same clock).
+    inline bool safety_allowed(const std::vector<double>& hist, double now)
+    {
+        int n = 0;
+        for (double h : hist) if (now - h < SAFETY_WINDOW_S) ++n;
+        return n < SAFETY_MAX_N;
+    }
+    // WHAT: the other ships restart when waited >= SAFETY_WAIT_S (counted from the hit ship starting to flee).
+    inline bool safety_restart_due(double waited) { return waited >= SAFETY_WAIT_S; }
+    constexpr double HAZARD_STUCK_MPS = 1.0;     // speed below this = not moving (m/s)
+    constexpr size_t HAZARD_STUCK_N = 3;         // speed samples (1 s apart) below HAZARD_STUCK_MPS in a row = stuck
+    // WHAT: last HAZARD_STUCK_N speed samples (oldest first) all below HAZARD_STUCK_MPS.
+    inline bool speed_stuck(const std::vector<double>& hist)
+    {
+        if (hist.size() < HAZARD_STUCK_N) return false;
+        for (size_t i = hist.size() - HAZARD_STUCK_N; i < hist.size(); ++i)
+            if (hist[i] >= HAZARD_STUCK_MPS) return false;
+        return true;
+    }
+    // WHAT: hull lost per second over the samples (1 s apart, oldest first): (first - last) / (n - 1). 0 with fewer than 2 samples or no loss.
+    inline double hull_rate_per_s(const std::vector<int32_t>& hist)
+    {
+        if (hist.size() < 2) return 0.0;
+        const double d = static_cast<double>(hist.front() - hist.back()) / static_cast<double>(hist.size() - 1);
+        return d > 0.0 ? d : 0.0;
+    }
+    constexpr double HAZARD_MOVE_AFTER_S = 5.0;  // hull still dropping this long after the flee began: move away (no hold)
+    constexpr double HAZARD_DROP_FRESH_S = 2.0;  // a hull drop this recent counts as "still dropping"
+    constexpr double HAZARD_RETRY_S = 1.0;       // a refused or finished move-away is re-issued after this long (s)
+    // WHAT: a fleeing ship with no holding spot yet (slot_ok false), not yet holding (hold_ph != 2), no move/dock job, and the retry wait over must start a move-away.
+    inline bool flee_idle_move_due(bool slot_ok, int hold_ph, double hz_t, bool move_busy, bool dock_busy)
+    {
+        return !slot_ok && hold_ph != 2 && hz_t >= HAZARD_RETRY_S && !move_busy && !dock_busy;
+    }
+    // WHAT: the move-away is due: 5 s or more since the flee began, a hull drop in the last 2 s, and no move or dock job runs.
+    inline bool hazard_move_due(double flee_t, double drop_age, bool move_busy, bool dock_busy)
+    {
+        return flee_t >= HAZARD_MOVE_AFTER_S && drop_age < HAZARD_DROP_FRESH_S && !move_busy && !dock_busy;
+    }
+
+    // ---------- shields: drop rule shared with hull ----------
+    // WHAT: shield lost since the last sample. baseline < 0 or s < 0 (unreadable) = never a drop. A rise (regeneration) is never a drop.
+    // WHY: the baseline is the last sample, so regeneration just raises it and the next loss is measured from there.
+    inline bool shield_dropped(int32_t baseline, int32_t s) { return s >= 0 && hull_dropped(baseline, s); }
+    // WHAT: whole shield units from the GetShields double. Negative / NaN = -1 (unreadable). Floors, so regeneration never looks like a drop; clamps to INT32_MAX.
+    inline int32_t shield_whole(double v) { if (!(v >= 0.0)) return -1; if (v > 2147483647.0) return 2147483647; return static_cast<int32_t>(v); }
+    // WHAT: whole shield units from the raw PNum Value (Q16 fixed point, 65536 = 1 unit). Negative raw = -1 (unreadable).
+    inline int32_t shield_from_raw(int64_t raw) { return shield_whole(static_cast<double>(raw) / 65536.0); }
+    // WHAT: flee dock candidates. With cargo the cargo candidates stay; with empty cargo (no ore lists match) every ore dock list, then refuel docks, in order, no duplicates.
+    inline std::vector<int> flee_fallback_docks(std::vector<int> cargo_cands,
+            const std::vector<std::vector<int>>& ore_docks, const std::vector<int>& refuel)
+    {
+        if (!cargo_cands.empty()) return cargo_cands;
+        std::vector<int> out;
+        auto add = [&](int d) { if (std::find(out.begin(), out.end(), d) == out.end()) out.push_back(d); };
+        for (const auto& v : ore_docks) for (int d : v) add(d);
+        for (int d : refuel) add(d);
+        return out;
+    }
+    enum DmgKind { DMG_NONE = 0, DMG_HULL = 1, DMG_SHIELD = 2 };
+    // WHAT: which damage a sample shows: hull first, then shield. A docked ship never counts (the drop is not a hit in space).
+    inline DmgKind damage_drop_kind(int32_t hull_base, int32_t h, int32_t sh_base, int32_t s, bool docked)
+    {
+        if (docked) return DMG_NONE;
+        if (hull_dropped(hull_base, h)) return DMG_HULL;
+        if (shield_dropped(sh_base, s)) return DMG_SHIELD;
+        return DMG_NONE;
+    }
+
+    // ---------- clear-path check for approaches (segment ship -> stand-off point against rock spheres) ----------
+    // Clearance of the path check is the config key path_clearance_m (Config, default 8 m). A rock blocks when its centre is closer than
+    // block_r_m(rock radius, clearance) to the segment. The rock radius is scaled by ROCK_BLOCK_SCALE (rocks are not perfect spheres).
+    constexpr double HAZARD_CLEAR_EXTRA_M = 100.0;   // hazard rocks: extra clearance on top of the path clearance (m)
+    constexpr double PATH_BLOCK_PENALTY_M = 1500.0;  // retarget scoring: a candidate whose straight path is blocked is this many m farther away
+    constexpr double SLOW_ZONE_M = 500.0;            // fast-sample range: a rock this close (surface, m) to a ship gets the fast hull/shield watch
+    constexpr double HAZARD_BLOCK_M = 1500.0;        // hazard hit: rocks this close (surface, m) are marked; the back-out distance is HAZARD_BACKOUT_M
+    constexpr double HAZARD_BACKOUT_M = 1500.0;
+    constexpr int PATH_WP_MAX = 1;                   // waypoints per approach before the target is skipped for this visit (one plan, 4 candidates)
+    constexpr double APPR_CAP_S = 60.0;              // a target not mined within this many s of its first path event is skipped (s)
+    constexpr double PATH_CHECK_S = 1.0;             // clear-path re-check period while an approach runs (s)
+    constexpr double FAST_SAMPLE_S = 0.25;           // hull/shield sample period near rock (s); elsewhere 1 s
+
+    // WHAT: distance from point c to the SEGMENT a->b (clamped to the ends). Used by the bubble and path checks of the registry (the ship end counts).
+    inline double seg_point_dist(const double a[3], const double b[3], const double c[3])
+    {
+        const double d[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+        const double w[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+        const double l2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        const double t = std::clamp(l2 < 1e-12 ? 0.0 : (w[0] * d[0] + w[1] * d[1] + w[2] * d[2]) / l2, 0.0, 1.0);
+        const double p[3] = {a[0] + d[0] * t, a[1] + d[1] * t, a[2] + d[2] * t};
+        return std::sqrt((c[0] - p[0]) * (c[0] - p[0]) + (c[1] - p[1]) * (c[1] - p[1]) + (c[2] - p[2]) * (c[2] - p[2]));
+    }
+    // WHAT: approach point for line-of-fire attempt k on the sphere round target T at the shooter's current range |S-T|:
+    //       0 = +90 deg (right), 1 = -90 deg (left), 2 = 180 deg (opposite), 3 = +90 deg (up), 4 = -90 deg (down). R/U = ship right/up. out = point.
+    //       Degenerate (shooter on the target) -> out = T.
+    inline void los_angle_point(const double S[3], const double T[3], int k, const double R[3], const double U[3], double out[3])
+    {
+        const double v0[3] = {S[0] - T[0], S[1] - T[1], S[2] - T[2]};
+        const double d = std::sqrt(v0[0] * v0[0] + v0[1] * v0[1] + v0[2] * v0[2]);
+        if (d < 1e-6) { std::copy(T, T + 3, out); return; }
+        const double v[3] = {v0[0] / d, v0[1] / d, v0[2] / d};
+        auto perp = [&](const double X[3], double o[3]) {   // X minus its part along the bearing v, returns its length
+            const double along = X[0] * v[0] + X[1] * v[1] + X[2] * v[2];
+            for (int i = 0; i < 3; ++i) o[i] = X[i] - v[i] * along;
+            return std::sqrt(o[0] * o[0] + o[1] * o[1] + o[2] * o[2]);
+        };
+        double p[3];
+        double pl = perp(R, p);
+        if (pl < 1e-6) pl = perp(U, p);   // ship right along the bearing: use up
+        for (int i = 0; i < 3; ++i) p[i] /= std::max(pl, 1e-9);
+        const double q[3] = {v[1] * p[2] - v[2] * p[1], v[2] * p[0] - v[0] * p[2], v[0] * p[1] - v[1] * p[0]};   // third axis (up relative to right and bearing)
+        const int m = k % 5;
+        const double* ax = (m == 0 || m == 1) ? p : (m == 2) ? v : q;
+        const double sg = (m == 1 || m == 2 || m == 4) ? -1.0 : 1.0;
+        for (int i = 0; i < 3; ++i) out[i] = T[i] + d * sg * ax[i];
+    }
+    // WHAT: line-of-fire approach point held per slot: renew = block start or slot advance (new point), else keep out (it must not follow the moving ship).
+    inline void df_los_pt(double pt[3], bool renew, const double S[3], const double T[3], int k, const double R[3], const double U[3])
+    { if (renew) los_angle_point(S, T, k, R, U, pt); }
+
+    // WHAT: BEAM_MARGIN_M = extra width (m) around a ship's hull that counts as inside a firing ship's laser; BEAM_CLEAR_S = how long the beam must be clear before the laser resumes (s).
+    // WHY: a ship crossing a mining beam is damaged by it (no attacker in the log); the firing ship holds fire while another ship is in the beam.
+    constexpr double BEAM_MARGIN_M = 8.0;
+    constexpr double BEAM_CLEAR_S = 1.0;
+
+    // WHAT: true when ship centre p is inside the beam a->b: distance to the segment < ship_r + BEAM_MARGIN_M (m).
+    // WHY: the segment is clamped to its ends, so the ship at the firing end and the rock end both count.
+    inline bool ship_in_beam(const double a[3], const double b[3], const double p[3], double ship_r) { return seg_point_dist(a, b, p) < ship_r + BEAM_MARGIN_M; }
+
+    // WHAT: next held state of one firing ship. hit -> held at once (clear timer reset). Not held -> stays released. Held -> released after BEAM_CLEAR_S clear.
+    // WHY: one clear tick must not flip the laser back on while the victim still crosses the beam.
+    inline bool beam_hold_next(bool held, bool hit, double& clear_t, double dt)
+    {
+        if (hit) { clear_t = 0.0; return true; }
+        if (!held) return false;
+        clear_t += dt;
+        return clear_t < BEAM_CLEAR_S;
+    }
+
+    // WHAT: ship no-go sphere radius (m) = laser range; the same value is the beam hold distance (a mining ship within it holds the firing laser).
+    // WHY: a mining ship in MS_MINE blocks the other ships' paths like a rock; the laser reach and the sphere share one number.
+    // WHAT: live tunables copied from g_cfg after each config reload (mb_config.hpp). Defaults match the Config fields.
+    // WHY: the constants here are references into g_tun, so call sites keep their names.
+    struct Tun
+    {
+        double ship_zone_m = 50.0;
+        double rock_check_s = 5.0;
+        double belt_empty_s = 10.0;
+        double path_skip_ttl_s = 300.0;
+        double deplete_s = 5.0;
+        double sos_clear_quiet_s = 15.0;
+        double sos_timeout_s = 600.0;
+        int noy_skip_visits = 3;
+    };
+    inline Tun g_tun;
+    inline const double& SHIP_ZONE_M = g_tun.ship_zone_m;
+    // WHAT: reg_geom radius for a ship sphere: block_r_m(ship_zone_rad_m(), clr) = SHIP_ZONE_M + clr.
+    // WHY: block_r_m scales the rock radius by ROCK_BLOCK_SCALE, so the ship radius is pre-divided by it.
+    inline double ship_zone_rad_m() { return SHIP_ZONE_M / ROCK_BLOCK_SCALE; }
+    // WHAT: a firing laser held this long (s) makes the ship give its rock up (shared zone deadlock breaker).
+    constexpr double BEAM_YIELD_S = 15.0;
+
+    // WHAT: true when centre a is closer than SHIP_ZONE_M (m) to centre c.
+    // WHY: inline sqrt, dist3 lives in mb_math.hpp which this pure file does not include.
+    inline bool in_ship_zone(const double a[3], const double c[3])
+    {
+        const double d[3] = {a[0] - c[0], a[1] - c[1], a[2] - c[2]};
+        return std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) < SHIP_ZONE_M;
+    }
+
+    // WHAT: true when this ship must HOLD its laser for the other ship inside the zone: the other is not firing, or fired earlier (t, ms), or same t and lower sid.
+    // WHY: first ship to fire in a shared zone keeps firing; the other holds, with a fixed tiebreak so both never hold at once.
+    inline bool zone_hold_for(bool other_fires, uint64_t other_t, int other_sid, uint64_t my_t, int my_sid)
+    {
+        return !other_fires || other_t < my_t || (other_t == my_t && other_sid < my_sid);
+    }
+
+    // WHAT: true when the laser has been held for at least BEAM_YIELD_S (s).
+    inline bool beam_yield_due(double held_s) { return held_s >= BEAM_YIELD_S; }
+
+    // WHAT: true when the asker (a) is already inside the sphere (c, r) (m) and moving away from its centre (b-a . c-a <= 0): that sphere is ignored.
+    // WHY: a ship that starts inside another ship's zone must be able to leave; it must not be blocked by the sphere it is already in.
+    inline bool ship_blk_ignore(const double a[3], const double b[3], const double c[3], double r)
+    {
+        const double ab[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+        const double ac[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+        const double dd = std::sqrt((c[0] - a[0]) * (c[0] - a[0]) + (c[1] - a[1]) * (c[1] - a[1]) + (c[2] - a[2]) * (c[2] - a[2]));
+        return dd < r && (ab[0] * ac[0] + ab[1] * ac[1] + ab[2] * ac[2]) <= 0.0;
+    }
+
+    // ---------- path check cost limits (perf) ----------
+    constexpr double PATH_RMAX_M = 5000.0;        // rocks whose centre is farther than this from the path are never tested (prefilter)
+    constexpr size_t PATH_CANDIDATES = 8;         // retarget: nearest candidates of the ore tried
+    constexpr double PATH_PICK_M = 10000.0;       // retarget: candidates are rocks of the ore within this distance of the ship (m)
+    constexpr double REG_RAD_UNKNOWN_M = 35.0;    // blocking radius of a registry rock whose radius is not read yet (conservative, m)
+    constexpr double PATH_WATCH_S = 2.0;          // per-ship clear-path re-check period while an approach runs (s)
+    constexpr double PATH_SLOW_MS = 3.0;          // one check over this many ms is slow
+    constexpr double PATH_SLOW_LOG_S = 30.0;      // at most one 'PATH slow' line per this many seconds
+    constexpr double PATH_SLOW_OFF_S = 10.0;      // a ship whose check was slow skips its periodic checks this long
+
+    // WHAT: true when centre c lies outside the box of segment a->b grown by rmax on every side (cannot be within rmax of the segment).
+    // WHY: cheap first test; the distance test only runs on the rocks that pass it.
+    inline bool path_box_reject(const double a[3], const double b[3], const double c[3], double rmax)
+    {
+        for (int i = 0; i < 3; ++i)
+        {
+            const double lo = std::min(a[i], b[i]) - rmax, hi = std::max(a[i], b[i]) + rmax;
+            if (c[i] < lo || c[i] > hi) return true;
+        }
+        return false;
+    }
+    // WHAT: a check that took ms milliseconds is over budget (PATH_SLOW_MS).
+    inline bool path_over_budget(double ms) { return ms > PATH_SLOW_MS; }
+    // WHAT: the 'PATH slow' line may be written: never written (last 0) or PATH_SLOW_LOG_S or more since the last one (ms, GetTickCount64 clock).
+    inline bool path_slow_log_due(uint64_t last_ms, uint64_t now_ms) { return last_ms == 0 || now_ms - last_ms >= static_cast<uint64_t>(PATH_SLOW_LOG_S * 1000.0); }
+    // WHAT: a slow check pauses the ship's periodic checks until this time (ms).
+    inline uint64_t path_skip_until(uint64_t now_ms) { return now_ms + static_cast<uint64_t>(PATH_SLOW_OFF_S * 1000.0); }
+    // WHAT: the periodic checks of a ship are paused at now_ms (until_ms = path_skip_until of its last slow check).
+    inline bool path_skip_active(uint64_t until_ms, uint64_t now_ms) { return now_ms < until_ms; }
+    // WHAT: a ship's periodic clear-path check is due after PATH_WATCH_S of approach time.
+    inline bool path_watch_due(double t) { return t >= PATH_WATCH_S; }
+
+    // ---------- blocking geometry and waypoint plan (stage tune) ----------
+    // WHAT: retarget score of a candidate rock: its distance (m) plus PATH_BLOCK_PENALTY_M when its straight path is blocked. Lower is better.
+    inline double pick_score(double dist_m, bool blocked) { return dist_m + (blocked ? PATH_BLOCK_PENALTY_M : 0.0); }
+    // WHAT: landing point candidate k (0..3) of a warp toward T (m) along unit dir (ship -> T): 0 = WARP_LAND_M short of T, 1 = 2 x WARP_LAND_M short,
+    //       2 / 3 = the base point sideways by WARP_LAND_SIDE_M on either side.
+    inline void landing_candidate(int k, const double T[3], const double dir[3], double out[3])
+    {
+        double base[3];
+        for (int i = 0; i < 3; ++i) base[i] = T[i] - dir[i] * WARP_LAND_M;
+        if (k == 0) { for (int i = 0; i < 3; ++i) out[i] = base[i]; }
+        else if (k == 1) { for (int i = 0; i < 3; ++i) out[i] = T[i] - dir[i] * 2.0 * WARP_LAND_M; }
+        else side_point(base, dir, WARP_LAND_SIDE_M, k == 2 ? 1 : -1, out);
+    }
+    // WHAT: a point at dist (m) from a rock centre is inside the rock block radius (block_r_m(rad, clear)).
+    inline bool point_blocked(double dist_m, double rad_m, double clear_m) { return dist_m < block_r_m(rad_m, clear_m); }
+
+    // WHAT: the approach of a target has run APPR_CAP_S since its first path event (first_ms, 0 = no event yet). now_ms in GetTickCount64 ms.
+    inline bool appr_capped(uint64_t first_ms, uint64_t now_ms) { return first_ms != 0 && now_ms - first_ms >= static_cast<uint64_t>(APPR_CAP_S * 1000.0); }
+
+    // ---------- path2: replan gate, rock-lost counting, start grace, strikes, bubble closing ----------
+    constexpr uint64_t REPLAN_LOG_MS = 30000;        // 'PATH replan suppressed' at most this often
+    constexpr double LOST_PROGRESS_M = 50.0;         // approach progress (m) that starts the rock-lost count again
+    // WHAT: rock-lost count after an approach result. Only a result 'rock lost' with the rock actor really gone counts; our own cancels
+    //       (own_cancel) and a rock still there never count (they are free retries).
+    inline int rock_lost_next(int n, bool result_rock_lost, bool rock_gone, bool own_cancel)
+    {
+        return (result_rock_lost && rock_gone && !own_cancel) ? n + 1 : n;
+    }
+    // WHAT: approach progress since the reference point is enough to start the rock-lost count again (moved_m > LOST_PROGRESS_M).
+    inline bool lost_progress(double moved_m) { return moved_m > LOST_PROGRESS_M; }
+    // ---------- bubble ladder: moved to ShipControl sc_logic_bubble.hpp (SC3-C) ----------
+    constexpr double BUBBLE_NEAR_MARGIN_M = 10.0;    // drift nudge when centre distance < ship radius + rock radius + this (m)
+
+    // WHAT: a drifting ship is too near a rock: centre distance (m) below ship radius + rock radius + BUBBLE_NEAR_MARGIN_M.
+    inline bool bubble_too_near(double centre_m, double ship_r, double rock_r) { return centre_m < ship_r + rock_r + BUBBLE_NEAR_MARGIN_M; }
+
+    // WHAT: stand-off point on the line from the rock centre c toward the ship a, at distance dist (m) from c. Fallback direction +X when a == c.
+    inline void standoff_point(const double a[3], const double c[3], double dist, double out[3])
+    {
+        double d[3] = {a[0] - c[0], a[1] - c[1], a[2] - c[2]};
+        const double n = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        if (n < 1e-9) { d[0] = 1.0; d[1] = 0.0; d[2] = 0.0; }
+        else for (double& x : d) x /= n;
+        for (int i = 0; i < 3; ++i) out[i] = c[i] + d[i] * dist;
+    }
+
+    // WHAT: a rock is sampled at the fast period (FAST_SAMPLE_S) when its surface distance to the ship is within SLOW_ZONE_M.
+    inline bool fast_sample_due(double surface_m) { return surface_m <= SLOW_ZONE_M; }
+
+    // ---------- combat: target flee trigger and combat log text (mb_mining.hpp samples the game, mb_common.hpp writes the file) ----------
+
+    // WHAT: consecutive target samples with a hostile targeter (a sample with none sets 0).
+    // WHY: one read can catch a stale entry; the flee needs TARGET_FLEE_READS reads in a row (about 1 s apart, the sample cadence).
+    constexpr int TARGET_FLEE_READS = 2;
+    inline int target_streak_next(int prev, int hostile_n)
+    {
+        return hostile_n > 0 ? prev + 1 : 0;
+    }
+    // WHAT: flee trigger from a target sample: flee_on_target on, not latched by an earlier flee of this attack, and the hostile-targeter streak reached TARGET_FLEE_READS.
+    // WHY: in_combat is not a trigger (our own lasers vs rocks may set it); it is logged only. The latch means one flee per attack.
+    inline bool target_flee_trigger(bool enabled, int streak, bool latched)
+    {
+        return enabled && !latched && streak >= TARGET_FLEE_READS;
+    }
+    // WHAT: the latch stays set only while the ship is still attacked (targeted or in combat); a sample with no attack clears it.
+    inline bool target_latch_next(bool latched, bool attacked)
+    {
+        return attacked && latched;
+    }
+    // WHAT: text of a log file after the size cap: unchanged up to cap bytes, past it the older half is dropped (cut after the first newline past the middle).
+    // WHY: MiningCombat.txt must not grow without limit in a long session.
+    inline std::string combat_log_trim(const std::string& txt, size_t cap)
+    {
+        if (txt.size() <= cap) return txt;
+        const size_t nl = txt.find('\n', txt.size() / 2);
+        return nl == std::string::npos ? std::string() : txt.substr(nl + 1);
+    }
+    // WHAT: one attacker entry of a combat line: "#idx class id=.. name='..' owner='..' dist=..m" (+ " own" for our mining ships). dist_m < 0 = n/a.
+    inline std::wstring attacker_text(int idx, const std::wstring& cls, int id, const std::wstring& name, const std::wstring& owner, double dist_m, bool own)
+    {
+        std::wstring s = L"#" + std::to_wstring(idx) + L" " + cls + L" id=" + std::to_wstring(id) + L" name='" + name + L"' owner='" + owner + L"' dist=";
+        s += dist_m < 0.0 ? std::wstring(L"n/a") : std::to_wstring(static_cast<long long>(dist_m)) + L"m";
+        return own ? s + L" own" : s;
+    }
+
+    // WHAT: dock time limit rounds used (n): from MINE_DOCK_RETRIES on, the next limit hit undocks and goes idle.
+    constexpr int MINE_DOCK_RETRIES = 10;   // dock time limit: undock/wait/redock rounds before the ship undocks and goes idle
+    bool dock_limit_giveup(int n)
+    {
+        return n >= MINE_DOCK_RETRIES;
+    }
+
+    // WHAT: unload chain goes on when cargo of docked ores is left (now > 0) and it shrank since the last hop (prev < 0 = first hop).
+    inline bool unload_chain_more(int64_t prev, int64_t now)
+    {
+        return now > 0 && (prev < 0 || now < prev);
+    }
+
+    // WHAT: unload candidates for a dock trip: ORE indices that are in cargo AND have an unload dock list (ore order).
+    // WHY: a trip only picks a dock for an ore it carries. An ore not in cargo must never pick the dock: the ship docks, unloads nothing, the cargo check fails.
+    std::vector<int> unload_cand(const std::vector<bool>& in_cargo, const std::vector<bool>& has_docks)
+    {
+        std::vector<int> out;
+        for (size_t i = 0; i < in_cargo.size() && i < has_docks.size(); ++i)
+            if (in_cargo[i] && has_docks[i]) out.push_back(static_cast<int>(i));
+        return out;
+    }
+
+    // WHAT: ORE indices in cargo with NO unload dock list (they go to a misc dock when one exists).
+    std::vector<int> unload_misc_ores(const std::vector<bool>& in_cargo, const std::vector<bool>& has_docks)
+    {
+        std::vector<int> out;
+        for (size_t i = 0; i < in_cargo.size() && i < has_docks.size(); ++i)
+            if (in_cargo[i] && !has_docks[i]) out.push_back(static_cast<int>(i));
+        return out;
+    }
+
+    // WHAT: a trip uses the misc docks only when no ore dock is a candidate, misc docks exist, and something is left (no-dock ores or non-ore items). WHY: misc docks are the LAST docks in the unload order (user 2026-11-19).
+    bool unload_misc_trip(size_t ore_cands, size_t misc_ores, size_t other_items, bool has_misc)
+    {
+        return ore_cands == 0 && has_misc && (misc_ores + other_items) > 0;
+    }
+
+    // WHAT: refuel stalled: items not all delivered, t >= wait_s, and the fuel cargo has not grown for idle_s (idle_s 0 = off).
+    bool refuel_stalled(bool done, int idle_s, double t, int wait_s, double hold_idle)
+    {
+        return !done && idle_s > 0 && t >= wait_s && hold_idle >= idle_s;
+    }
+
+    // WHAT: a command seq is new when it differs from the last one run. Wrap-around of the 9-digit seq is fine.
+    bool cmd_seq_is_new(int seq, int last)
+    {
+        return seq != last;
+    }
+
+    // WHAT: Dev Menu Stations tab: a station is destroyable only if its class is the MSCore player station class (logical "player_station"; empty = MSCore too old, nothing destroyable). INFERRED from legacy assets (NPC stations are BP_AllyStationObject_C, BP_AbandonedStationObject_01_C, BPO_TradingOutpost_01_C).
+    bool station_destroyable(const std::string& cls, const std::string& player_cls) { return !player_cls.empty() && cls == player_cls; }
+
+    // WHAT: one DevStations.txt row: id|name|class|platforms|destroyable(1/0). '|', CR and LF in name/class become spaces.
+    std::string station_row(int id, std::string name, std::string cls, int platforms, const std::string& player_cls)
+    {
+        for (char& c : name) if (c == '|' || c == '\r' || c == '\n') c = ' ';
+        for (char& c : cls) if (c == '|' || c == '\r' || c == '\n') c = ' ';
+        return std::to_string(id) + "|" + name + "|" + cls + "|" + std::to_string(platforms) + "|" + (station_destroyable(cls, player_cls) ? "1" : "0");
+    }
+
+    // WHAT: station id from the text after "dev_destroy_station:". Digits only, 1..9 chars, > 0. Else 0.
+    int parse_station_id(const std::string& arg)
+    {
+        if (arg.empty() || arg.size() > 9 || arg.find_first_not_of("0123456789") != std::string::npos) return 0;
+        return std::atoi(arg.c_str());
+    }
+
+    // ---------- dock network: pure tables and rules (mb_net.hpp keeps the tables filled from the game) ----------
+    // WHAT: a ship's wait reason, why a ship is at a dock, and the holder state of a dock user.
+    // WHY: one shared queue per dock, FIFO by global ticket; no game objects here so the tests can run it.
+    enum NetReason { NR_OK, NR_WAIT_BUSY, NR_WAIT_QUEUE, NR_WAIT_PARKED, NR_WAIT_FULL, NR_WAIT_UNMANAGED, NR_NOT_CONFIGURED, NR_DOCK_GONE, NR_NOTHING_TO_UNLOAD };
+    enum Purpose { P_NONE, P_UNLOAD, P_REFUEL, P_UNDOCK_TARGET, P_PICK, P_FLEE, P_PARK };
+    enum HolderState { HS_WORKING, HS_PARKED };
+
+    constexpr double NET_DWELL_S = 20.0;   // a working holder gets this long to unload before a waiter can send it away (s)
+    constexpr double NET_AGE_S = 600.0;    // a ship that waited this long goes first (aged tier, FIFO by ticket)
+    constexpr double NET_CLEAR_S = 60.0;   // a dock reservation not used within this time is given up (s)
+    constexpr double NET_SLOT_FIRST_M = 150.0;   // holding slot 1 is this far from the dock (m)
+    constexpr double NET_SLOT_STEP_M = 100.0;    // next slot is this much further along the line (m)
+    constexpr double NET_SLOT_MIN_GAP_M = 50.0;  // two slot points closer than this clash (m)
+    constexpr double FLEE_SLOT_MIN_M = 1000.0, FLEE_SLOT_MAX_M = 6000.0, FLEE_SLOT_MARGIN_M = 300.0, FLEE_STATION_MAX_M = 3000.0, STATION_GRID_M = 4.0;
+
+    // what a waiting ship needs: cargo fill, fuel state, hull state, ore for this dock in cargo, distance to the dock (-1 unknown)
+    struct NetReq { int cargo_pct = 0; bool fuel_low = false; bool has_dock_ore = false; double dist_m = -1; };
+    // dock position learned from a docked ship (mb_net.hpp fills it): system, chunk, local loc (raw units), line direction
+    struct DockPos { bool known = false; int sys = 0; int64_t ch[3] = {0, 0, 0}; double loc[3] = {0, 0, 0}; double dir[3] = {1, 0, 0}; bool dir_known = false; bool from_object = false; };
+    // slot_sid[k-1] = ship in holding slot k (0 free). line_slots = slot_sid.size(). Dock reservation = resv (no separate cleared field).
+    struct NetDock { int id = 0; bool exists = true; int occ = 0; int resv = 0; Purpose why = P_NONE; double since = 0; bool full = false; double full_since = 0; double occ_since = 0; std::vector<int> queue; std::vector<int> slot_sid; int line_slots = 0; };
+    struct NetShip { int sid = 0; Purpose intent = P_NONE; std::vector<int> wanted; int waits_dock = 0; int blocked_by = 0; long ticket = 0; double wait_since = 0; NetReason reason = NR_OK; bool granted = false;
+                     NetReq req; int slot = 0; double prio = 0; std::string prio_why; int phase = 0; };   // phase: 0 none, 1 flying to slot, 2 holding, 3 cleared
+    struct NetVerdict { enum K { GO, WAIT, ERR } k = GO; int dock = 0; int holder = 0; NetReason reason = NR_OK; };
+
+    // WHAT: take ship sid out of every dock queue (ticket stays on the ship until drop_wait).
+    inline void net_unqueue(std::map<int, NetDock>& docks, int sid)
+    {
+        for (auto& kv : docks) { auto& q = kv.second.queue; q.erase(std::remove(q.begin(), q.end(), sid), q.end()); }
+    }
+
+    // WHAT: ship stops waiting: out of all queues, ticket and wait fields cleared.
+    inline void net_drop_wait(std::map<int, NetDock>& docks, NetShip& s)
+    {
+        net_unqueue(docks, s.sid);
+        s.ticket = 0; s.waits_dock = 0; s.blocked_by = 0; s.wait_since = 0; s.reason = NR_OK;
+    }
+
+    // WHAT: add ship to dock d's queue, queue kept sorted by ticket (FIFO).
+    inline void net_queue_add(std::map<int, NetDock>& docks, std::map<int, NetShip>& ships, int d, int sid)
+    {
+        std::vector<int>& q = docks[d].queue;
+        if (std::find(q.begin(), q.end(), sid) == q.end()) q.push_back(sid);
+        std::stable_sort(q.begin(), q.end(), [&](int a, int b) { return ships[a].ticket < ships[b].ticket; });
+    }
+
+    // WHAT: true when a queued ship wants this dock before me: higher prio, or same prio with a lower ticket (a new ship with no ticket is behind equal ones).
+    inline bool net_queue_blocks(const NetDock& nd, const std::map<int, NetShip>& ships, const NetShip& me)
+    {
+        for (int q : nd.queue)
+        {
+            if (q == me.sid) continue;
+            const auto it = ships.find(q);
+            if (it == ships.end()) continue;
+            const NetShip& o = it->second;
+            if (o.prio > me.prio || (o.prio == me.prio && (me.ticket == 0 || o.ticket < me.ticket))) return true;
+        }
+        return false;
+    }
+
+    // WHAT: queue score: aged (wait >= NET_AGE_S, or aged flag) = tier 9 only (ties -> ticket FIFO); else tier 1 + cargo% * 1000 + 500 if fuel low + wait (max 599 s).
+    // WHY: fullest cargo first, then low fuel, then the longest waiting; aged ships first, so nobody starves.
+    inline double net_score(const NetReq& r, Purpose purpose, double wait_s, bool aged)
+    {
+        (void)purpose;   // every purpose is the same tier today
+        if (aged || wait_s >= NET_AGE_S) return 9.0 * 1000000.0;
+        return 1000000.0 + r.cargo_pct * 1000.0 + (r.fuel_low ? 500.0 : 0.0) + std::min(wait_s, NET_AGE_S - 1.0);
+    }
+
+    // WHAT: short reason shown for the queue priority: "aged", "cargo 98%", "fuel low", "waiting".
+    inline std::string net_prio_why(const NetReq& r, double wait_s, bool aged)
+    {
+        if (aged || wait_s >= NET_AGE_S) return "aged";
+        if (r.cargo_pct > 0) return "cargo " + std::to_string(r.cargo_pct) + "%";
+        if (r.fuel_low) return "fuel low";
+        return "waiting";
+    }
+
+    // WHAT: ship sid wants a dock for purpose. req = what the ship carries and needs (queue score). cands = dock ids in config order; fixed_dock > 0 = use only that dock (dock picker).
+    // WHAT (result): GO = dock reserved for sid now; WAIT = queued (dock = the one shown, holder = who uses it); ERR = real error (NOT_CONFIGURED / DOCK_GONE).
+    // WHY: free dock + no earlier waiter for it = GO. Full docks are skipped. Busy/reserved/queued = WAIT, never an error.
+    inline NetVerdict net_pick(std::map<int, NetDock>& docks, std::map<int, NetShip>& ships, long& ticket, int sid, Purpose purpose,
+                               const NetReq& req, std::vector<int> cands, int fixed_dock, double now)
+    {
+        NetVerdict v;
+        if (fixed_dock > 0) cands = {fixed_dock};
+        if (cands.empty()) { v.k = NetVerdict::ERR; v.reason = NR_NOT_CONFIGURED; return v; }
+        std::vector<int> live;
+        for (int d : cands) { docks[d].id = d; if (docks[d].exists) live.push_back(d); }
+        if (live.empty()) { v.k = NetVerdict::ERR; v.reason = NR_DOCK_GONE; return v; }
+        NetShip& s = ships[sid];
+        s.sid = sid; s.intent = purpose; s.wanted = live;
+        const double waited = s.ticket != 0 ? now - s.wait_since : 0;   // time already queued (the score ages with it)
+        s.req = req; s.prio = net_score(req, purpose, waited, false); s.prio_why = net_prio_why(req, waited, false);
+        // a fleeing ship takes no dock slot: never queued, never granted. It waits near the dock (holding slot) unless it already sits at one.
+        bool at_dock = false;
+        for (int d : live) at_dock = at_dock || docks[d].occ == sid;
+        if (purpose == P_FLEE && !at_dock)
+        {
+            net_unqueue(docks, sid);
+            for (auto& kv : docks) if (kv.second.resv == sid) { kv.second.resv = 0; kv.second.why = P_NONE; kv.second.since = 0; }
+            if (s.wait_since == 0) s.wait_since = now;
+            s.granted = false; s.ticket = 0;
+            s.waits_dock = live.front(); s.blocked_by = docks[live.front()].occ; s.reason = NR_WAIT_QUEUE;
+            v.k = NetVerdict::WAIT; v.dock = live.front(); v.holder = s.blocked_by; v.reason = NR_WAIT_QUEUE;
+            return v;
+        }
+        std::vector<int> open;
+        for (int d : live) if (!docks[d].full) open.push_back(d);
+        for (int d : open)
+        {
+            NetDock& nd = docks[d];
+            const bool mine = nd.occ == sid;   // already docked here: continue at this dock, never queue for it
+            if (!mine && (nd.occ != 0 || (nd.resv != 0 && nd.resv != sid))) continue;
+            if (!mine && nd.resv != sid && net_queue_blocks(nd, ships, s)) continue;
+            nd.resv = sid; nd.why = purpose; nd.since = now;
+            for (auto& kv : docks) if (kv.first != d && kv.second.resv == sid) { kv.second.resv = 0; kv.second.why = P_NONE; kv.second.since = 0; }   // a grant on another dock is given up
+            net_drop_wait(docks, s);
+            s.granted = false;
+            v.k = NetVerdict::GO; v.dock = d;
+            return v;
+        }
+        // WAIT: first ticket is kept; queue on every dock the ship could use (all full docks if none is open).
+        if (s.ticket == 0) { s.ticket = ++ticket; s.wait_since = now; }
+        s.granted = false;   // a grant is used up by this pick; the next grant sets it again
+        const std::vector<int>& tg = open.empty() ? live : open;
+        net_unqueue(docks, sid);
+        for (int d : tg) if (docks[d].occ != sid && docks[d].resv != sid) net_queue_add(docks, ships, d, sid);   // a dock the ship sits at or holds is never a queue
+        const NetDock& w = docks[tg[0]];
+        const int holder = w.occ == sid ? 0 : w.occ;   // the ship that sits at this dock; never the waiter itself
+        v.reason = open.empty() ? NR_WAIT_FULL : (w.occ != 0 ? NR_WAIT_BUSY : NR_WAIT_QUEUE);
+        s.waits_dock = tg[0]; s.blocked_by = holder; s.reason = v.reason;
+        v.k = NetVerdict::WAIT; v.dock = tg[0]; v.holder = holder;
+        return v;
+    }
+
+    // WHAT: waiters in order (prio high first, then lowest ticket); each takes the first of its wanted docks that is free now. Taken ship gets granted=true.
+    // WHY: a waiting ship holds no dock; the grant is the only way a free dock goes to a waiter. Greedy: a free dock never stays idle while someone wants it.
+    inline void net_grant_tick(std::map<int, NetDock>& docks, std::map<int, NetShip>& ships, double now)
+    {
+        std::vector<int> waiters;
+        for (const auto& kv : docks)
+            for (int q : kv.second.queue)
+                if (std::find(waiters.begin(), waiters.end(), q) == waiters.end()) waiters.push_back(q);
+        std::stable_sort(waiters.begin(), waiters.end(), [&](int a, int b)
+        {
+            const NetShip& x = ships[a];
+            const NetShip& y = ships[b];
+            if (x.prio != y.prio) return x.prio > y.prio;
+            return x.ticket < y.ticket;
+        });
+        for (int sid : waiters)
+        {
+            NetShip& s = ships[sid];
+            for (int d : s.wanted)
+            {
+                const auto it = docks.find(d);
+                if (it == docks.end()) continue;
+                NetDock& nd = it->second;
+                if (!nd.exists || nd.full || nd.occ != 0 || nd.resv != 0) continue;
+                net_drop_wait(docks, s);
+                s.granted = true;
+                nd.resv = sid; nd.why = s.intent; nd.since = now;
+                break;
+            }
+        }
+    }
+
+    // WHAT: ship sid is gone (stop all, halt, release): drop its reservation, queue entries, ticket and the ship row.
+    inline void net_release_ship(std::map<int, NetDock>& docks, std::map<int, NetShip>& ships, int sid)
+    {
+        for (auto& kv : docks)
+        {
+            NetDock& nd = kv.second;
+            if (nd.resv == sid) { nd.resv = 0; nd.why = P_NONE; nd.since = 0; }
+        }
+        net_unqueue(docks, sid);
+        ships.erase(sid);
+    }
+
+    // WHAT: offset (m) from the dock to holding slot k (1-based) along dir: 150 m for slot 1, +100 m per slot. dir need not be unit length.
+    inline void net_slot_pos(const double dir[3], int k, double out[3], double first_m = NET_SLOT_FIRST_M)
+    {
+        const double len = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+        const double m = first_m + (k - 1) * NET_SLOT_STEP_M;
+        for (int i = 0; i < 3; ++i) out[i] = len > 0 ? dir[i] / len * m : 0.0;
+    }
+    // WHAT: station radius (m) from block grid positions (gx,gy,h) times grid_m: farthest block from the station origin. -1 when no blocks.
+    inline double station_extent_m(const std::vector<std::array<int, 3>>& blocks, double grid_m)
+    {
+        double r = -1.0;
+        for (const auto& b : blocks)
+        {
+            const double d = std::sqrt(double(b[0]) * b[0] + double(b[1]) * b[1] + double(b[2]) * b[2]) * grid_m;
+            if (d > r) r = d;
+        }
+        return r;
+    }
+    // WHAT: hold distance of a fleeing ship from the station origin: known extent (>= 0) else farthest other dock <= FLEE_STATION_MAX_M; + margin; clamped to [MIN, MAX].
+    inline double flee_hold_dist_m(double extent_m, const std::vector<double>& other_dock_dist_m)
+    {
+        double base = extent_m;
+        if (base < 0.0) { base = 0.0; for (double d : other_dock_dist_m) if (d >= 0.0 && d <= FLEE_STATION_MAX_M && d > base) base = d; }
+        return std::min(FLEE_SLOT_MAX_M, std::max(FLEE_SLOT_MIN_M, base + FLEE_SLOT_MARGIN_M));
+    }
+    enum FleeMove { FLEE_FLY = 0, FLEE_REAL = 1 };
+    // WHAT: how a flee gets to the hold point. Real warp only when the flight is longer than warp_trip_km or in another system, and the real warp is usable, free, fuelled, and the ship is not docked.
+    inline FleeMove flee_move_kind(bool same_sys, double dist_m, int warp_trip_km, bool real_usable, bool warp_busy, bool fuel_ok, bool docked)
+    {
+        if (docked || !real_usable || warp_busy || !fuel_ok) return FLEE_FLY;
+        return (!same_sys || trip_warp_wanted(dist_m, warp_trip_km)) ? FLEE_REAL : FLEE_FLY;
+    }
+
+    // WHAT: chunk + raw loc moved by off_m metres (raw_per_m = raw per metre). A chunk is 134217728 raw (2048 m): the carry goes to the chunk, loc stays in 0..134217728.
+    inline void net_offset_pos(const int64_t ch0[3], const double loc0[3], const double off_m[3], double raw_per_m, int64_t ch[3], double loc[3])
+    {
+        const double chunk_raw = 134217728.0;
+        for (int i = 0; i < 3; ++i)
+        {
+            const double raw = loc0[i] + off_m[i] * raw_per_m;
+            const double carry = std::floor(raw / chunk_raw);
+            ch[i] = ch0[i] + static_cast<int64_t>(carry);
+            loc[i] = raw - carry * chunk_raw;
+        }
+    }
+
+    // WHAT: holding slot for ship sid at this dock: the slot it already has, else the lowest free one (1-based). line_slots = slots in the line.
+    inline int net_slot_assign(NetDock& nd, int sid)
+    {
+        size_t free_at = nd.slot_sid.size();
+        for (size_t i = 0; i < nd.slot_sid.size(); ++i)
+        {
+            if (nd.slot_sid[i] == sid) return static_cast<int>(i) + 1;
+            if (nd.slot_sid[i] == 0 && free_at == nd.slot_sid.size()) free_at = i;
+        }
+        if (free_at == nd.slot_sid.size()) nd.slot_sid.push_back(sid);
+        else nd.slot_sid[free_at] = sid;
+        nd.line_slots = static_cast<int>(nd.slot_sid.size());
+        return static_cast<int>(free_at) + 1;
+    }
+
+    // WHAT: frees every slot of ship sid at this dock.
+    inline void net_slot_free(NetDock& nd, int sid)
+    {
+        for (int& s : nd.slot_sid) if (s == sid) s = 0;
+        nd.line_slots = static_cast<int>(nd.slot_sid.size());
+    }
+
+    // WHAT: turns the line direction (dir, xy plane, 30 deg steps) until the dock's first nslots slot points are >= 50 m from every point in others (absolute m).
+    // WHY: two docks close together must not put holding slots on top of each other. Returns false (dir unchanged) if no step is clear.
+    inline bool net_line_dir_fix(const double dock[3], double dir[3], int nslots, const std::vector<std::array<double, 3>>& others)
+    {
+        const double keep[3] = {dir[0], dir[1], dir[2]};
+        const double a = 30.0 * 3.14159265358979323846 / 180.0;
+        for (int step = 0; step < 12; ++step)
+        {
+            bool clear = true;
+            for (int k = 1; k <= nslots && clear; ++k)
+            {
+                double o[3];
+                net_slot_pos(dir, k, o);
+                for (const auto& p : others)
+                {
+                    const double dx = dock[0] + o[0] - p[0], dy = dock[1] + o[1] - p[1], dz = dock[2] + o[2] - p[2];
+                    if (std::sqrt(dx * dx + dy * dy + dz * dz) < NET_SLOT_MIN_GAP_M) { clear = false; break; }
+                }
+            }
+            if (clear) return true;
+            const double x = dir[0], y = dir[1];
+            dir[0] = x * std::cos(a) - y * std::sin(a);
+            dir[1] = x * std::sin(a) + y * std::cos(a);
+        }
+        dir[0] = keep[0]; dir[1] = keep[1]; dir[2] = keep[2];
+        return false;
+    }
+
+    // WHAT: a dock job must undock first when the ship sits at another dock than its target (docked_at 0 = not docked, target 0 = none).
+    // WHY: a dock order from a dock does not move the ship (stuck retries, live log 16:03): undock, then dock.
+    inline bool dock_undock_first(int docked_at, int target) { return docked_at > 0 && target > 0 && docked_at != target; }
+
+    // WHAT: ship must unload before it refuels: only a refuel trip with ore of this dock in cargo.
+    inline bool net_unload_first(bool has_dock_ore, Purpose purpose) { return has_dock_ore && purpose == P_REFUEL; }
+
+    // WHAT: a refuel trip unloads first only when the cargo is full: fill >= CARGO_STOP_PCT, or HasSpaceForItems false (full). Below that it refuels directly.
+    // WHY: user rule (live 27 % cargo was sent to unload before refuel). cargo_pct -1 (unknown) is not >= 90, so it refuels directly.
+    inline bool refuel_needs_unload(int cargo_pct, bool full) { return full || cargo_pct >= CARGO_STOP_PCT; }
+
+    // WHAT: reservation a ship did not use within NET_CLEAR_S (since = time reserved) is given up, unless that ship already sits at the dock.
+    // WHY: a cleared ship that never starts its job must not block the dock; its next net_pick queues it again.
+    inline bool net_clear_expired(NetDock& nd, double now)
+    {
+        if (nd.resv == 0 || nd.occ == nd.resv || now - nd.since < NET_CLEAR_S) return false;
+        nd.resv = 0; nd.why = P_NONE; nd.since = 0;
+        return true;
+    }
+
+    // WHAT: rebuild the tables from what the game shows. occupant: dock -> docked ship. heading: every live ship -> dock its job heads to (0 none). existing: dock ids that exist.
+    // WHY: drops reservations and queue entries of dead ships or ships that no longer want that dock, and clears tickets of ships not waiting.
+    //       now >= 0: also expire reservations older than NET_CLEAR_S (net_clear_expired); now < 0 = no expiry.
+    inline void net_reconcile(std::map<int, NetDock>& docks, std::map<int, NetShip>& ships,
+                              const std::map<int, int>& occupant, const std::map<int, int>& heading, const std::set<int>& existing, double now = -1)
+    {
+        for (auto it = ships.begin(); it != ships.end();) it = heading.count(it->first) ? std::next(it) : ships.erase(it);
+        for (auto& kv : docks)
+        {
+            const int d = kv.first;
+            NetDock& nd = kv.second;
+            nd.exists = existing.count(d) != 0;
+            const auto o = occupant.find(d);
+            nd.occ = (o != occupant.end() && heading.count(o->second)) ? o->second : 0;
+            if (nd.resv != 0 && now >= 0) { const int rs = nd.resv; if (net_clear_expired(nd, now)) net_release_ship(docks, ships, rs); }
+            if (nd.resv != 0)
+            {
+                const auto h = heading.find(nd.resv);
+                const auto sf = ships.find(nd.resv);
+                const bool granted = sf != ships.end() && sf->second.granted;
+                const bool keep = nd.exists && h != heading.end() && (h->second == d || granted || nd.occ == nd.resv);
+                if (!keep) { nd.resv = 0; nd.why = P_NONE; nd.since = 0; }
+            }
+            // the occupant of a dock is never in its queue: it is docked there, its wait is over
+            if (nd.occ != 0)
+            {
+                const auto os = ships.find(nd.occ);
+                if (os != ships.end() && os->second.waits_dock == d)
+                {
+                    NetShip& s = os->second;
+                    s.ticket = 0; s.waits_dock = 0; s.blocked_by = 0; s.wait_since = 0; s.reason = NR_OK;
+                }
+            }
+            nd.queue.erase(std::remove_if(nd.queue.begin(), nd.queue.end(), [&](int q)
+            {
+                const auto f = ships.find(q);
+                return q == nd.occ || f == ships.end() || f->second.ticket == 0 || std::find(f->second.wanted.begin(), f->second.wanted.end(), d) == f->second.wanted.end();
+            }), nd.queue.end());
+        }
+        for (auto& kv : ships)
+        {
+            if (kv.second.waits_dock == 0) kv.second.ticket = 0;
+            if (kv.second.blocked_by == kv.first) kv.second.blocked_by = 0;   // a ship is never blocked by itself
+        }
+    }
+
+    // WHAT: holder of a dock is bad (send it away) only when a ship waits for it and: the dock is FULL, or the holder is parked (HALT/OFF),
+    //       or after the dwell (docked_s >= NET_DWELL_S) the holder is not working or has no ore of this dock in cargo.
+    // WHY: a holder that is unloading (working, ore still in cargo) is never sent away; a just-docked ship gets its dwell first.
+    inline bool net_bad_holder(HolderState st, bool has_ore, bool full, int waiters, double docked_s)
+    {
+        if (waiters <= 0) return false;
+        if (full || st == HS_PARKED) return true;
+        if (docked_s < NET_DWELL_S) return false;
+        return st != HS_WORKING || !has_ore;
+    }
+
+    // WHAT: unload stalled: items not all delivered, t >= wait_s, and the ore cargo has not grown for idle_s (idle_s 0 = off). Same rule as refuel_stalled.
+    bool unload_stalled(bool done, double idle_s, double t, double wait_s, double hold_idle)
+    {
+        return !done && idle_s > 0 && t >= wait_s && hold_idle >= idle_s;
+    }
+
+    // WHAT: log gate for a status that changes often (wait text, queue place). key = what is shown in the log.
+    // WHY: the Log tab (20 lines per ship) and the server log must not get a line per second.
+    //       GATE_NEW = key changed (only when min_gap s passed since the last line); GATE_REMIND = same key for remind_s s.
+    struct LogGate { std::string key; double last = -1e18; };
+    enum GateAct { GATE_NONE, GATE_NEW, GATE_REMIND };
+    inline GateAct log_gate(LogGate& g, const std::string& key, double now, double min_gap, double remind_s)
+    {
+        if (key != g.key)
+        {
+            if (now - g.last < min_gap) return GATE_NONE;   // too soon: the key stays old, the change logs later
+            g.key = key; g.last = now;
+            return GATE_NEW;
+        }
+        if (now - g.last >= remind_s) { g.last = now; return GATE_REMIND; }
+        return GATE_NONE;
+    }
+
+    // WHAT: m:ss for a wait time: no leading zero on the minutes ("2:09", "0:45", "12:03").
+    inline std::string net_mmss(double wait_s)
+    {
+        const long long total = wait_s > 0 ? static_cast<long long>(wait_s) : 0;
+        const long long sec = total % 60;
+        return std::to_string(total / 60) + ":" + (sec < 10 ? "0" : "") + std::to_string(sec);
+    }
+
+    // WHAT: Log tab text of a dock wait. No elapsed time in the start/change line; remind = the "Still waiting" reminder (with m:ss).
+    inline std::string net_wait_log(NetReason r, const std::string& dock, const std::string& holder, double wait_s, bool remind)
+    {
+        if (remind) return "Still waiting for " + dock + " (" + net_mmss(wait_s) + (holder.empty() ? std::string() : " occupied by " + holder) + ")";
+        if (r == NR_WAIT_UNMANAGED) return "Waiting for " + dock + " (held by ship " + holder + ", not managed)";
+        if (r == NR_WAIT_FULL) return "Dock full (" + dock + "), waiting for space";
+        if (r == NR_WAIT_QUEUE || holder.empty()) return "Waiting for " + dock;
+        return "Waiting for " + dock + " (occupied by " + holder + ")";
+    }
+
+    // WHAT: status text for a ship's wait / refusal. Format is fixed here so the UI and tests see the same words.
+    // subject = dock name (or ore name for NR_NOT_CONFIGURED); holder = name of the ship at the dock; wait_s = seconds waited;
+    // qpos/qn = queue place, shown as " - queue p/n" only when more than one ship waits (qn > 1).
+    inline std::string net_ship_text(NetReason r, const std::string& subject, const std::string& holder, double wait_s, int qpos, int qn)
+    {
+        const std::string q = qn > 1 ? " - queue " + std::to_string(qpos) + "/" + std::to_string(qn) : "";
+        const std::string wt = net_mmss(wait_s);
+        switch (r)
+        {
+        case NR_WAIT_BUSY: return "Waiting for " + subject + " (" + wt + " occupied by " + holder + ")" + q;
+        case NR_WAIT_QUEUE: return "Waiting for " + subject + " (" + wt + ")" + q;
+        case NR_WAIT_FULL: return "Dock full (" + subject + "), waiting for space" + q;
+        case NR_WAIT_PARKED: return "Dock " + subject + " held by idle ship " + holder + ", no second dock to leave to";
+        case NR_WAIT_UNMANAGED: return "Waiting for " + subject + " (held by ship " + holder + ", not managed)" + q;
+        case NR_NOT_CONFIGURED: return "No unload dock configured for " + subject;
+        case NR_DOCK_GONE: return "Unload dock " + subject + " no longer exists";
+        case NR_NOTHING_TO_UNLOAD: return "Nothing to unload";
+        default: return "";
+        }
+    }
+
+    // WHAT: no-yield rock: a rock whose idle-watchdog exit (no ore gained on it) happened this many times in a row is skipped by the rock search.
+    // WHY: a rock that gives nothing (spent, unreachable) would otherwise be picked again forever.
+    inline const int& NOY_SKIP_VISITS = g_tun.noy_skip_visits;
+    inline bool noy_skip_now(int visits) { return visits >= NOY_SKIP_VISITS; }
+
+    // WHAT: another ship's rock pin counts as a claim only while that ship works (SEEK/MINE/COLLECT) and is not fleeing.
+    inline bool rock_claim_live(bool working_state, bool fleeing) { return working_state && !fleeing; }
+
+    // WHAT: depleted rock: the rock gave ore on this visit (got_this_rock > 0), then no ore gained for DEPLETE_S with the laser on and the cargo not full.
+    // WHY: a spent rock keeps its actor (HUD marker) for 30+ s; the ship sat on it. Before the first ore the no-yield watchdog still applies.
+    inline const double& DEPLETE_S = g_tun.deplete_s;
+    inline bool rock_depleted(int64_t got_this_rock, double idle_t, bool laser_on, bool cargo_full)
+    {
+        return got_this_rock > 0 && laser_on && !cargo_full && idle_t >= DEPLETE_S;
+    }
+
+    // WHAT: "rock lost" approach results (another ship took the rock) in a row in SEEK. This many = HALT "rock lost 5x".
+    // WHY: a rock lost is a free retry, but the same rock vanishing again and again must still end the loop.
+    constexpr int ROCK_LOST_MAX = 5;
+    inline bool rock_lost_halt(int n) { return n >= ROCK_LOST_MAX; }
+
+    // WHAT: CHECK returns to OFF with nothing in range (belt off), in a row, before HALT "no rock in range". 12 checks x MINE_ROCK_CHECK_S (5 s) = about 60 s.
+    // WHY: the idle poll must not run forever with no rock anywhere near.
+    constexpr int IDLE_POLL_MAX = 12;
+    inline bool idle_poll_halt(int n) { return n >= IDLE_POLL_MAX; }
+
+    // WHAT: every rock in range is skipped: a rock exists when the skip list is ignored, but none is found with it. HALT "rocks give no ore".
+    inline bool all_rocks_skipped(bool rock_ignoring_skip, bool rock_with_skip) { return rock_ignoring_skip && !rock_with_skip; }
+
+    // WHAT: the belt may leave this sector: no rock of the ore is held by another ship/zone (rock_blocks_leave false) and the empty counter reached its limit.
+    // WHY: a rock held by another ship is waited for, never left behind. Path-skipped rocks are handled by fl_skip_retry_due.
+    inline bool fl_belt_leave_ok(bool rock_blocks_leave, double empty_t, double limit) { return !rock_blocks_leave && empty_t >= limit; }
+
+    // WHAT: a path-skipped rock gets one retry before the belt leaves: true = the skips are due for a retry (list non-empty and the last retry is older than ttl, or never).
+    // WHY: a path-skipped rock may block leaving at most one retry per ttl. retry_age_ms = time since the last retry (huge when never).
+    inline bool fl_skip_retry_due(bool skip_nonempty, double retry_age_ms, double ttl_ms) { return skip_nonempty && retry_age_ms >= ttl_ms; }
+
+    // WHAT: CHECK: the ship's sector was left earlier (in tried) but has a rock of the ore now -> drop it from tried so the belt may pick it again.
+    // WHY: a sector that was left once is not exhausted when it has ore; without this the belt warps away from it again.
+    inline bool fl_belt_tried_reset(bool cur_in_tried, bool ore_in_sector) { return cur_in_tried && ore_in_sector; }
+
+    // WHAT: SEEK idle go-home: no rock in range for idle_s seconds (idle_s 0 = off). idle_nr_t is the no-rock time that claims never reset.
+    // WHY: a ship waiting on a claimed rock has its belt counter held at 0 but must still go home on the idle limit.
+    inline bool fl_idle_home(bool no_rock, double idle_nr_t, double idle_s) { return no_rock && idle_s > 0.0 && idle_nr_t >= idle_s; }
+
+    // WHAT: all rocks skipped -> HALT "rocks give no ore" only without a belt (belt off/none). With a belt the sector counts as empty and the belt moves on.
+    // WHY: a belt has other sectors to try; the no-sector case HALTs through the belt path ("Idle: no ore in any sector").
+    inline bool noy_all_halt(const std::string& belt) { return belt_off(belt); }
+
+    // WHAT: longest dock wait (dwait, queued or holding for a dock) in one trip before HALT "waited 15 min for a dock" (s).
+    // WHY: a dock that never frees up must not hold the loop forever (not an error).
+    constexpr double MINE_DWAIT_MAX_S = 900.0;
+    inline bool dwait_halt(double waited_s) { return waited_s > MINE_DWAIT_MAX_S; }
+
+    // WHAT: refuel amount is never below its own threshold (a refuel to amount ends at or above threshold).
+    // WHY: a refuel that stops at amount below threshold would make the next CHECK refuel again at once.
+    inline int fuel_amount_floor(int amount, int threshold) { return std::max(amount, threshold); }
+
+    // WHAT: one bounded setting. key = INI key (global or [ship.<id>]). min/max in the key's unit (s, count, km, fuel units); dist: the value is a
+    //       distance text (5km, 2500m, plain meters) and the bounds are meters. zero_ok: 0 = off, allowed and kept as is.
+    // WHY: one table for the config load and for the Lua Operation tab, so out-of-range input is clamped or rejected the same way everywhere.
+    struct SettingBound { const char* key; double min; double max; bool zero_ok; bool dist; };
+    constexpr SettingBound SETTING_BOUNDS[] = {
+        {"watchdog", 0, 1, false, false},
+        {"idle_seconds", 30, 3600, true, false},
+        {"max_attempts", 1, 10, false, false},
+        {"wait_seconds", 0, 300, false, false},
+        {"dock_hold_limit", 30, 3600, true, false},
+        {"warp_trip_km", 1, 100, true, false},
+        {"fuel_hydrogen_threshold", 0, 5000, false, false},
+        {"fuel_hydrogen_amount", 0, 5000, false, false},
+        {"fuel_warp_threshold", 0, 5000, false, false},
+        {"fuel_warp_amount", 0, 5000, false, false},
+        {"fuel_deuterium_threshold", 0, 5000, false, false},
+        {"fuel_deuterium_amount", 0, 5000, false, false},
+        {"fuel_margin", 0, 5000, false, false},
+        {"fuel_amount", 0, 5000, false, false},
+        {"radius", 100, 100000, true, true},
+        {"max_radius", 100, 100000, true, true},
+        {"warp_range", 1000, 100000, true, true},
+        {"mining_distance", 1, 5000, false, true},
+        {"flee_on_target", 0, 1, true, false},
+        {"path_clearance_m", 0, 100, true, false},
+        {"bubble_clearance_m", 0, 100, true, false},
+        {"flee_target_range_km", 1, 100, false, false},
+        {"flee_resume", 0, 1, false, false},
+        {"flee_resume_calm_s", 1, 3600, false, false},
+        {"low_power_return", 0, 1, false, false},
+        {"reactor_auto_input", 0, 1, false, false},
+        {"fleet_repair_on_refuel", 0, 1, true, false},
+        {"fleet_station_names", 0, 1, false, false},
+        {"escort_on", 0, 1, false, false},
+        {"auto_start_on_load", 0, 1, false, false},
+        {"escort_band_m", 10, 500, false, false},
+        {"escort_gap_s", 1, 30, false, false},
+        {"escort_fight_leash_m", 100, 5000, false, false},
+        {"escort_follow", 0, 1, false, false},
+        {"escort_warp_gap_s", 5, 120, false, false},
+        {"escort_defend", 0, 1, false, false},
+        {"escort_fight", 0, 1, false, false},
+        {"escort_fight_range_m", 0, 20000, false, false},
+        {"esc_quick_drive", 0, 1, false, false},
+        {"esc_brake_factor_pct", 50, 300, false, false},
+        {"esc_turn_rate_pct", 100, 400, false, false},
+        {"esc_fight_strafe", 0, 1, false, false},
+        {"esc_friendly_hold", 0, 1, false, false},
+        {"fight_los_hold", 0, 1, false, false},
+        {"fight_los_timeout_s", 0, 3600, false, false},
+        {"esc_fight_range_lo_m", 50, 2000, false, false},
+        {"esc_fight_range_hi_m", 50, 2000, false, false},
+        {"esc_bullet_mps", 100, 2000, false, false},
+        {"esc_bullet_learn", 0, 1, false, false},
+        {"esc_lead_sweep_pct", 0, 100, false, false},
+        {"esc_lead_on", 0, 1, false, false},
+        {"esc_fire_gate_deg", 0.5, 10, false, false},
+        {"esc_target_sticky_m", 300, 3000, false, false},
+        {"esc_defend_zone_m", 500, 20000, false, false},
+        {"esc_zone_blacklist_s", 5, 300, false, false},
+        {"esc_recall_mult_x10", 12, 50, false, false},
+        {"esc_lead_t_max_s", 0.0, 10.0, false, false},
+        {"esc_fast_v_mps", 30, 400, false, false},
+        {"esc_fight_range_fast_lo_m", 50, 2000, false, false},
+        {"esc_fight_range_fast_hi_m", 50, 2000, false, false},
+        {"esc_fast_reach_m", 100, 700, false, false},
+        {"esc_fight_dist_m", 150, 1500, false, false},
+        {"esc_min_dist_m", 100, 1000, false, false},
+        {"esc_dodge_when_hit", 0, 1, false, false},
+        {"esc_weave_after_hit_s", 1, 30, false, false},
+        {"esc_target_radius_m", 3, 60, false, false},
+        {"esc_bullet_radius_m", 0, 10, false, false},
+        {"esc_spray_gate_deg", 2, 20, false, false},
+        {"esc_fight_range_small_lo_m", 50, 2000, false, false},
+        {"esc_fight_range_small_hi_m", 50, 2000, false, false},
+        {"esc_strafe_aim_hold", 0, 1, false, false},
+        {"esc_dodge_gate_deg", 0.5, 20, false, false},
+        {"esc_dodge_accel_mps2", 1, 200, false, false},
+        {"esc_fight_face_quick", 0, 1, false, false},
+        {"esc_overshoot_m", 0, 100, false, false},
+        {"atk_on", 0, 1, false, false},
+        {"atk_engage_m", 200, 20000, false, false},
+        {"atk_stations", 0, 1, false, false},
+        {"atk_station_finish_pct", 0, 100, false, false},
+        {"atk_protect_m", 200, 20000, false, false},
+        {"atk_warp_min_m", 1000, 100000, false, false},
+        {"atk_big_ratio_pct", 50, 1000, false, false},
+        {"atk_big_avoid_m", 200, 20000, false, false},
+        {"atk_big_enable", 0, 1, false, false},
+        {"ship_zone_m", 10, 1000, false, false},
+        {"noy_skip_visits", 1, 20, false, false},
+        {"deplete_s", 1, 60, false, false},
+        {"path_skip_ttl_s", 30, 3600, false, false},
+        {"rock_check_s", 1, 60, false, false},
+        {"belt_empty_s", 1, 120, false, false},
+        {"sos_clear_quiet_s", 3, 300, false, false},
+        {"sos_timeout_s", 60, 3600, false, false},
+        {"esc_evade_hull_pct", 1, 99, false, false},
+        {"esc_evade_shield_pct", 1, 99, false, false},
+        {"esc_evade_shield_hull_pct", 1, 99, false, false},
+        {"esc_retreat_hull_pct", 1, 99, false, false},
+        {"esc_retreat_hull_noshield_pct", 1, 99, false, false},
+        {"dock_retry_seconds", 1, 300, false, false},
+        {"refuel_stall_seconds", 10, 600, false, false},
+    };
+
+    // WHAT: adds block (lines joined by "\n") to INI text: appended when there is no "[" line, else inserted before the first "[" line and the "#" comment lines directly above it.
+    // WHY: keys added after the last [ship.<id>] header would belong to that ship. Keeps the file's EOL style (CRLF or LF) and ends the text with a newline.
+    inline std::string ini_splice(const std::string& text, const std::string& block)
+    {
+        const std::string eol = text.find("\r\n") != std::string::npos ? "\r\n" : "\n";
+        std::string b;
+        for (char c : block) { if (c == '\n') b += eol; else b += c; }
+        auto first_ch = [&](size_t ls) { while (ls < text.size() && (text[ls] == ' ' || text[ls] == '\t')) ++ls; return ls < text.size() ? text[ls] : '\0'; };
+        size_t pos = std::string::npos;
+        for (size_t ls = 0; ls < text.size();)
+        {
+            if (first_ch(ls) == '[') { pos = ls; break; }
+            size_t nl = text.find('\n', ls);
+            if (nl == std::string::npos) break;
+            ls = nl + 1;
+        }
+        if (pos == std::string::npos)
+        {
+            std::string out = text;
+            if (!out.empty() && out.back() != '\n') out += eol;
+            return out + b;
+        }
+        while (pos > 0)
+        {
+            size_t ps = pos - 1 > 0 ? text.rfind('\n', pos - 2) : std::string::npos;
+            ps = ps == std::string::npos ? 0 : ps + 1;
+            if (first_ch(ps) != '#') break;
+            pos = ps;
+        }
+        return text.substr(0, pos) + b + eol + text.substr(pos);
+    }
+
+    // WHAT: number as INI text: "%.10g", so integers stay integers and 2.5 stays "2.5" (no trailing zeros).
+    inline std::string fmt_num(double v)
+    {
+        char buf[48]; std::snprintf(buf, sizeof buf, "%.10g", v); return buf;
+    }
+
+    // WHAT: text with the value of every TOP-LEVEL (before the first "[" line) "key=<old>" line replaced by val. changed = true when something was replaced.
+    // WHY: first-load migration of old defaults; a value other than old, comments, other keys, [ship.N] sections and the EOL style stay untouched.
+    inline std::string ini_replace_value(const std::string& text, const std::string& key, const std::string& old, const std::string& val, bool& changed)
+    {
+        changed = false;
+        auto ws = [](char c) { return c == ' ' || c == '\t'; };
+        std::string out;
+        for (size_t ls = 0; ls < text.size();)
+        {
+            size_t nl = text.find('\n', ls);
+            size_t le = nl == std::string::npos ? text.size() : nl;
+            size_t next = nl == std::string::npos ? text.size() : nl + 1;
+            size_t a = ls; while (a < le && ws(text[a])) ++a;
+            if (a < le && text[a] == '[') { out.append(text, ls, std::string::npos); return out; }
+            size_t eq = text.find('=', a);
+            if (a < le && text[a] != '#' && eq != std::string::npos && eq < le)
+            {
+                size_t ke = eq; while (ke > a && ws(text[ke - 1])) --ke;
+                size_t vs = eq + 1; while (vs < le && ws(text[vs])) ++vs;
+                size_t ve = le; while (ve > vs && (ws(text[ve - 1]) || text[ve - 1] == '\r')) --ve;
+                if (text.compare(a, ke - a, key) == 0 && text.compare(vs, ve - vs, old) == 0)
+                {
+                    out.append(text, ls, vs - ls); out += val; out.append(text, ve, next - ve);
+                    changed = true; ls = next; continue;
+                }
+            }
+            out.append(text, ls, next - ls); ls = next;
+        }
+        return out;
+    }
+
+    // WHAT: text without every TOP-LEVEL (before the first "[" line) "key=value" line. changed = true when a line was removed. Comments, other keys, [ship.N] sections and the EOL style stay untouched.
+    inline std::string ini_remove_key(const std::string& text, const std::string& key, bool& changed)
+    {
+        changed = false;
+        auto ws = [](char c) { return c == ' ' || c == '\t'; };
+        std::string out;
+        for (size_t ls = 0; ls < text.size();)
+        {
+            size_t nl = text.find('\n', ls);
+            size_t le = nl == std::string::npos ? text.size() : nl;
+            size_t next = nl == std::string::npos ? text.size() : nl + 1;
+            size_t a = ls; while (a < le && ws(text[a])) ++a;
+            if (a < le && text[a] == '[') { out.append(text, ls, std::string::npos); return out; }
+            size_t eq = text.find('=', a);
+            if (a < le && text[a] != '#' && eq != std::string::npos && eq < le)
+            {
+                size_t ke = eq; while (ke > a && ws(text[ke - 1])) --ke;
+                if (text.compare(a, ke - a, key) == 0) { changed = true; ls = next; continue; }
+            }
+            out.append(text, ls, next - ls); ls = next;
+        }
+        return out;
+    }
+
+    // WHAT: the bound row for key, nullptr when the key is not bounded.
+    inline const SettingBound* find_setting_bound(const std::string& key)
+    {
+        for (const SettingBound& b : SETTING_BOUNDS) if (key == b.key) return &b;
+        return nullptr;
+    }
+
+    // WHAT: v clamped to the bound into out (zero_ok and v == 0 stays 0). true when the value changed.
+    inline bool clamp_setting(const SettingBound& b, double v, double& out)
+    {
+        out = (b.zero_ok && v == 0.0) ? 0.0 : std::min(b.max, std::max(b.min, v));
+        return out != v;
+    }
+
+    // WHAT: clamps every bounded key of one raw INI section (kv) in place. Each change adds one "key old -> new" text to msgs.
+    // WHY: runs on load only; empty and unparsable values are left alone (apply_kv keeps the old value or the default).
+    inline void clamp_kv(std::map<std::string, std::string>& kv, std::vector<std::string>& msgs)
+    {
+        for (const SettingBound& b : SETTING_BOUNDS)
+        {
+            auto it = kv.find(b.key);
+            if (it == kv.end()) continue;
+            const std::string t = trim(it->second);
+            if (t.empty()) continue;
+            double v = 0.0;
+            if (b.dist)
+            {
+                v = parse_distance(t);
+                if (v < 0.0) continue;
+            }
+            else
+            {
+                char* end = nullptr;
+                v = std::strtod(t.c_str(), &end);
+                if (end == t.c_str() || *end != '\0') continue;
+            }
+            double out = v;
+            if (!clamp_setting(b, v, out)) continue;
+            const std::string nt = fmt_num(out) + (b.dist ? "m" : "");
+            msgs.push_back(std::string(b.key) + " " + t + " -> " + nt);
+            it->second = nt;
+        }
+    }
+
+    // WHAT: probe avoidance (mb_devcmd.hpp): watch limits and the command argument parsers. Pure, so tests/test_logic.cpp covers them.
+    constexpr double PROBE_WATCH_MAX_S = 120.0;   // probe_avoid_watch seconds cap (larger values are clamped)
+    constexpr size_t PROBE_WATCH_MAX_LINES = 500; // MiningProbeAvoid.txt line cap for the sampler (header and end line included)
+    constexpr double PROBE_Q16_PER_M = 65536.0;   // PNum / PVector raw per metre (Q16.16)
+    constexpr double PROBE_UU_PER_M = 100.0;      // FVector units per metre (UE standard)
+    constexpr double PROBE_FWD_FIXED_M = 50.0;    // collision watch: fixed forward probe distance
+    constexpr double PROBE_UP_M = 20.0;           // collision watch: raised probe height (m), the live AvoidanceQueryHeightOffset value
+
+    // WHAT: true while the sampler should write another sample: one line below the cap (the last line is kept for the end line) and under the time asked for.
+    inline bool probe_watch_more(size_t lines, double elapsed_s, double total_s) { return lines + 1 < PROBE_WATCH_MAX_LINES && elapsed_s < total_s; }
+
+    // WHAT: "<pre><ship>" -> sid. false for another prefix, an empty or non-digit id.
+    inline bool probe_parse_sid_pfx(const std::string& cmd, const std::string& pre, int& sid)
+    {
+        if (cmd.rfind(pre, 0) != 0) return false;
+        const std::string a = cmd.substr(pre.size());
+        if (a.empty() || a.find_first_not_of("0123456789") != std::string::npos) return false;
+        sid = std::atoi(a.c_str());
+        return sid > 0;
+    }
+
+    // WHAT: "probe_avoid:<ship>" -> sid. false for the bare "probe_avoid" or a non-digit id (the caller then uses the line's ship).
+    inline bool probe_parse_sid(const std::string& cmd, int& sid) { return probe_parse_sid_pfx(cmd, "probe_avoid:", sid); }
+
+    // WHAT: "<pre><ship>:<seconds>" -> sid and seconds (clamped to PROBE_WATCH_MAX_S). false when either part is missing or not a positive number.
+    inline bool probe_parse_watch_pfx(const std::string& cmd, const std::string& pre, int& sid, double& secs)
+    {
+        if (cmd.rfind(pre, 0) != 0) return false;
+        const size_t c = cmd.find(':', pre.size());
+        if (c == std::string::npos) return false;
+        const std::string a = cmd.substr(pre.size(), c - pre.size());
+        const std::string b = cmd.substr(c + 1);
+        if (a.empty() || a.find_first_not_of("0123456789") != std::string::npos) return false;
+        if (b.empty() || b.find_first_not_of("0123456789.") != std::string::npos) return false;
+        sid = std::atoi(a.c_str());
+        secs = std::atof(b.c_str());
+        if (sid <= 0 || secs <= 0.0) return false;
+        secs = std::min(secs, PROBE_WATCH_MAX_S);
+        return true;
+    }
+
+    // WHAT: "probe_avoid_watch:<ship>:<seconds>" -> sid and seconds.
+    inline bool probe_parse_watch(const std::string& cmd, int& sid, double& secs) { return probe_parse_watch_pfx(cmd, "probe_avoid_watch:", sid, secs); }
+
+    // WHAT: "probe_collision_watch:<ship>:<seconds>" -> sid and seconds.
+    inline bool probe_parse_cwatch(const std::string& cmd, int& sid, double& secs) { return probe_parse_watch_pfx(cmd, "probe_collision_watch:", sid, secs); }
+
+    // WHAT: "probe_collision_call:<ship>:<x>:<y>:<z>" -> sid and the local offset v[0..2] in metres. false when the id is not positive or a value is not a finite number.
+    inline bool probe_parse_call(const std::string& cmd, int& sid, double v[3])
+    {
+        const std::string pre = "probe_collision_call:";
+        if (cmd.rfind(pre, 0) != 0) return false;
+        std::vector<std::string> parts;
+        for (size_t st = pre.size();;)
+        {
+            const size_t c = cmd.find(':', st);
+            parts.push_back(cmd.substr(st, c == std::string::npos ? std::string::npos : c - st));
+            if (c == std::string::npos) break;
+            st = c + 1;
+        }
+        if (parts.size() != 4 || parts[0].empty() || parts[0].find_first_not_of("0123456789") != std::string::npos) return false;
+        sid = std::atoi(parts[0].c_str());
+        if (sid <= 0) return false;
+        for (int i = 0; i < 3; ++i)
+        {
+            char* e = nullptr;
+            const double d = std::strtod(parts[i + 1].c_str(), &e);
+            if (parts[i + 1].empty() || e == parts[i + 1].c_str() || *e != '\0' || !std::isfinite(d)) return false;
+            v[i] = d;
+        }
+        return true;
+    }
+
+    // WHAT: box probe modes (probe_collision_box, probe_collision_boxwatch). local: box offsets in m, passed as uu (x100) with no frame change.
+    //       world: the same offsets added to the ship location (uu, K2_GetActorLocation), axis aligned. raw: the typed numbers passed as uu, no conversion.
+    constexpr int PROBE_BOX_LOCAL = 0;
+    constexpr int PROBE_BOX_WORLD = 1;
+    constexpr int PROBE_BOX_RAW = 2;
+    constexpr size_t PROBE_BOX_HIT_LINES = 40;     // hit lines written per box call
+    constexpr double PROBE_BOX_ALL_HALF_M = 50.0;  // boxwatch: box around the ship, half size per axis (m)
+    constexpr double PROBE_BOX_FWD_HALF_M = 15.0;  // boxwatch: forward box half size in y and z (m)
+    constexpr double PROBE_BOX_FWD_MIN_M = 25.0;   // boxwatch: forward box length floor (m)
+
+    // WHAT: splits s on ':' (empty parts kept): "a::b" -> {"a", "", "b"}.
+    inline std::vector<std::string> probe_split(const std::string& s)
+    {
+        std::vector<std::string> out;
+        for (size_t st = 0;;)
+        {
+            const size_t c = s.find(':', st);
+            out.push_back(s.substr(st, c == std::string::npos ? std::string::npos : c - st));
+            if (c == std::string::npos) break;
+            st = c + 1;
+        }
+        return out;
+    }
+
+    // WHAT: a whole string as a finite number (nothing left over). false when empty or not a number.
+    inline bool probe_num(const std::string& t, double& v)
+    {
+        char* e = nullptr;
+        v = std::strtod(t.c_str(), &e);
+        return !t.empty() && e != t.c_str() && *e == '\0' && std::isfinite(v);
+    }
+
+    // WHAT: "local", "world", "raw" -> mode. Empty = local. false for any other word.
+    inline bool probe_parse_box_mode(const std::string& t, int& mode)
+    {
+        if (t.empty() || t == "local") { mode = PROBE_BOX_LOCAL; return true; }
+        if (t == "world") { mode = PROBE_BOX_WORLD; return true; }
+        if (t == "raw") { mode = PROBE_BOX_RAW; return true; }
+        return false;
+    }
+
+    // WHAT: mode as text for the file and the log.
+    inline const char* probe_box_mode_name(int mode) { return mode == PROBE_BOX_WORLD ? "world" : mode == PROBE_BOX_RAW ? "raw" : "local"; }
+
+    // WHAT: "probe_collision_box:<ship>:<minx>:<miny>:<minz>:<maxx>:<maxy>:<maxz>[:local|world|raw]" -> sid, lo[3], hi[3] (as typed) and mode.
+    //       false when the ship id is not positive, a number is missing or not finite, min > max on an axis, or the mode word is unknown.
+    inline bool probe_parse_box(const std::string& cmd, int& sid, double lo[3], double hi[3], int& mode)
+    {
+        const std::string pre = "probe_collision_box:";
+        if (cmd.rfind(pre, 0) != 0) return false;
+        const std::vector<std::string> p = probe_split(cmd.substr(pre.size()));
+        if (p.size() != 7 && p.size() != 8) return false;
+        if (p[0].empty() || p[0].find_first_not_of("0123456789") != std::string::npos) return false;
+        sid = std::atoi(p[0].c_str());
+        if (sid <= 0) return false;
+        for (int i = 0; i < 3; ++i)
+        {
+            if (!probe_num(p[1 + i], lo[i]) || !probe_num(p[4 + i], hi[i])) return false;
+            if (lo[i] > hi[i]) return false;
+        }
+        return probe_parse_box_mode(p.size() == 8 ? p[7] : std::string(), mode);
+    }
+
+    // WHAT: "probe_collision_boxwatch:<ship>:<seconds>[:local|world]" -> sid, seconds (clamped to PROBE_WATCH_MAX_S) and mode. raw is refused:
+    //       the watch boxes are relative to the ship, there is no typed box to give as is.
+    inline bool probe_parse_boxwatch(const std::string& cmd, int& sid, double& secs, int& mode)
+    {
+        const std::string pre = "probe_collision_boxwatch:";
+        if (cmd.rfind(pre, 0) != 0) return false;
+        const std::vector<std::string> p = probe_split(cmd.substr(pre.size()));
+        if (p.size() != 2 && p.size() != 3) return false;
+        if (p[0].empty() || p[0].find_first_not_of("0123456789") != std::string::npos) return false;
+        sid = std::atoi(p[0].c_str());
+        if (sid <= 0 || !probe_num(p[1], secs) || secs <= 0.0) return false;
+        secs = std::min(secs, PROBE_WATCH_MAX_S);
+        if (!probe_parse_box_mode(p.size() == 3 ? p[2] : std::string(), mode)) return false;
+        return mode != PROBE_BOX_RAW;
+    }
+
+    // WHAT: box corners in FVector units from typed metres (m_lo, m_hi) and the ship location (ship_uu, uu). Mode rules in the header above.
+    inline void probe_box_uu(int mode, const double m_lo[3], const double m_hi[3], const double ship_uu[3], double lo_uu[3], double hi_uu[3])
+    {
+        for (int i = 0; i < 3; ++i)
+        {
+            const double base = mode == PROBE_BOX_WORLD ? ship_uu[i] : 0.0;
+            const double k = mode == PROBE_BOX_RAW ? 1.0 : PROBE_UU_PER_M;
+            lo_uu[i] = base + k * m_lo[i];
+            hi_uu[i] = base + k * m_hi[i];
+        }
+    }
+
+    // WHAT: forward box length of the boxwatch (m): 50 * Throttle / 10, at least 25 m.
+    inline double probe_box_fwd_m(int throttle) { return std::max(PROBE_BOX_FWD_MIN_M, PROBE_FWD_FIXED_M * throttle / 10.0); }
+
+    // WHAT: the two boxwatch boxes in metres relative to the ship: all = +-50 m on x, y, z; fwd = x 0..d, y and z +-15 m (d = probe_box_fwd_m).
+    inline void probe_watch_boxes(int throttle, double all_lo[3], double all_hi[3], double fwd_lo[3], double fwd_hi[3])
+    {
+        const double d = probe_box_fwd_m(throttle);
+        for (int i = 0; i < 3; ++i)
+        {
+            all_lo[i] = -PROBE_BOX_ALL_HALF_M;
+            all_hi[i] = PROBE_BOX_ALL_HALF_M;
+        }
+        fwd_lo[0] = 0.0;
+        fwd_hi[0] = d;
+        for (int i = 1; i < 3; ++i)
+        {
+            fwd_lo[i] = -PROBE_BOX_FWD_HALF_M;
+            fwd_hi[i] = PROBE_BOX_FWD_HALF_M;
+        }
+    }
+
+    // WHAT: metres to Q16.16 raw (the PNum / PVector Value unit: 65536 raw per m), rounded to the nearest raw unit.
+    inline int64_t probe_m_to_q16(double m) { return static_cast<int64_t>(std::llround(m * PROBE_Q16_PER_M)); }
+
+    // WHAT: metres to FVector units (UE standard, 100 uu per m).
+    inline double probe_m_to_uu(double m) { return m * PROBE_UU_PER_M; }
+
+    // WHAT: forward probe distance of the collision watch: 50 * Throttle / 10 m, Throttle clamped to at least 1.
+    inline double probe_fwd_m(int throttle) { return PROBE_FWD_FIXED_M * std::max(throttle, 1) / 10.0; }
+
+    // WHAT: bytes as lower-case hex pairs separated by spaces ("00 ff 0a"). Empty for n = 0.
+    inline std::wstring probe_hex(const uint8_t* p, size_t n)
+    {
+        static const wchar_t* const kDigits = L"0123456789abcdef";
+        std::wstring s;
+        for (size_t i = 0; i < n; ++i)
+        {
+            if (i) s += L' ';
+            s += kDigits[p[i] >> 4];
+            s += kDigits[p[i] & 15];
+        }
+        return s;
+    }
+
+    // WHAT: true when a property or function name holds one of the avoidance / impulse words (case-insensitive).
+    // WHY: the probe lists only the names that can be the avoidance logic; the full property dump covers the rest.
+    inline bool probe_name_match(const std::wstring& name)
+    {
+        static const wchar_t* const kWords[] = {L"avoid", L"collision", L"obstacle", L"bubble", L"query", L"sweep", L"impulse", L"autopilot", L"proximity", L"overlap"};
+        std::wstring l = name;
+        for (wchar_t& ch : l) if (ch >= L'A' && ch <= L'Z') ch = static_cast<wchar_t>(ch + 32);
+        for (const wchar_t* w : kWords) if (l.find(w) != std::wstring::npos) return true;
+        return false;
+    }
+
+    // ---------- low power (mb_mining.hpp POWER monitor and response, mb_steer.hpp approach profile) ----------
+    constexpr double LOWPOWER_GRACE_S = 10.0;   // low power this long (s) while flying or mining -> dock trip like fuel low (low_power_return)
+
+    // WHAT: the low-power response may fire: low power for at least LOWPOWER_GRACE_S (lp_t = seconds in low power, 1 s samples).
+    inline bool lowpower_due(double lp_t) { return lp_t >= LOWPOWER_GRACE_S; }
+
+    // WHAT: loop guard. A dock stage is done (refuel or unload finished) after a low-power trip and the ship is still in low power -> HALT, no new trip.
+    // WHY: dock -> seek -> low power -> dock would repeat forever when the dock does not clear the low power.
+    inline bool lowpower_halt_at_dock(bool lp_trip, bool lp_due) { return lp_trip && lp_due; }
+
+    // WHAT: true when name holds one of the words (ASCII case-insensitive, words in lower case).
+    inline bool name_has_word(const std::wstring& name, const wchar_t* const* words, size_t n)
+    {
+        std::wstring l = name;
+        for (wchar_t& ch : l) if (ch >= L'A' && ch <= L'Z') ch = static_cast<wchar_t>(ch + 32);
+        for (size_t i = 0; i < n; ++i) if (l.find(words[i]) != std::wstring::npos) return true;
+        return false;
+    }
+    // WHAT: probe_power property/function name matches Power|Fuel|Energy|Battery|Reactor|Thruster|Generator (LowPower and Powered contain Power).
+    inline bool power_name_match(const std::wstring& name)
+    {
+        static const wchar_t* const kWords[] = {L"power", L"fuel", L"energy", L"battery", L"reactor", L"thruster", L"generator"};
+        return name_has_word(name, kWords, sizeof(kWords) / sizeof(kWords[0]));
+    }
+    // WHAT: probe_power component match: the class name holds Power|Generator|Reactor|Battery|Thruster|Fuel.
+    inline bool power_obj_match(const std::wstring& cls)
+    {
+        static const wchar_t* const kWords[] = {L"power", L"generator", L"reactor", L"battery", L"thruster", L"fuel"};
+        return name_has_word(cls, kWords, sizeof(kWords) / sizeof(kWords[0]));
+    }
+    // WHAT: probe_power highlight: a property name that may say pull / auto / feed / buffer / mode / enabled / active (the fuel draw logic).
+    inline bool power_highlight_match(const std::wstring& name)
+    {
+        static const wchar_t* const kWords[] = {L"pull", L"auto", L"feed", L"buffer", L"request", L"refill", L"supply", L"source", L"priority", L"mode", L"benabled", L"bactive"};
+        return name_has_word(name, kWords, sizeof(kWords) / sizeof(kWords[0]));
+    }
+    // WHAT: a stored fuel / energy amount name (fuel, buffer, stored, reserve, energy) for the watch and the dump.
+    inline bool power_buffer_match(const std::wstring& name)
+    {
+        static const wchar_t* const kWords[] = {L"fuel", L"buffer", L"stored", L"reserve", L"energy"};
+        return name_has_word(name, kWords, sizeof(kWords) / sizeof(kWords[0]));
+    }
+    // WHAT: probe_power_watch sample period (s): true once per 1 s of acc; acc keeps the remainder. dt = time since the last call.
+    inline bool power_watch_due(double& acc, double dt)
+    {
+        acc += dt;
+        if (acc < 1.0) return false;
+        acc -= 1.0;
+        return true;
+    }
+    // WHAT: one watch line (text, no newline): t seconds, low-power state (lp_known false = flag missing), PowerGenRate, PowerDraw, the stored
+    //       buffer text and the cargo fuel text. Pure: the caller reads the game values.
+    inline std::wstring power_watch_line(double t, bool lp_known, bool lp, const std::wstring& rate, const std::wstring& draw,
+                                         const std::wstring& buf, const std::wstring& cargo)
+    {
+        const std::wstring st = !lp_known ? L"unknown" : lp ? L"LOW" : L"ok";
+        return L"t=" + std::to_wstring(t) + L" lp=" + st + L" PowerGenRate=" + rate + L" PowerDraw=" + draw + L" buffer:" + buf + L" cargo:" + cargo;
+    }
+
+    // ---------- power grid (ship.PowerGrid: TotalProduction, TotalConsumption, ConsumerEfficiency) and reactor auto input ----------
+    constexpr double POWER_BROWNOUT_EFF = 0.5;          // grid efficiency below this with production = brown-out (log only)
+    constexpr double REACTOR_AUTO_PERIOD_S = 60.0;      // reactor auto-input check period while a mining ship is active (s)
+    constexpr uint64_t REACTOR_AUTO_RATE_MS = 30000;    // one write attempt per reactor per this many ms
+    constexpr int REACTOR_AUTO_MAX = 3;                 // attempts per reactor before the give-up line (then no more attempts)
+
+    // WHAT: brown-out: the grid produces but efficiency is below POWER_BROWNOUT_EFF while it consumes. Log only, no action.
+    inline bool power_brownout(double cons, double prod, double eff) { return cons > 0.0 && prod > 0.0 && eff < POWER_BROWNOUT_EFF; }
+    // WHAT: brown-out log event: 0 = no change, 1 = started, 2 = ended. One line per change, never per sample.
+    inline int power_bo_event(bool was, bool now) { return was == now ? 0 : now ? 1 : 2; }
+    // WHAT: periodic timer: acc += dt; true once per period (acc keeps the remainder).
+    inline bool period_due(double& acc, double dt, double period)
+    {
+        acc += dt;
+        if (acc < period) return false;
+        acc -= period;
+        return true;
+    }
+    // WHAT: reactor auto input action for one reactor. on = bAutoInputFuel already true (NONE). gave_up = the give-up line was written (NONE).
+    //       attempts >= REACTOR_AUTO_MAX -> GIVEUP (once). Within REACTOR_AUTO_RATE_MS of the last attempt -> NONE. Else WRITE.
+    enum ReactorAct { RA_NONE = 0, RA_WRITE = 1, RA_GIVEUP = 2 };
+    inline int reactor_auto_action(bool on, int attempts, bool gave_up, uint64_t last_ms, uint64_t now_ms)
+    {
+        if (on || gave_up) return RA_NONE;
+        if (attempts >= REACTOR_AUTO_MAX) return RA_GIVEUP;
+        if (last_ms != 0 && now_ms - last_ms < REACTOR_AUTO_RATE_MS) return RA_NONE;
+        return RA_WRITE;
+    }
+}

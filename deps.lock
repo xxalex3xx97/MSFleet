@@ -1,0 +1,6 @@
+shipcontrol_repo=xxalex3xx97/ShipControl
+# released: ShipControl 0.7.1 (tag v0.7.1, v4 build, API 8, goal velocity)
+shipcontrol_commit=e4c1411a88d214d286db5640066c2be1fe4f62c6
+shipcontrol_version=0.7.1
+sc_api_level=8
+requires_min=xxalex3xx97/ShipControl@0.7.1
