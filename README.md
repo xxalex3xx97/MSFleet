@@ -8,9 +8,9 @@ Fleet manager for **Main Sequence** (Steam). Press **F5** in the game to open th
 
 The picture is a diagram of the Fleet window, not a screenshot.
 
-Interactive version: open `docs/guide.html` in your browser (click the tabs). The same diagram also reacts to clicks when `docs/img/first-start.svg` is opened directly in a browser.
+Interactive version: https://xxalex3xx97.github.io/MSFleet/ (click the tabs). The same diagram also reacts to clicks when `docs/img/first-start.svg` is opened directly in a browser.
 
-Full animated walkthrough: [docs/guide.html](docs/guide.html) (download and open in a browser).
+Interactive guide (click the tabs): **https://xxalex3xx97.github.io/MSFleet/**
 
 ## Requirements
 
