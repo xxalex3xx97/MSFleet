@@ -418,16 +418,34 @@ def tile(w, name, parent, txt_name, text, hex=None):
     return b
 
 
+def _clip(widget):
+    """ClipToBounds: nothing of this widget (a list cell) draws outside its slot"""
+    widget.set_editor_property('clipping', U.WidgetClipping.CLIP_TO_BOUNDS)
+    return widget
+
+
 def _cell_box(w, c, parent, prefix=''):
     """the `<prefix><name>_Cell` wrapper (fixed px -> SizeBox > HBox `_CellIn`, else HBox with fill); returns the inner container name"""
     name, fill = prefix + c[0], c[2]
     px = c[4] if len(c) > 4 else None
     cell = name + '_Cell'
     if px:
-        _sz(w, cell, parent, px, None, v='Center')
+        _clip(_sz(w, cell, parent, px, None, v='Center'))
         _hb(w, cell + 'In', cell)
         return cell + 'In'
-    _hb(w, cell, parent, fill=fill or 1.0, h='Fill', v='Center')
+    mn = c[7] if len(c) > 7 else None  # c[7] = minimum px of a FILL column (SizeBox `_Cell` keeps the fill weight, `_CellIn` HBox inside; same names as the fixed-px cells)
+    if mn:
+        s = _clip(_sz(w, cell, parent, None, None, fill=fill or 1.0, h='Fill', v='Center'))
+        s.set_editor_property('min_desired_width', float(mn))
+        for flag in ('b_override_min_desired_width', 'override_min_desired_width'):
+            try:
+                s.set_editor_property(flag, True)
+                break
+            except Exception:
+                pass
+        _hb(w, cell + 'In', cell, h='Fill', v='Center')
+        return cell + 'In'
+    _clip(_hb(w, cell, parent, fill=fill or 1.0, h='Fill', v='Center'))
     return cell
 
 

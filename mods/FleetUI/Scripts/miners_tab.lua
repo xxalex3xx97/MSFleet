@@ -7,6 +7,7 @@ return function(X)
   -- live S: fleet_ui.lua reassigns S = fresh() on some paths, so every access goes through X.getS()
   local S = setmetatable({}, { __index = function(_, k) return X.getS()[k] end, __newindex = function(_, k, v) X.getS()[k] = v end })
   local MM = dofile(X.SRC .. "miners_model.lua")
+  local LU = dofile(X.SRC .. "listutil.lua")
   local MC = X.MC
   local MT = {}
   local JOB_N, CHIP_N, ROWS_MAX = 9, 8, 14   -- pooled job rows, chip buttons, miner rows shown (no scroll)
@@ -128,12 +129,14 @@ return function(X)
     local pinned = (S.mnPins or {})[tostring(s.id)] ~= nil
     X.setBrush(f("Fm_Root"), s.sel and "33291A" or "2A2A2A")
     X.holo(f("Img_FmHolo"), s.id)
-    UI.text(f("Txt_FmName"), ell(untag(s.name), 14))
+    local CH, HID = LU.colChars("miner")   -- per-column char limits from the column px + text size; hidden optional columns are collapsed
+    for k, cell in pairs({ cargo = "PB_FmCargo_Cell", fuel = "Txt_FmFuel_Cell", hull = "PB_FmHull_Cell", dist = "Txt_FmDist_Cell" }) do pcall(api.setVis, f(cell), HID[k] and 1 or 0) end
+    UI.text(f("Txt_FmName"), ell(untag(s.name), CH.name))
     local dn = tostring(X.doingText(s) or "")
     if dn:sub(1, 1) ~= "[" then dn = untag(dn) end
-    UI.text(f("Txt_FmDoing"), ell(dn, 18))
+    UI.text(f("Txt_FmDoing"), ell(dn, CH.doing))
     UI.tint(f("Txt_FmDoing"), bk == "Stuck" and RED or (bk == "Waiting dock" and ORANGE or WHITE))
-    UI.text(f("Txt_FmOre"), (a and (a.ore or "") ~= "") and ell(a.ore, 8) or "-")
+    UI.text(f("Txt_FmOre"), (a and (a.ore or "") ~= "") and ell(a.ore, CH.ore) or "-")
     X.setBrush(f("Btn_FmOre"), pinned and GOLD or DARK)
     UI.bar(f("PB_FmCargo"), (s.cargo or 0) / 100, GOLD)
     UI.text(f("Txt_FmCargoPct"), s.cargo and (tostring(s.cargo) .. "%") or "-")
@@ -147,7 +150,7 @@ return function(X)
     UI.bar(f("PB_FmHull"), (s.hull or 0) / 100, X.hullColour(s.hull))
     UI.text(f("Txt_FmHullPct"), s.hull and (tostring(s.hull) .. "%") or "-")
     local dt = X.distText(s); if dt == "other sector" then dt = "far" end
-    UI.text(f("Txt_FmDist"), ell(dt, 6))
+    UI.text(f("Txt_FmDist"), ell(dt, math.max(CH.dist, 6)))
     UI.text(f("Txt_FmPin"), "Sel")
     X.setBrush(f("Btn_FmPin"), s.sel and GOLD or DARK)
     UI.text(f("Txt_FmAction"), "Remove")

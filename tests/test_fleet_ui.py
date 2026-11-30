@@ -204,7 +204,7 @@ def loop_ok(name, py_text):
         return ("'%s_%%d'" % m.group(1)) in py_text
     m = re.match(r"Txt_Sec(Name|Id|Dist)_\d+$", name)
     if m:
-        return "'Txt_Sec%s_%d'" in py_text and ("('%s'," % m.group(1)) in py_text
+        return ("'Txt_Sec%s_%%d'" % m.group(1)) in py_text   # add_fleet_window cell generator (Sz_Sec<Col>_%d > Txt_Sec<Col>_%d)
     m = re.match(r"(Btn_\w+)_Sz$", name)   # uicomp sized_button(w, '<Btn>', ...) builds the SizeBox '<Btn>_Sz'
     if m:
         return ("'%s'" % m.group(1)) in py_text and "sized_button" in py_text
@@ -1264,7 +1264,7 @@ def check_assign_doing():  # Part A Lua: Fleet miner assignment in the Doing tex
     pr = []
     if "r[10]" not in stubs or "parse_assign(r[10])" not in stubs: pr.append("fleet_stubs.lua does not read r[10]")
     if "assign = s.assign" not in ui: pr.append("shipsNow drops assign")
-    for pat in ('UI.text(f("Txt_FrDoing"), doingText(s))', 'UI.text(f("Txt_FeDoing"), og and ("In Group " .. og) or doingText(s))', '"Doing: " .. doingText(ship)', 'UI.text(f("Txt_DetLog_1"), "")', "assignSig(s), applied"):
+    for pat in ('UI.text(f("Txt_FrDoing"), doingText(s))', 'UI.text(f("Txt_FeDoing"), LU.ell(og and ("In Group " .. og) or doingText(s), RL.doing))', '"Doing: " .. doingText(ship)', 'UI.text(f("Txt_DetLog_1"), "")', "assignSig(s), applied"):
         if pat not in ui: pr.append("fleet_ui.lua lacks " + pat)
     if 'UI.JM.status_text(' not in ui: pr.append("status_text use")
     if 'UI.text(f("Txt_FrDoing"), s.status)' in ui or '"Doing: " .. tostring(ship.status)' in ui: pr.append("raw status still shown")
@@ -1426,7 +1426,7 @@ def check_r3b():  # round 3 part 2: escort members, settings cog
     for pat in ('function fleet.escort_load()', 'function fleet.escort_save(set)', '"FleetEscort.txt"', "local function atomic_write(name, text)", 'os.rename(path .. ".tmp", path)'):
         if pat not in stubs: pr.append("fleet_stubs.lua lacks " + pat)
     # the old cargo list + IF rules (and their model) are gone: the route editor is checked by check_r4_haul_ui
-    for n in ("Dyn_FlEscGroups", "Btn_FlEscNew", "Sz_FlEscGroups", "Sb_FlEscGroups", "Bx_FlFollowing", "Sel_FlForm", "Txt_SelFlForm", "Bdr_EgRoot", "Row_EgRow", "Btn_EgPick", "Txt_EgName", "Btn_EgDel", "Txt_EgDel", "Txt_EsMsg", "Fe_Root", "Btn_Cog", "Pnl_Settings", "Btn_StClose", "Btn_StOutside", "Chk_StRepair"):
+    for n in ("Dyn_FlEscGroups", "Btn_FlEscNew", "Sz_FlEscGroups", "Sb_FlEscGroups", "Bx_FlFollowing", "Sel_FlForm", "Txt_SelFlForm", "Bdr_EgRoot", "Row_EgRow", "Btn_EgPick", "Txt_EgName", "Btn_EgDel", "Txt_EgDel", "Txt_EsMsg", "Fe_Root", "Btn_Cog", "Pnl_Settings", "Btn_StClose", "Btn_StOutside"):
         if '"%s"' % n not in names: pr.append(n + " not in M.NAMES")
     # -- escort members model
     em, title = set(), lambda n: "Escorting you - %d %s" % (n, "ship" if n == 1 else "ships")
@@ -1454,13 +1454,18 @@ def check_r3b():  # round 3 part 2: escort members, settings cog
                 "tostring(S.escGroups and EG.groupOf(S.escGroups, s.id))"):
         if pat not in ui: pr.append("fleet_ui.lua lacks " + pat)
     # -- settings cog + modal
-    # L3b: the cog switches to the General tab; the settings modal is no longer driven from Lua (Repair is a General field, mine_cfg FIELDS)
-    if 'UI.bind_button(api.w, "Btn_Cog", function() api.setTab(K.TAB_CMB) end)' not in ui: pr.append("Btn_Cog must switch to TAB_CMB")
+    # L3b: the cog switches to the General tab; the settings modal is no longer driven from Lua 
+    if "Btn_Cog" not in ui or "api.setTab(K.TAB_CMB)" not in ui: pr.append("cog opens Pnl_Settings, whose Btn_StCombat must switch to TAB_CMB")
     if "settingsShow" in ui or "pollSettings" in ui or 'UI.index("Pnl_Settings")' in ui or "S.setOpen" in ui: pr.append("settings modal still driven from Lua")
+    # Repair = Docks-tab General field (mine_cfg FIELDS); the cog-panel checkbox (Chk_StRepair/Row_StRepair/Txt_StRepairLbl) is gone
     if 'w = "Repair", k = "fleet_repair_on_refuel", sc = "global", kind = "chk", def = "0", gen = true' not in mc: pr.append("Repair General field missing")
     if 'M.REPAIR = { k = "fleet_repair_on_refuel", min = 0, max = 1 }' not in mc or "M.save({ [M.REPAIR.k] = on and \"1\" or \"0\" }, {}, {})" not in mc: pr.append("mine_cfg repair key / top-level write")
     eng = re.search(r'\{"fleet_repair_on_refuel", (\d+), (\d+),', read(os.path.join(ROOT, "mods", "MSFleet", "mb_logic.hpp")))
     if not eng or (int(eng.group(1)), int(eng.group(2))) != (0, 1): pr.append("SETTING_BOUNDS fleet_repair_on_refuel row is not {0,1}")
+    if "StRepair" in ui: pr.append("cog repair widget still referenced in fleet_ui.lua")
+    _t_ = read(os.path.join(ROOT, "ue", "MiningUnitUI", "scripts", "add_fleet_window.py"))
+    if "StRepair" in _t_ or "Repair ships when" in _t_: pr.append("cog repair widget still in add_fleet_window.py")
+    if "'RlMRepair'" not in read(os.path.join(ROOT, "ue", "MiningUnitUI", "scripts", "add_role_pages.py")): pr.append("Docks Repair checkbox missing in add_role_pages.py")
     # model: INI patch for the top-level key (insert before the first section, replace an existing line)
     k = "fleet_repair_on_refuel"
     a_ = m_patch(["radius=5km", "", "[ship.7]", "enabled=1"], None, {k: "1"}, [k])
@@ -2027,7 +2032,7 @@ def check_r4_sector_modal():
     if not sp or sp.index("sectorClose()") > sp.index("m.onPick(o.id, o)"): pr.append("sector pick must close before onPick")
     if "if spec.open then spec.open(); return end" not in core: pr.append("sel_field: spec.open missing")
     if ui.count("openSectors(SEC.") != 3 or "SEC.ATTACK_SPECIALS" not in ui or "SEC.MINE_SPECIALS" not in ui or "SEC.WARP_SPECIALS" not in ui: pr.append("openSectors must serve Attack, Mine and Warp (L3e)")
-    for pat in ('local SEC = dofile(SRC .. "sectors.lua")', "api.sectorSelect{ options = SEC.options(secs(), meChunk(), specials)", "local function meChunk() return FS.ship_chunk(S.cur or selIds()[1]) end",
+    for pat in ('local SEC = dofile(SRC .. "sectors.lua")', "api.sectorSelect{ options = SEC.options(secs(), me, specials, { danger = FS.sector_danger(), stations = FS.stations(), ores = opt and opt.ores })", "local function meChunk() return FS.ship_chunk(S.cur or selIds()[1]) end",
                 "No sector data yet. The Mining engine writes it once the game has loaded.", 'SEC.label(v or "whole", secs())'):
         if pat not in ui: pr.append("fleet_ui.lua lacks " + pat)
     if "SEARCH_OPTS" in ui: pr.append("SEARCH_OPTS still in fleet_ui.lua")
@@ -2053,7 +2058,7 @@ def check_r4_warp():
     if '(K.MF[w].sc == "global" and global or ship)[K.MF[w].k] = o.ini' not in mf: pr.append("mineFlush writes K.MF[w].k generically (belt_sector)")
     pm, paint = lua_body(ui, "local function pollMine("), lua_body(ui, "local function paintMine(")
     if 'f.kind ~= "sel"' not in pm or 'if f.kind == "sel" then' not in paint: pr.append("pollMine / paintMine must skip the select-kind Belt (no Edt_RlMBelt box)")
-    if 'UI.sel_field(pr, "Sel_RlMBelt"' not in paint or "open = function() openSectors(SEC.MINE_SPECIALS, mineBelt(), mineSetBelt) end" not in paint: pr.append("Sel_RlMBelt hookup")
+    if 'UI.sel_field(pr, "Sel_RlMBelt"' not in paint or "open = function() openSectors(SEC.MINE_SPECIALS, mineBelt(), mineSetBelt, { ores = true }) end" not in paint: pr.append("Sel_RlMBelt hookup")
     if "m.ov.Belt = { disp = id, ini = id }" not in ui or "m.pend.Belt = ids" not in ui: pr.append("mineSetBelt")
     names = ui.split("M.NAMES")[1].split("\n}")[0]
     if '"Sel_RlMBelt"' not in names: pr.append("Sel_RlMBelt not in M.NAMES")
@@ -2882,6 +2887,35 @@ def check_defend_picker():  # 2026-11-26: Defend picker lists player stations on
     report("defend_picker", pr)
 
 
+def check_sector_selector():  # 2026-11-30: one generic sector selector for all roles; Defend modal dropped; ores only on the miner belt
+    pr = []
+    gt = read(os.path.join(SCR, "group_tabs.lua"))
+    ui = read(os.path.join(SCR, "fleet_ui.lua"))
+    fw = read(os.path.join(SCR, "fleet_win.lua"))
+    ot = gt[gt.index("local function openTarget(r)"):gt.index("local function statusText(")] if "local function openTarget(r)" in gt and "local function statusText(" in gt else ""
+    if not ot: pr.append("openTarget block not found")
+    if "api.modalSelect" in ot or "Defend which station" in gt: pr.append("group_tabs Defend must not use api.modalSelect")
+    if 'X.openSectors(specials, cur, onPick, { ref = ref })' not in ot or '"station:" .. st.id' not in ot or '"none"' not in ot: pr.append("Defend must use openSectors with none + station:<id> specials")
+    if "X.openSectors(SEC.ATTACK_SPECIALS, g.target, onPick, { ref = ref })" not in ot or "X.openSectors(SEC.CLEAN_SPECIALS, g.target, onPick, { ref = ref })" not in ot: pr.append("Attack/Clean must pass ref")
+    if ui.count("ores = true") != 1 or "openSectors(SEC.MINE_SPECIALS, mineBelt(), mineSetBelt, { ores = true })" not in ui: pr.append("ores=true must be passed only by the miner belt")
+    for line in ui.splitlines():
+        if ("openSectors(SEC.ATTACK_SPECIALS" in line or "openSectors(SEC.WARP_SPECIALS" in line) and "ores" in line: pr.append("attack/warp openSectors must not pass ores")
+    if "FS.sector_danger()" not in ui or "FS.stations()" not in ui: pr.append("openSectors must read danger + stations on each open")
+    if "Defend which station" in fw: pr.append("stale Defend string in fleet_win")
+    report("sector_selector", pr)
+
+
+def check_sector_overflow_and_defend_ids():  # 2026-11-30 tester gap: ">26" overflow message, Defend sector id mapping + cur highlight
+    pr = []
+    gt = read(os.path.join(SCR, "group_tabs.lua"))
+    fw = read(os.path.join(SCR, "fleet_win.lua"))
+    if 'msg = "Showing " .. SN .. " of " .. #matched .. ". Type to search."' not in fw: pr.append("overflow message text changed")
+    if 'setText(w("Txt_SecEmpty"), msg or " ")' not in fw: pr.append("overflow message not painted in Txt_SecEmpty")
+    if 'if r == "Defend" and v:match("^%d+$") then v = "sector:" .. v end' not in gt: pr.append("Defend bare sector id must map to sector:<id>")
+    if 'tostring(g.target or ""):match("^sector:(.+)$") or g.target' not in gt: pr.append("Defend sector highlight must strip sector: prefix")
+    report("sector_overflow_defend_ids", pr)
+
+
 def check_top_locals():  # 2026-11-26: Lua main chunk limit is 200 locals (fleet_ui hit it); keep every FleetUI script <= 190 top-level locals
     pr = []
     for fn in sorted(os.listdir(SCR)):
@@ -2899,7 +2933,7 @@ def check_top_locals():  # 2026-11-26: Lua main chunk limit is 200 locals (fleet
 if __name__ == "__main__":
     for chk in (check_loader_overlay, check_role_pending_and_ui_fixes, check_dock_paint_calls, check_painting_guard, check_s7_pool, check_s6_jobs,check_escort_stance, check_escort_stance_ui, check_modal_guards, check_window_persist, check_holo_prewarm, check_mining_owned_role, check_mine_blocked_ui, check_role_files, check_slice_t, check_escort_s3, check_escort_r2,check_holo_host, check_slice_l, check_role_opts, check_a1, check_g1b, check_g1a, check_f2, check_details, check_select_all, check_pool, check_demo_flag, check_no_game_paths, check_stub_calls, check_stub_log,
                 check_fleet_main, check_close_name, check_fleet_win, check_dock_filter, check_gt_loops, check_tex_lifetime,
-                check_img_guard, check_img_icons, check_details_fit, check_names_in_py, check_no_secrets, check_engine_hooks, check_fleets, check_role_tab, check_r3a, check_r3b, check_mine_cfg, check_mine_fix, check_assign_doing, check_r4_sectors, check_r4_route, check_r4_roles, check_r4_stubs, check_s2_role_avail, check_actions, check_r4_clamp, check_r4_sector_modal, check_r4_warp, check_r4_haul_ui, check_r4_removed_names, check_r4_roles_ui, check_d1_session_pager_items, check_d2_pill_menu, check_popup_detect, check_crash_guard, check_defend_picker, check_top_locals):
+                check_img_guard, check_img_icons, check_details_fit, check_names_in_py, check_no_secrets, check_engine_hooks, check_fleets, check_role_tab, check_r3a, check_r3b, check_mine_cfg, check_mine_fix, check_assign_doing, check_r4_sectors, check_r4_route, check_r4_roles, check_r4_stubs, check_s2_role_avail, check_actions, check_r4_clamp, check_r4_sector_modal, check_r4_warp, check_r4_haul_ui, check_r4_removed_names, check_r4_roles_ui, check_d1_session_pager_items, check_d2_pill_menu, check_popup_detect, check_crash_guard, check_defend_picker, check_sector_selector, check_sector_overflow_and_defend_ids, check_top_locals):
         try:
             chk()
         except Exception as e:  # a crashed check is a failure, never a silent pass

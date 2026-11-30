@@ -51,6 +51,8 @@ namespace
         double wcool = 0;          // seconds until the next follow warp may start
         double sec_acc = 1e9;        // seconds since the sector check
         bool sec_conf = false;       // target in another sector (cached)
+        int tgt_sec = 0, own_sec = 0; // sector ids of target / escort (cached with sec_conf)
+        bool dg_skip = false;        // holding because the target sector is dangerous (log on change)
         bool defend = false;         // target is docked: this ship defends the dock
         const wchar_t* pg_why = nullptr;   // PROBE goal_own: last logged reason
         EscRung rung = RUNG_CALM;    // threat ladder rung (mb_attacked.hpp)
@@ -532,15 +534,18 @@ namespace
         const bool other_sys = fe.sys != ft.sys;
         const double d = other_sys ? 1e12 : abs_dist_m(fe.ch, fe.loc_raw, ft.ch, ft.loc_raw, g_raw_per_m, DOCK_CHUNK_M);
         s.sec_acc += dt;
-        if (other_sys || d <= ESC_MAX_M) { s.sec_conf = false; s.sec_acc = 1e9; }
+        if (!other_sys && d <= ESC_MAX_M) { s.sec_conf = false; s.sec_acc = 1e9; s.tgt_sec = s.own_sec = 0; }
         else if (s.sec_acc >= 2.0)
         {
             s.sec_acc = 0.0;
             const std::vector<SecInfo> secs = sectors_read();
             const SecInfo* ss = sector_of(secs, fe.sys, fe.ch);
             const SecInfo* ds = sector_of(secs, ft.sys, ft.ch);
-            s.sec_conf = sectors_conflict(ss ? ss->id : 0, ds ? ds->id : 0);
+            s.own_sec = ss ? ss->id : 0;
+            s.tgt_sec = ds ? ds->id : 0;
+            s.sec_conf = !other_sys && sectors_conflict(s.own_sec, s.tgt_sec);
         }
+        if (other_sys) s.sec_conf = false;
         const bool far_real = fl_far_real(other_sys, s.sec_conf, d, eff_cfg(sid).warp_trip_km);
         // 8a captain change (move / rotate) + smoothed captain velocity (windowed)
         const ULONGLONG tnow = GetTickCount64();
@@ -887,6 +892,13 @@ namespace
         // 9b follow (E3): target in another system / sector -> real warp to the slot point next to it
         if (far_real)
         {
+            const bool dg = s.tgt_sec != 0 && s.tgt_sec != s.own_sec && danger_avoid(3, s.tgt_sec);   // never pulled out of a dangerous sector we are already in
+            if (dg != s.dg_skip)
+            {
+                s.dg_skip = dg;
+                if (dg) log_line(STR("DANGER skip ship=") + std::to_wstring(sid) + STR(" sec=") + std::to_wstring(s.tgt_sec) + STR(" n=") + std::to_wstring(g_dg[s.tgt_sec].count) + STR(" role=escort"));
+            }
+            if (dg) { esc_note(sid, s, STR("avoiding danger")); return; }
             if (g_cfg.escort_follow != 0 && !g_compat.usable(F_WARPREAL)) { esc_note(sid, s, STR("following: warp unavailable (COMPAT)")); return; }
             bool fuel_ok = false;
             long long drive = -1, need = -1;

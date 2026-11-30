@@ -86,7 +86,7 @@ if ($Install) {
     $scH = Get-Content "$src\external\ShipControl\sc_version.hpp" -Raw
     if ($scH -notmatch 'kVersion\s*=\s*"([^"]+)"') { throw "kVersion not found in external\ShipControl\sc_version.hpp" }
     # MSCore 0.9.4 (released, native API 29; Fleet needs API 25 + rock registry API 16, and the 0.9.3 rock-registry world fix). msc_loader.hpp parse_deps: one requires= line, entries comma-separated, each owner/repo@x.y.z
-    $req = "requires=xxalex3xx97/ShipControl@$($Matches[1]),xxalex3xx97/MSCore@0.9.4`n"
+    $req = "requires=xxalex3xx97/ShipControl@$($Matches[1]),xxalex3xx97/MSCore@0.9.7`n"
     [IO.File]::WriteAllText("$modDir\mscore.mod", "name=$Mod`nrepo=$repo`nversion=$ver`n$req", $utf8)
     if (-not (Test-Path "$modDir\enabled.txt")) { [IO.File]::WriteAllText("$modDir\enabled.txt", '', $utf8) }
     $files = @("Mods/$Mod/dlls/main.dll", "Mods/$Mod/mscore.mod")

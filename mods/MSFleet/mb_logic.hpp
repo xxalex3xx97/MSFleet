@@ -41,7 +41,7 @@ namespace
     struct FuelCfg
     {
         int on = 0;
-        int threshold = 300;
+        int threshold = 50;
         int amount = 300;
     };
     // WHAT: every mining setting. g_cfg holds the global values; eff_cfg(id) returns a copy with the [ship.<id>] overrides applied. Units are in each field comment.
@@ -92,14 +92,14 @@ namespace
         int flee_on_target = 1;              // 1 = a ship targeted by a hostile (or in combat) flees to a dock like after a hull hit. Global only. (INI: flee_on_target)
         int path_clearance_m = 4;            // clear-path check: extra clearance (m) beyond the rock block radius. Global only. (INI: path_clearance_m)
         int bubble_clearance_m = 6;         // bubble reflex: extra clearance (m) beyond ship radius + rock block radius. Global only. (INI: bubble_clearance_m)
-        int flee_target_range_km = 5;        // a hostile targeter farther than this (km) does not trigger the flee. Global only. (INI: flee_target_range_km)
+        int flee_target_range_km = 2;        // a hostile targeter farther than this (km) does not trigger the flee. Global only. (INI: flee_target_range_km)
         int flee_resume = 1;                 // 1 = a pool miner that fled and docked resumes once repaired (hull >= 80%) and calm. Global only. (INI: flee_resume)
-        int flee_resume_calm_s = 120;        // seconds without hostile sign / hull drop before the flee resume. Global only. (INI: flee_resume_calm_s)
+        int flee_resume_calm_s = 60;        // seconds without hostile sign / hull drop before the flee resume. Global only. (INI: flee_resume_calm_s)
         int low_power_return = 1;            // 1 = a ship in low power for LOWPOWER_GRACE_S while flying/mining goes to dock like fuel low. Global only. (INI: low_power_return)
         int fleet_station_names = 1;         // 1 = docks.txt gets station id/name (one station walk per 60 s); 0 = never walk stations. Global only. (INI: fleet_station_names)
         int escort_on = 1;                   // 1 = ships in a FleetEscort group keep their distance from the target, 0 = off. Global only. (INI: escort_on)
         int auto_start_on_load = 1;          // 1 = on game/save load every ship of every role starts once as if Start was pressed, 0 = off. Global only. (INI: auto_start_on_load)
-        int escort_band_m = 60;              // metres of slack around the keep distance before an escort moves. Global only. (INI: escort_band_m)
+        int escort_band_m = 50;              // metres of slack around the keep distance before an escort moves. Global only. (INI: escort_band_m)
         int escort_gap_s = 1;                // minimum seconds between escort move restarts. Global only. (INI: escort_gap_s)
         int escort_fight_leash_m = 1200;     // fight leash: max distance from the captain in metres, 100-5000. Global only. (INI: escort_fight_leash_m)
         int escort_follow = 1;               // 1 = escorts warp after a target in another system or sector, 0 = off. Global only. (INI: escort_follow)
@@ -118,40 +118,40 @@ namespace
         int esc_friendly_hold = 1;           // ships do not fire while a friendly ship is in the line of fire (df_friendly_block), 0-1. Global only. (INI: esc_friendly_hold)
         int fight_los_hold = 1;              // no fire while a rock blocks the line to the target; ships turn to the next approach angle until clear, 0-1. Global only. (INI: fight_los_hold)
         int fight_los_timeout_s = 45;        // line blocked this long (s) with every approach angle tried -> blacklist the target (enemy inside a rock). 0 = never. Global only. (INI: fight_los_timeout_s)
-        int esc_fight_range_lo_m = 250;      // fight range band low edge (m), reverse below, 50-2000. Global only. (INI: esc_fight_range_lo_m)
-        int esc_fight_range_hi_m = 450;      // fight range band high edge (m), forward above, 50-2000, >= lo+50. Global only. (INI: esc_fight_range_hi_m)
-        int esc_bullet_mps = 148;            // fallback bullet speed (m/s), used only when it cannot be learned or esc_bullet_learn = 0, 100-2000. Global only. (INI: esc_bullet_mps)
+        int esc_fight_range_lo_m = 50;      // fight range band low edge (m), reverse below, 50-2000. Global only. (INI: esc_fight_range_lo_m)
+        int esc_fight_range_hi_m = 300;      // fight range band high edge (m), forward above, 50-2000, >= lo+50. Global only. (INI: esc_fight_range_hi_m)
+        int esc_bullet_mps = 138;            // fallback bullet speed (m/s), used only when it cannot be learned or esc_bullet_learn = 0, 100-2000. Global only. (INI: esc_bullet_mps)
         int esc_bullet_learn = 1;            // 1 = bullet speed learned live (weapon speed x measured sim rate), 0 = always esc_bullet_mps, 0-1. Global only. (INI: esc_bullet_learn)
-        int esc_lead_sweep_pct = 25;         // lead sweep: aim past the true lead by this % of the lead offset while the nose is off target (0 = off), 0-100. Global only. (INI: esc_lead_sweep_pct)
+        int esc_lead_sweep_pct = 15;         // lead sweep: aim past the true lead by this % of the lead offset while the nose is off target (0 = off), 0-100. Global only. (INI: esc_lead_sweep_pct)
         int esc_lead_on = 1;                 // 1 = aim at the lead point, 0 = at the raw target, 0-1. Global only. (INI: esc_lead_on)
-        double esc_fire_gate_deg = 4.0;      // fire only with the nose this close (deg) to the lead point (hysteresis: keep firing below 2x), 0.5-10. Global only. (INI: esc_fire_gate_deg)
+        double esc_fire_gate_deg = 2.0;      // fire only with the nose this close (deg) to the lead point (hysteresis: keep firing below 2x), 0.5-10. Global only. (INI: esc_fire_gate_deg)
         int esc_target_sticky_m = 800;       // the current fight target stays while within this distance (m), 300-3000. Global only. (INI: esc_target_sticky_m)
         int esc_defend_zone_m = 3000;        // HARD defend zone (m) around the ESCORTED ship: escort only engages targets inside it and breaks off past it, 500-20000. Global only. (INI: esc_defend_zone_m)
-        int esc_recall_mult_x10 = 20;        // HARD recall: escort farther than this x esc_defend_zone_m from the escorted ship drops the fight and flies back; tenths (20 = 2.0), 12-50. Global (a FleetEscort.txt group field can override). (INI: esc_recall_mult_x10)
+        int esc_recall_mult_x10 = 12;        // HARD recall: escort farther than this x esc_defend_zone_m from the escorted ship drops the fight and flies back; tenths (20 = 2.0), 12-50. Global (a FleetEscort.txt group field can override). (INI: esc_recall_mult_x10)
         int esc_zone_blacklist_s = 30;       // s a target is blacklisted after a zone break-off, 5-300. Global only. (INI: esc_zone_blacklist_s)
         double esc_lead_t_max_s = 0.0;       // optional manual cap on the lead flight time (s), 0 = off (default: look ahead the full flight time, limited by the bullet lifetime), 0-10. Global only. (INI: esc_lead_t_max_s)
         int esc_fast_v_mps = 100;            // target |v| (m/s) above this (or dodging) = fast class: raw aim, fast band + reach, 30-400. Global only. (INI: esc_fast_v_mps)
-        int esc_fight_range_fast_lo_m = 250; // fight band low edge vs fast targets (m), 50-2000. Global only. A pair equal to the default 250/350 follows esc_fight_dist_m (band_from_pref).
-        int esc_fight_range_fast_hi_m = 350; // fight band high edge vs fast targets (m), 50-2000, >= lo+50. Global only.
+        int esc_fight_range_fast_lo_m = 100; // fight band low edge vs fast targets (m), 50-2000. Global only. A pair equal to the default 250/350 follows esc_fight_dist_m (band_from_pref).
+        int esc_fight_range_fast_hi_m = 400; // fight band high edge vs fast targets (m), 50-2000, >= lo+50. Global only.
         int esc_fight_dist_m = 300;          // preferred fight distance (m): centre of the small + fast bands (pref-50..pref+50) unless those keys are overridden, 150-1500. Global only. (INI: esc_fight_dist_m)
-        int esc_min_dist_m = 250;            // minimum distance (m): closer than this to a living target = reverse, never forward, 100-1000. Global only. (INI: esc_min_dist_m)
+        int esc_min_dist_m = 100;            // minimum distance (m): closer than this to a living target = reverse, never forward, 100-1000. Global only. (INI: esc_min_dist_m)
         int esc_dodge_when_hit = 1;          // 1 = the strafe weave runs only after the ship or its group lost hull / shield in the last esc_weave_after_hit_s seconds; 0 = always weave (old behaviour), 0-1. Global only. (INI: esc_dodge_when_hit)
         int esc_weave_after_hit_s = 4;       // seconds the weave stays on after the last hull / shield drop (esc_dodge_when_hit = 1), 1-30. Global only. (INI: esc_weave_after_hit_s)
-        int esc_target_radius_m = 12;        // assumed target radius (m) for the distance-scaled fire gate atan(radius/d), 3-60. Global only. (INI: esc_target_radius_m)
+        int esc_target_radius_m = 3;        // assumed target radius (m) for the distance-scaled fire gate atan(radius/d), 3-60. Global only. (INI: esc_target_radius_m)
         int esc_bullet_radius_m = 2;         // bullet radius (m) added to the target radius in the fire gate (DAT_PlayerBullet Radius 2.0), 0-10. Global only. (INI: esc_bullet_radius_m)
-        double esc_spray_gate_deg = 10.0;    // wide fire gate (deg) when the target is closer than 200 m or fast, 2-20. Global only. (INI: esc_spray_gate_deg)
-        int esc_fast_reach_m = 300;          // fire reach (m) vs fast targets, 100-700. Global only.
-        int esc_fight_range_small_lo_m = 250; // fight band low edge vs small targets (m), 50-2000. Global only. (INI: esc_fight_range_small_lo_m)
-        int esc_fight_range_small_hi_m = 350; // fight band high edge vs small targets (m), 50-2000, >= lo+50. Global only. (INI: esc_fight_range_small_hi_m)
+        double esc_spray_gate_deg = 5.0;    // wide fire gate (deg) when the target is closer than 200 m or fast, 2-20. Global only. (INI: esc_spray_gate_deg)
+        int esc_fast_reach_m = 600;          // fire reach (m) vs fast targets, 100-700. Global only.
+        int esc_fight_range_small_lo_m = 50; // fight band low edge vs small targets (m), 50-2000. Global only. (INI: esc_fight_range_small_lo_m)
+        int esc_fight_range_small_hi_m = 300; // fight band high edge vs small targets (m), 50-2000, >= lo+50. Global only. (INI: esc_fight_range_small_hi_m)
         int esc_strafe_aim_hold = 1;         // 1 = no new strafe phase while the lead error > 2*gate, 0-1. Global only. (INI: esc_strafe_aim_hold)
-        double esc_dodge_gate_deg = 5.0;     // fire gate (deg) while the target dodges (acceleration above esc_dodge_accel_mps2), 0.5-20. Global only. (INI: esc_dodge_gate_deg)
+        double esc_dodge_gate_deg = 2.0;     // fire gate (deg) while the target dodges (acceleration above esc_dodge_accel_mps2), 0.5-20. Global only. (INI: esc_dodge_gate_deg)
         int esc_dodge_accel_mps2 = 15;       // target acceleration (m/s^2) above which it counts as dodging, 1-200. Global only. (INI: esc_dodge_accel_mps2)
         int esc_fight_face_quick = 1;        // 1 = the fight face job uses the quick profile (esc_turn_rate_pct applies), 0-1. Global only. (INI: esc_fight_face_quick)
         int esc_overshoot_m = 10;            // quick profile metres past the goal tolerated. (INI: esc_overshoot_m)
         int atk_on = 1;                      // attack engine on, 0-1. Global only. (INI: atk_on)
         int atk_engage_m = 1500;             // attack engage distance (m), 200-20000. Global only. (INI: atk_engage_m)
         int atk_stations = 1;                // attackers / defenders / escorts engage enemy stations (defenders / escorts only inside weapon reach), 0-1. Global only. (INI: atk_stations)
-        int atk_station_finish_pct = 25;     // finish rule: a station at or below this % of its max hull is shot by every ship that has it in reach (ships ignored), 0 = off, 0-100. Global only. (INI: atk_station_finish_pct)
+        int atk_station_finish_pct = 50;     // finish rule: a station at or below this % of its max hull is shot by every ship that has it in reach (ships ignored), 0 = off, 0-100. Global only. (INI: atk_station_finish_pct)
         int atk_protect_m = 1500;            // attack protect radius (m), 200-20000. Global only. (INI: atk_protect_m)
         int atk_warp_min_m = 6000;           // legacy: unused, attackers/defenders now use warp_trip_km. Global only. (INI: atk_warp_min_m)
         int atk_big_ratio_pct = 150;         // a target counts as big above this % of our strength, 50-1000. Global only. (INI: atk_big_ratio_pct)
@@ -191,7 +191,7 @@ namespace
         // s: wait at the dock after the order list (global only). (INI: wait_seconds)
         int wait_seconds = 10;
         // per fuel: on / refuel threshold / amount (global only). (INI: fuel_<key>_on / _threshold / _amount)
-        FuelCfg fuel[N_FUEL] = {{1, 300, 300}, {1, 300, 300}, {0, 300, 300}};
+        FuelCfg fuel[N_FUEL] = {{1, 50, 300}, {1, 50, 300}, {0, 50, 300}};
     };
     // WHAT: the active global config, read by tick_work and the feature code. Replaced as a whole by reload_config; a failed parse keeps the old value.
     Config g_cfg;
@@ -718,7 +718,7 @@ namespace
         auto has = [&](const wchar_t* k) { return l.find(k) != std::wstring::npos; };
         if (has(L"probe ") || has(L"dockdiag") || has(L"warpreal watch"))
             return probes || has(L"fail") || has(L"fault") || has(L"error") || has(L"warn") || has(L"exception") || has(L"mismatch");
-        static const wchar_t* keep[] = { L"error", L"warpflight", L"tripwarp", L"fail", L"warn", L"exception", L"halt", L"stopped", L"loaded", L"mining loop", L"atk pick", L"atk idle",L"going to", L"dock retry", L"mine weapons", L"warpsector", L"sector ", L"fuelchk", L"fuelwarp", L"jumpcost", L"warpcur", L"warpreal", L"chunkhold", L"devstation", L"sweep", L"fault", L"compat", L"combat", L"attack", L"reg ", L"escort", L"lite ship=", L"atk tick", L"atk waiting for world", L"atk world ready", L"los hold", L"atk protect", L"autostart", L"undock", L"stall", L"pool move", L"pool plan", L"pool:", L"registered ship", L"clean",L"rockpick",L"unload give-up", L"unload pass", L"refuel done", L"sos " L"devclear", };
+        static const wchar_t* keep[] = { L"error", L"warpflight", L"tripwarp", L"fail", L"warn", L"exception", L"halt", L"stopped", L"loaded", L"mining loop", L"atk pick", L"atk idle",L"going to", L"dock retry", L"mine weapons", L"warpsector", L"sector ", L"fuelchk", L"fuelwarp", L"jumpcost", L"warpcur", L"warpreal", L"chunkhold", L"devstation", L"sweep", L"fault", L"compat", L"combat", L"attack", L"reg ", L"escort", L"lite ship=", L"atk tick", L"atk waiting for world", L"atk world ready", L"los hold", L"atk protect", L"autostart", L"undock", L"stall", L"pool move", L"pool plan", L"pool:", L"registered ship", L"clean",L"rockpick",L"unload give-up", L"unload pass", L"refuel done", L"sos ", L"devclear", L"atk go ", L"atk arrive ", L"atk clear ", L"atk enemy ", L"atk far_visible", L"atk approach_lost", L"atk return_docked", L"atk warp_end", };
         for (auto k : keep) if (has(k)) return true;
         return false;
     }

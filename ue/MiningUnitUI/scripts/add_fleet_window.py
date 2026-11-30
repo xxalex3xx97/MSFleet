@@ -4,8 +4,8 @@ Root CanvasPanel > Panel (transparent Border, anchors 0.18/0.12-0.82/0.88) > Col
 plus collapsed modal Pnl_Modal. Every ancestor of Row_FlListScroll has fill 1. Finally imports add_role_pages (role cards + escort page).
 Row WBPs (Ship/Escort/Target) rebuilt every run (new_wbp deletes the old asset), every other part skipped when its name exists. Never deletes widgets.
 HEADER: Bdr_FlTitleCap > Row_FlCapBtns { Sz_FlCog > Btn_Cog (Cv_Cog = cog drawn from Border shapes, no texture, no Img_Cog) ; Sz_FlClose > Btn_FlClose }.
-SECTOR SELECTOR Pnl_Sector (Collapsed, after Pnl_Modal, before Pnl_Settings; SEC_N=26 rows): Btn_SecOutside ; Bx_Sec > Bx_Sec_In { Sz_SecHdr(22) > Bdr_SecHdr > Row_SecHdr { Txt_SecTitle ; Sz_SecX > Btn_SecClose > Txt_SecClose } ; Sz_SecW(520) > Col_SecBody { Sz_SecSearch > Edt_SecSearch ; Row_SecColHead { Txt_SecHdSector/HdId/HdDist } ; Txt_SecEmpty ; Sz_SecList > Sb_SecScroll > Opt_Sec_i > Ov_Sec_i { Bdr_SecCur_i ; Col_SecRow_i { Row_SecCols_i { Txt_SecName_i, Txt_SecId_i, Txt_SecDist_i } ; Row_SecOres_i { Sz_SecOre_i_k > Img_SecOre_i_k (k=1..6, 22 px) } } } } }.
-SETTINGS MODAL Pnl_Settings (LAST child of Root, Collapsed; Lua shows on Btn_Cog): Btn_StOutside (backdrop) ; Bx_St > Bx_St_In { Sz_StHdr(22) > Bdr_StHdr > Row_StHdr { Txt_StTitle 'Settings' ; Sz_StX(22x18) > Btn_StClose > Txt_StClose 'X' } ; Sz_StW(334) > Col_StList { Row_StRepair { Chk_StRepair + Txt_StRepairLbl } } }. More settings = more Row_St<Key> rows in Col_StList (see comment in script).
+SECTOR SELECTOR Pnl_Sector (Collapsed, after Pnl_Modal, before Pnl_Settings; SEC_N=26 rows): Btn_SecOutside ; Bx_Sec > Bx_Sec_In { Sz_SecHdr(22) > Bdr_SecHdr > Row_SecHdr { Txt_SecTitle ; Sz_SecX > Btn_SecClose > Txt_SecClose } ; Sz_SecW(600) > Col_SecBody { Sz_SecSearch > Edt_SecSearch ; Row_SecColHead { Sz_SecHdSector(fill) > Txt_SecHdSector ; Sz_SecHdId(60) > Txt_SecHdId ; Sz_SecHdDist(80) > Txt_SecHdDist ; Sz_SecHdRisk(95) > Txt_SecHdRisk } ; Txt_SecEmpty ; Sz_SecList > Sb_SecScroll > Opt_Sec_i > Ov_Sec_i { Bdr_SecCur_i ; Col_SecRow_i { Row_SecCols_i { Sz_SecName_i(fill) > Txt_SecName_i ; Sz_SecId_i(60) > Txt_SecId_i ; Sz_SecDist_i(80) > Txt_SecDist_i ; Sz_SecRisk_i(95) > Txt_SecRisk_i } ; Row_SecOres_i { Sz_SecOre_i_k > Img_SecOre_i_k (k=1..6, 22 px) ; Txt_SecSt_i (fill, right, dark grey, ellipsis) } } } } }.
+SETTINGS MODAL Pnl_Settings (LAST child of Root, Collapsed; Lua shows on Btn_Cog): Btn_StOutside (backdrop) ; Bx_St > Bx_St_In { Sz_StHdr(22) > Bdr_StHdr > Row_StHdr { Txt_StTitle 'Settings' ; Sz_StX(22x18) > Btn_StClose > Txt_StClose 'X' } ; Sz_StW(334) > Col_StList { Row_StTextSize + Row_StCombat } }. More settings = more Row_St<Key> rows in Col_StList (see comment in script).
 MODAL (Pnl_Modal > Bx_Modal > Bx_Modal_In): Sz_ModalHdr(22) > Bdr_ModalHdr(gold) > Row_ModalHdr { Txt_ModalTitle (fill) ; Sz_ModalX(22x18) > Btn_ModalClose (DANGER, Txt_ModalClose 'X') } ; Sz_ModalW(334) > Col_ModalBody { Sz_ModalSearch(26) > Edt_ModalSearch ; Txt_ModalEmpty ; Sz_ModalList > Row_ModalScroll > Opt_Modal_1..90 }.
   Option row 36 px: Row_ModalOpt_i { Sz_ModalIcon_i (32x32, always) > Img_ModalIcon_i ; Txt_ModalC1_i (fill, ellipsis, 2 lines ok) }. REMOVED: old 52x18 'Close' button slot (Btn_ModalClose_Sz). Bx_Modal_HdrBdr/_HdrSz/_Line no longer exist.
 FLEET ROW (WBP_FleetShipRow): cols Tog_FrSel, Img_FrHolo, Txt_FrName(fill), Bdr_FrChip, Row_FrDoing(fill), PB_FrHull, PB_FrCargo, Btn_FrDetails (90 cell, button right-aligned, header 'Action'). REMOVED: Btn_FrRemove/Txt_FrRemove, Btn_FrGoto/Txt_FrGoto (+ _Cell/_Sz). Group header: Txt_FgArrow REMOVED -> Sz_FgArrowOpen > Img_FgArrowOpen (T_IconDown 14), Sz_FgArrowShut > Img_FgArrowShut (rotated -90, Collapsed by default), order Txt_FgName, Txt_FgSummary, arrows.
@@ -97,9 +97,9 @@ if True:
     save(w)
 if True:  # rebuilt every run
     list_row_wbp('WBP_FleetEscortRow', 'Fe_Root', 'Row_FeRow', [
-        ('Img_FeHolo', 'img', 0, (44, 28), 44), ('Txt_FeName', 'text', 1.1, FONTS[0] + 1), ('Bdr_FeChip', 'chip', 0, (None, 'Txt_FeRole'), 66),
-        ('Row_FeDoing', 'icontext', 1.7, ('Txt_FeState', 'Txt_FeDoing')), ('PB_FeHull', 'hull', 0, 'Txt_FeHullPct', 170),
-        ('Txt_FeDist', 'text', 0, None, 70), ('Btn_FeLog', 'btn', 0, 'Txt_FeLog', 44, (38, 20)), ('Btn_FePin', 'btn', 0, 'Txt_FePin', 60, (52, 20)), ('Btn_FeAction', 'btn', 0, 'Txt_FeAction', 80, (72, 20))],
+        ('Img_FeHolo', 'img', 0, (36, 24), 40), ('Txt_FeName', 'text', 1.1, FONTS[0] + 1, None, None, None, 60), ('Bdr_FeChip', 'chip', 0, (None, 'Txt_FeRole'), 76),
+        ('Row_FeDoing', 'icontext', 1.7, ('Txt_FeState', 'Txt_FeDoing'), None, None, None, 80), ('PB_FeHull', 'hull', 0, 'Txt_FeHullPct', 140),
+        ('Txt_FeDist', 'text', 0, None, 60), ('Btn_FeLog', 'btn', 0, 'Txt_FeLog', 40, (36, 20)), ('Btn_FePin', 'btn', 0, 'Txt_FePin', 50, (44, 20)), ('Btn_FeAction', 'btn', 0, 'Txt_FeAction', 70, (64, 20))],  # fixed px = 476 (= LU.LISTS.esc in listutil.lua; tests/test_fleet_columns.py compares)
         root_kind='border', root_pad=(0, 0, 8, 0))  # right margin 8: '- Remove' no longer touches the scroll edge
 if True:  # rebuilt every run: miners tab row (620 px fixed cells + fills; header = add_role_pages MN_HEAD)
     list_row_wbp('WBP_FleetMinerRow', 'Fm_Root', 'Row_FmRow', [
@@ -124,14 +124,39 @@ if True:  # rebuilt every run
     list_row_wbp('WBP_FleetTargetRow', 'Ft_Root', 'Row_FtRow', [
         ('Img_FtHolo', 'img', 0, (44, 28), 44), ('Txt_FtName', 'text', 1.0), ('Btn_FtPick', 'btn', 0, 'Txt_FtPick', 60, (52, 20))], root_kind='border')
 
+WIN_W, WIN_H = 1400, 750   # FIXED window px at 1920x1080 for ALL tabs (= LU.DESIGN_W/DESIGN_H in listutil.lua; test_fleet_window compares)
 main = new_wbp('WBP_FleetWindow')  # rebuilt from scratch every run (new_wbp deletes the old asset): layout changes apply; add_role_pages re-adds its parts
 
 # ---- 2. shell: Root > Panel (transparent) > Col_Centre { TitleBar (Header_L tab + Header_Bar + Header_R cap with X) ; Bdr_CentreBody (flat dark) > Col_CentreIn { Row_TabBar ; PageSwitcher } }. ONE window, no side panels.
 if not _find(main, 'Root'):
     add(main, U.CanvasPanel, 'Root', '', var=False)
 if not _find(main, 'Panel'):
-    anchor(_clear(_bdr(main, 'Panel', 'Root', '000000', (0, 0, 0, 0), var=True)), 0.18, 0.12, 0.82, 0.88)
-    _vb(main, 'Col_Centre', 'Panel', var=True, h='Fill', v='Fill')
+    # Panel = the widest the window may get (0.05-0.95 of the screen); Box_WinW (SizeBox, centred) is the REAL window width: Lua sets SetMinDesiredWidth/SetMaxDesiredWidth on it from the configured
+    # resolution (fleet_ui.lua M.applyWinWidth; same setters as Sz_ModalList height). Default here = 0.64 x 1920 = 1228 px (old look at 1920) when Lua sets nothing.
+    anchor(_clear(_bdr(main, 'Panel', 'Root', '000000', (0, 0, 0, 0), var=True)), 0.02, 0.02, 0.98, 0.98)
+    _sz(main, 'Box_WinW', 'Panel', None, None, h='Center', v='Center')
+    _bw = _find(main, 'Box_WinW')
+    _bw.set_editor_property('clipping', U.WidgetClipping.CLIP_TO_BOUNDS)   # nothing draws outside the fixed window
+    for _q, _qv in (('min_desired_width', WIN_W), ('max_desired_width', WIN_W), ('min_desired_height', WIN_H), ('max_desired_height', WIN_H)):
+        _bw.set_editor_property(_q, float(_qv))
+        for _fl in ('b_override_' + _q, 'override_' + _q):
+            try:
+                _bw.set_editor_property(_fl, True)
+                break
+            except Exception:
+                pass
+    # Sc_TextSize: ScaleBox between Box_WinW and Ov_Win = the "Text size" setting. Stretch UserSpecified, scale 1.0 here; Lua sets SetUserSpecifiedScale(S) (S = 0.8..1.5). All Fleet text scales together; the window box keeps its width.
+    _sc = add(main, U.ScaleBox, 'Sc_TextSize', 'Box_WinW', True)
+    for _p, _v in (('stretch', U.Stretch.USER_SPECIFIED), ('user_specified_scale', 1.0)):
+        try:
+            _sc.set_editor_property(_p, _v)
+        except Exception as _e:
+            print('TEXTSIZE ScaleBox', _p, 'FAILED', _e)
+    slot(_sc, h='Fill', v='Fill')
+    # Sz_WinVirt: fixed W x H box INSIDE the ScaleBox (Lua sets W/S x H/S) -> scaled content is exactly the fixed window, any tab, any text size; page content scrolls/clips inside
+    _sz(main, 'Sz_WinVirt', 'Sc_TextSize', WIN_W, WIN_H, h='Fill', v='Fill')
+    add(main, U.Overlay, 'Ov_Win', 'Sz_WinVirt', False)
+    _vb(main, 'Col_Centre', 'Ov_Win', var=True, h='Fill', v='Fill')
     _clear(_bdr(main, 'TitleBar', 'Col_Centre', '000000', (0, 0, 0, 0), var=True, h='Fill'))
     _hb(main, 'Row_Title', 'TitleBar')
     _sz(main, 'Sz_FlTitleTab', 'Row_Title', None, HDR_H, v='Fill')
@@ -172,10 +197,10 @@ if not _find(main, 'Panel'):
     sw = add(main, U.WidgetSwitcher, 'PageSwitcher', 'Col_CentreIn', True)
     slot(sw, fill=1.0, h='Fill', v='Fill')
     page(main, 'Pnl_PageFleet'); page(main, 'Pnl_PageRole'); page(main, 'Pnl_PageEscort'); page(main, 'Pnl_PageGeneral'); page(main, 'Pnl_PageCombat'); page(main, 'Pnl_PageGroups')  # Combat page content: add_role_pages.combat_page; role + escort + general content: add_role_pages.py; groups (Attack/Defend/Clean/Haul) = add_role_pages.group_page
-    # loader overlay: Root child drawn after Panel (below every modal z_order), covers the window body only (top offset = title bar, so the close X stays reachable); Visible Border = swallows clicks. Lua collapses it after the first Fleet paint
-    ld = _bdr(main, 'Pnl_FlLoading', 'Root', '000000', (0, 0, 0, 0), var=True)
+    # loader overlay: 2nd child of Ov_Win (drawn over Col_Centre, below every modal), covers the window body only (top pad = title bar, so the close X stays reachable; follows Box_WinW width); Visible Border = swallows clicks. Lua collapses it after the first Fleet paint
+    ld = _bdr(main, 'Pnl_FlLoading', 'Ov_Win', '000000', (0, 0, 0, 0), var=True)
     ld.set_editor_property('brush_color', lin('000000', 0.72))
-    ld.slot.set_editor_property('layout_data', U.AnchorData(offsets=U.Margin(0, HDR_H, 0, 0), anchors=U.Anchors(minimum=U.Vector2D(0.18, 0.12), maximum=U.Vector2D(0.82, 0.88)), alignment=U.Vector2D(0, 0)))
+    slot(ld, pad=(0, HDR_H, 0, 0), h='Fill', v='Fill')
     txt(main, 'Txt_FlLoading', 'Pnl_FlLoading', 'Loading Fleet...', FONTS[2], TEXT, var=True, h='Center', v='Center')
 
 # ---- 6. Fleet page (every ancestor of Row_FlListScroll has fill 1: Panel > Body > Row_Cols > Col_Centre > PageSwitcher > Pnl_PageFleet > Bx_FlMain > _Col > _Body > _In)
@@ -341,7 +366,7 @@ if not _find(main, 'Pnl_Sector'):
     size(main, 'Txt_SecClose', FONTS[0])
     _find(main, 'Txt_SecClose').set_editor_property('color_and_opacity', slate_color(lin('FFFFFF')))
     slot(_find(main, 'Txt_SecClose'), pad=(0, 0, 0, 0), h='Center', v='Center')
-    _sz(main, 'Sz_SecW', 'Bx_Sec_In', 520, None, h='Fill')
+    _sz(main, 'Sz_SecW', 'Bx_Sec_In', 600, None, h='Fill')  # fixed modal width (round 2)
     _vb(main, 'Col_SecBody', 'Sz_SecW', h='Fill', v='Fill')
     _sz(main, 'Sz_SecSearch', 'Col_SecBody', None, 26, pad=(0, 0, 0, 4), h='Fill')
     _ss = _edit(main, 'Edt_SecSearch', 'Sz_SecSearch')
@@ -350,11 +375,15 @@ if not _find(main, 'Pnl_Sector'):
     except Exception as e:
         print('HINT FAILED', e)
     _hb(main, 'Row_SecColHead', 'Col_SecBody', var=True, h='Fill', pad=(8, 2, 8, 2))
-    # fixed Sector 270 / ID 100 columns, Distance fills + right-aligned: same geometry as the rows (header pad 8 = row pad 8)
-    for k_, lb_, wd_ in (('Sector', 'Sector', 270), ('Id', 'ID', 100)):
-        _sz(main, 'Sz_SecHd' + k_, 'Row_SecColHead', wd_, None, v='Center')
-        _ell(_t(main, 'Txt_SecHd' + k_, 'Sz_SecHd' + k_, FONTS[1], ACCENT, label=lb_, h='Left', v='Center'))
-    _ell(_t(main, 'Txt_SecHdDist', 'Row_SecColHead', FONTS[1], ACCENT, label='Distance', fill=1.0, h='Fill', pad=(0, 0, 6, 0))).set_editor_property('justification', U.TextJustify.RIGHT)
+    # columns: Sector fill, ID 60, Distance 80 (right-aligned), Risk 95; every cell a SizeBox, text fills it with ellipsis. Same geometry as the rows (header pad 8 = row pad 8)
+    _sz(main, 'Sz_SecHdSector', 'Row_SecColHead', None, None, fill=1.0, h='Fill', v='Center')
+    _ell(_t(main, 'Txt_SecHdSector', 'Sz_SecHdSector', FONTS[1], ACCENT, label='Sector', h='Fill', v='Center'))
+    _sz(main, 'Sz_SecHdId', 'Row_SecColHead', 60, None, v='Center')
+    _ell(_t(main, 'Txt_SecHdId', 'Sz_SecHdId', FONTS[1], ACCENT, label='ID', h='Fill', v='Center'))
+    _sz(main, 'Sz_SecHdDist', 'Row_SecColHead', 80, None, v='Center')
+    _ell(_t(main, 'Txt_SecHdDist', 'Sz_SecHdDist', FONTS[1], ACCENT, label='Distance', h='Fill', v='Center', pad=(0, 0, 6, 0))).set_editor_property('justification', U.TextJustify.RIGHT)
+    _sz(main, 'Sz_SecHdRisk', 'Row_SecColHead', 95, None, v='Center')
+    _ell(_t(main, 'Txt_SecHdRisk', 'Sz_SecHdRisk', FONTS[1], ACCENT, label='Risk', h='Fill', v='Center'))
     _collapse(txt(main, 'Txt_SecEmpty', 'Col_SecBody', '', FONTS[0], DIM, var=True, pad=(4, 6, 4, 6)))
     _find(main, 'Txt_SecEmpty').set_editor_property('auto_wrap_text', True)
     _sz(main, 'Sz_SecList', 'Col_SecBody', None, None, h='Fill')
@@ -375,15 +404,22 @@ if not _find(main, 'Pnl_Sector'):
         _bdr(main, 'Bdr_SecCur_%d' % i, 'Ov_Sec_%d' % i, GOLD, (0, 0, 0, 0), var=True, h='Fill', v='Fill')
         _vb(main, 'Col_SecRow_%d' % i, 'Ov_Sec_%d' % i, pad=(8, 4, 8, 4), h='Fill', v='Fill')
         _hb(main, 'Row_SecCols_%d' % i, 'Col_SecRow_%d' % i, h='Fill')
-        for k_, wd_ in (('Name', 270), ('Id', 100)):  # fixed columns (Sz_SecName_i / Sz_SecId_i), ellipsis never overflows into the neighbour
-            _sz(main, 'Sz_Sec%s_%d' % (k_, i), 'Row_SecCols_%d' % i, wd_, None, v='Center')
-            _ell(_t(main, 'Txt_Sec%s_%d' % (k_, i), 'Sz_Sec%s_%d' % (k_, i), FONTS[0] + 1, '000000', h='Left', v='Center'))
-        _ell(_t(main, 'Txt_SecDist_%d' % i, 'Row_SecCols_%d' % i, FONTS[0] + 1, '000000', fill=1.0, h='Fill', v='Center', pad=(0, 0, 6, 0))).set_editor_property('justification', U.TextJustify.RIGHT)
-        _hb(main, 'Row_SecOres_%d' % i, 'Col_SecRow_%d' % i, var=True, h='Left', pad=(0, 2, 0, 0))
+        # cells: Sz_SecName_i fill (sector), Sz_SecId_i 60, Sz_SecDist_i 80 (right-aligned), Sz_SecRisk_i 95; each SizeBox clips its text with ellipsis
+        _sz(main, 'Sz_SecName_%d' % i, 'Row_SecCols_%d' % i, None, None, fill=1.0, h='Fill', v='Center')
+        _ell(_t(main, 'Txt_SecName_%d' % i, 'Sz_SecName_%d' % i, FONTS[0] + 1, '000000', h='Fill', v='Center'))
+        _sz(main, 'Sz_SecId_%d' % i, 'Row_SecCols_%d' % i, 60, None, v='Center')
+        _ell(_t(main, 'Txt_SecId_%d' % i, 'Sz_SecId_%d' % i, FONTS[0] + 1, '000000', h='Fill', v='Center'))
+        _sz(main, 'Sz_SecDist_%d' % i, 'Row_SecCols_%d' % i, 80, None, v='Center')
+        _ell(_t(main, 'Txt_SecDist_%d' % i, 'Sz_SecDist_%d' % i, FONTS[0] + 1, '000000', h='Fill', v='Center', pad=(0, 0, 6, 0))).set_editor_property('justification', U.TextJustify.RIGHT)
+        _sz(main, 'Sz_SecRisk_%d' % i, 'Row_SecCols_%d' % i, 95, None, v='Center')
+        _ell(_t(main, 'Txt_SecRisk_%d' % i, 'Sz_SecRisk_%d' % i, FONTS[0] + 1, '000000', h='Fill', v='Center'))
+        _hb(main, 'Row_SecOres_%d' % i, 'Col_SecRow_%d' % i, var=True, h='Fill', pad=(0, 2, 0, 0))
         for k_ in range(1, 7):
             _sz(main, 'Sz_SecOre_%d_%d' % (i, k_), 'Row_SecOres_%d' % i, 22, 22, pad=(0, 0, 4, 0), v='Center')
             _ship_img(main, 'Img_SecOre_%d_%d' % (i, k_), 'Sz_SecOre_%d_%d' % (i, k_), 22)
-        for n_ in ['Ov_Sec_%d', 'Bdr_SecCur_%d', 'Col_SecRow_%d', 'Row_SecCols_%d', 'Sz_SecName_%d', 'Sz_SecId_%d', 'Row_SecOres_%d'] + ['Sz_SecOre_%%d_%d' % k_ for k_ in range(1, 7)] + ['Img_SecOre_%%d_%d' % k_ for k_ in range(1, 7)]:
+        # station/ore status text after the ore icons: fill, right-aligned, dark grey, ellipsis
+        _ell(_t(main, 'Txt_SecSt_%d' % i, 'Row_SecOres_%d' % i, FONTS[0], '555555', fill=1.0, h='Fill', v='Center', pad=(0, 0, 6, 0))).set_editor_property('justification', U.TextJustify.RIGHT)
+        for n_ in ['Ov_Sec_%d', 'Bdr_SecCur_%d', 'Col_SecRow_%d', 'Row_SecCols_%d', 'Sz_SecName_%d', 'Sz_SecId_%d', 'Sz_SecDist_%d', 'Sz_SecRisk_%d', 'Txt_SecRisk_%d', 'Row_SecOres_%d', 'Txt_SecSt_%d'] + ['Sz_SecOre_%%d_%d' % k_ for k_ in range(1, 7)] + ['Img_SecOre_%%d_%d' % k_ for k_ in range(1, 7)]:
             _find(main, n_ % i).set_editor_property('visibility', _SHT)
         _collapse(_find(main, 'Bdr_SecCur_%d' % i))
     _collapse(sc_)
@@ -762,11 +798,17 @@ size(main, 'Txt_StClose', FONTS[0])
 _find(main, 'Txt_StClose').set_editor_property('color_and_opacity', slate_color(lin('FFFFFF')))
 slot(_find(main, 'Txt_StClose'), pad=(0, 0, 0, 0), h='Center', v='Center')
 _sz(main, 'Sz_StW', 'Bx_St_In', 334, None, h='Fill')
-# SETTINGS LIST: to add a setting, append a row to Col_StList like Row_StRepair: HBox Row_St<Key> { Chk_St<Key> (CheckBox, var) + Txt_St<Key>Lbl (11 px label) }, then bind it in Lua
+# SETTINGS LIST: to add a setting, append a row to Col_StList like Row_StTextSize: HBox Row_St<Key> { Chk_St<Key> (CheckBox, var) + Txt_St<Key>Lbl (11 px label) }, then bind it in Lua
 _vb(main, 'Col_StList', 'Sz_StW', var=True, h='Fill')
-_hb(main, 'Row_StRepair', 'Col_StList', var=True, h='Fill', pad=(0, 2, 0, 2))
-slot(add(main, U.CheckBox, 'Chk_StRepair', 'Row_StRepair', True), v='Center', pad=(6, 0, 8, 0))
-_t(main, 'Txt_StRepairLbl', 'Row_StRepair', FONTS[0], TEXT, label='Repair ships when they refuel (cheat)', v='Center', pad=(0, 0, 6, 0))
+# Text size row (80-150 %, step 5): label + [-] value [+] (stepper buttons: the builder has no Slider factory); Lua binds Btn_StTsMinus/Plus, writes Txt_StTsVal
+_hb(main, 'Row_StTextSize', 'Col_StList', var=True, h='Fill', pad=(0, 2, 0, 2))
+_t(main, 'Txt_StTsLbl', 'Row_StTextSize', FONTS[0], TEXT, label='Text size', fill=1.0, v='Center', pad=(6, 0, 6, 0))
+sized_button(main, 'Btn_StTsMinus', 'Row_StTextSize', 'Txt_StTsMinus', '-', 24, 22, BUTTON, FONTS[0], v='Center')
+_t(main, 'Txt_StTsVal', 'Row_StTextSize', FONTS[0], TEXT, label='100%', v='Center', h='Center', pad=(8, 0, 8, 0))
+sized_button(main, 'Btn_StTsPlus', 'Row_StTextSize', 'Txt_StTsPlus', '+', 24, 22, BUTTON, FONTS[0], v='Center', pad=(0, 0, 6, 0))
+# the cog used to open the Combat page directly: keep that reachable from the settings modal
+_hb(main, 'Row_StCombat', 'Col_StList', var=True, h='Fill', pad=(0, 2, 0, 2))
+sized_button(main, 'Btn_StCombat', 'Row_StCombat', 'Txt_StCombat', 'Combat settings', 150, 22, BUTTON, FONTS[0], v='Center', pad=(6, 0, 6, 0))
 _collapse(sm)
 
 for _pn, _z in (('Pnl_Cond', 5), ('Pnl_PillMenu', 10), ('Pnl_Modal', 10), ('Pnl_Sector', 10), ('Pnl_Reason', 10), ('Pnl_Log', 10), ('Pnl_RlMDockEdit', 10), ('Pnl_Settings', 20)):  # item pickers opened from the cond modal draw above it; Settings above all
@@ -792,7 +834,7 @@ _m = U.load_asset(uew.OUT + '/WBP_FleetWindow')
 print('RB detail body padding', _find(_m, 'Bx_Detail_Body').get_editor_property('padding'))
 for n in ('Txt_DetPowerPct', 'Txt_DetHullPct', 'Txt_DetShieldPct', 'Txt_DetCargoPct'):
     print('RB valuebox', n, _find(_m, n + '_Sz').get_editor_property('width_override'))
-for n in ('Til_DetC_48', 'Til_DetC_49', 'Txt_DetCN_1', 'Row_DetG_6', 'Row_DetG_7', 'Txt_ModalEmpty', 'Sz_ModalList', 'Sz_ModalW', 'Row_ModalScroll', 'Opt_Modal_90', 'Opt_Modal_91', 'Img_ModalIcon_90', 'Row_RlHStep_12', 'Row_RlHStep_13', 'Opt_Sec_26', 'Opt_Sec_27', 'Img_SecOre_26_6', 'Sec_RlMWarp', 'Sec_RlHRoute', 'Pnl_RlHCond', 'Row_RlMDock_20', 'Row_RlMDock_21', 'Edt_RlASearchKm', 'Bdr_ModalCur_90', 'Txt_FlEscEmpty', 'Btn_RlEmergencyStop', 'Btn_EsUnselectTarget', 'Sel_RlHFrom', 'Sel_RlHStepAct_12', 'Sz_RlHStepAct_12', 'Sz_Sel_RlMBelt', 'Sz_RlMBelt', 'Chk_RlDFight', 'Chk_RlAFight', 'Chk_StRepair', 'Pnl_Settings', 'Btn_Cog', 'Btn_StClose', 'Btn_StOutside', 'Sz_StX', 'Txt_FlAssignedTitle', 'Txt_EsMsg', 'Sz_RlDiv', 'Btn_RlRecall', 'Btn_RlHold', 'Btn_RlDefault', 'Img_RlMFuelWarp', 'Btn_RlHAddStep', 'Txt_RlHaulNote', 'Txt_RlDefendNote', 'Txt_RlAttackNote', 'Txt_RlEscortNote', 'Panel'):
+for n in ('Til_DetC_48', 'Til_DetC_49', 'Txt_DetCN_1', 'Row_DetG_6', 'Row_DetG_7', 'Txt_ModalEmpty', 'Sz_ModalList', 'Sz_ModalW', 'Row_ModalScroll', 'Opt_Modal_90', 'Opt_Modal_91', 'Img_ModalIcon_90', 'Row_RlHStep_12', 'Row_RlHStep_13', 'Opt_Sec_26', 'Opt_Sec_27', 'Img_SecOre_26_6', 'Sec_RlMWarp', 'Sec_RlHRoute', 'Pnl_RlHCond', 'Row_RlMDock_20', 'Row_RlMDock_21', 'Edt_RlASearchKm', 'Bdr_ModalCur_90', 'Txt_FlEscEmpty', 'Btn_RlEmergencyStop', 'Btn_EsUnselectTarget', 'Sel_RlHFrom', 'Sel_RlHStepAct_12', 'Sz_RlHStepAct_12', 'Sz_Sel_RlMBelt', 'Sz_RlMBelt', 'Chk_RlDFight', 'Chk_RlAFight', 'Pnl_Settings', 'Btn_Cog', 'Btn_StClose', 'Btn_StOutside', 'Sz_StX', 'Txt_FlAssignedTitle', 'Txt_EsMsg', 'Sz_RlDiv', 'Btn_RlRecall', 'Btn_RlHold', 'Btn_RlDefault', 'Img_RlMFuelWarp', 'Btn_RlHAddStep', 'Txt_RlHaulNote', 'Txt_RlDefendNote', 'Txt_RlAttackNote', 'Txt_RlEscortNote', 'Panel'):
     print('RB exists', n, _find(_m, n) is not None)
 _ld = _find(_m, 'Bx_Modal').slot.get_editor_property('layout_data')
 print('RB modal anchors', _ld.anchors.minimum, _ld.anchors.maximum, 'align', _ld.alignment, 'auto_size', _find(_m, 'Bx_Modal').slot.get_editor_property('auto_size'))
@@ -812,6 +854,8 @@ for _p in ('always_show_scrollbar', 'scroll_bar_visibility', 'scrollbar_thicknes
 print('RB rows', sum(1 for r in range(1, 20) if _find(_m, 'Row_DetG_%d' % r)))
 def _kids(w, n):
     p = _find(w, n)
+    if p is None:
+        return None   # diagnostic prints only: a missing widget must not end the run with an AttributeError
     return [p.get_child_at(i).get_name() for i in range(p.get_children_count())]
 print('RB Row_DetTop children', _kids(_m, 'Row_DetTop'))
 print('RB Col_DetBars exists', _find(_m, 'Col_DetBars') is not None, _kids(_m, 'Col_DetBars'))
@@ -849,7 +893,7 @@ print('RB Sz_DetBars', _find(_m, 'Sz_DetBars').get_editor_property('width_overri
 print('RB maxh', [(n, _find(_m, n).get_editor_property('max_desired_height')) for n in ('Sz_RlHSteps', 'Sz_SecList')], 'Mine list h', _find(_m, 'Sz_RlMDocks').get_editor_property('height_override'))
 print('RB FLEET_COLS', [(c[0], _wd(_r2 if False else U.load_asset(uew.OUT + '/WBP_FleetShipRow'), c[0] + '_Cell')) for c in FLEET_COLS])
 print('RB footers', _kids(_m, 'Row_RlFooter'), _kids(_m, 'Row_EsFooter'), 'tabs', _kids(_m, 'Row_TabBar'), 'pages', _kids(_m, 'PageSwitcher'), 'cap', _kids(_m, 'Row_FlCapBtns'))
-print('RB settings', 'root children tail', _kids(_m, 'Root')[-3:], _kids(_m, 'Col_StList'), _kids(_m, 'Row_StRepair'), _find(_m, 'Txt_StRepairLbl').get_editor_property('text'))
+print('RB settings', 'root children tail', _kids(_m, 'Root')[-3:], _kids(_m, 'Col_StList'), _kids(_m, 'Row_StTextSize'))
 def _sz2(n):
     x = _find(_m, n)
     return None if x is None else (x.get_editor_property('width_override'), x.get_editor_property('height_override'))

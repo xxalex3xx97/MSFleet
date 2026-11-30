@@ -1,6 +1,8 @@
 // FILE: tests/test_attack.cpp
 // WHAT: unit checks for mb_attack.hpp (target pick, big gate, hysteresis, avoid, state machine, FleetAttack/FleetDefend parsers).
 // RUN: tests\run.ps1 (step test_attack). DEPENDS ON: mods/MSFleet/mb_attack.hpp (std headers only).
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <set>
@@ -30,8 +32,78 @@ static AtkIn in(AtkState st, int tgt, double dt, double da = 0)
     return i;
 }
 
+static void test_sweep()
+{
+    using V = std::vector<std::array<int, 3>>;
+    auto has = [](const V& v, int x, int y, int z) { return std::find(v.begin(), v.end(), std::array<int, 3>{x, y, z}) != v.end(); };
+    const int64_t l2[3] = {-2, -2, -2}, h2[3] = {2, 2, 2}, l3[3] = {-3, -3, -3}, h3[3] = {3, 3, 3};
+    V r = sweep_ring_cubes(1, l2, h2);
+    CHECK(r.size() == 1 && has(r, 0, 0, 0));
+    r = sweep_ring_cubes(2, l2, h2);
+    CHECK(r.size() == 8);
+    for (int x : {-1, 1}) for (int y : {-1, 1}) for (int z : {-1, 1}) CHECK(has(r, x, y, z));
+    r = sweep_ring_cubes(3, l3, h3);
+    CHECK(r.size() == 26 && !has(r, 1, 1, 1) && has(r, -2, -2, -2) && has(r, 2, 2, 2));
+    { std::set<std::array<int, 3>> u(r.begin(), r.end()); CHECK(u.size() == r.size()); }
+    const int64_t l0[3] = {0, 0, 0}, h0[3] = {2, 2, 2};
+    r = sweep_ring_cubes(2, l0, h0);
+    CHECK(r.size() == 1 && has(r, 1, 1, 1));
+    const int64_t le[3] = {3, 0, 0};
+    CHECK(sweep_ring_cubes(2, le, h3).empty());
+    CHECK(sweep_kmax(l2, h2) == 2);
+    CHECK(sweep_kmax(l3, h3) == 3);
+    CHECK(sweep_kmax(l0, h0) == 2);
+    const int64_t ln[3] = {-5, 1, 1}, hn[3] = {-1, 2, 3};
+    CHECK(sweep_kmax(ln, hn) == 5);
+    const int64_t lz[3] = {0, 0, 0};
+    CHECK(sweep_kmax(lz, lz) == 0);
+    const int64_t hb[3] = {40, 40, 40}, lb[3] = {-40, -40, -40};
+    CHECK(sweep_ring_cubes(40, lb, hb).size() == SWEEP_SLOTS);
+    CHECK(sweep_ring_partial(129) && !sweep_ring_partial(128));
+
+    auto I = [](uint64_t now, int kmax = 3) { return SweepIn{true, true, 0, false, false, kmax, now}; };
+    {   // order, timing, complete, idle restart
+        SweepSt s; SweepOut o = sweep_step(s, I(1000));
+        CHECK(o.act == SA_PLACE && o.ring == 1 && s.ph == SW_SETTLE);   // no timer before the first sweep
+        CHECK(sweep_step(s, I(4999)).act == SA_NONE);
+        o = sweep_step(s, I(5000)); CHECK(o.act == SA_PLACE && o.ring == 2);
+        o = sweep_step(s, I(9000)); CHECK(o.act == SA_PLACE && o.ring == 3);
+        CHECK(sweep_step(s, I(12999)).act == SA_NONE);
+        o = sweep_step(s, I(13000)); CHECK(o.act == SA_COMPLETE && s.swept_clear && s.done_once && s.ph == SW_WAIT);
+        CHECK(sweep_step(s, I(17999)).act == SA_NONE);
+        o = sweep_step(s, I(18000)); CHECK(o.act == SA_PLACE && o.ring == 1 && !s.swept_clear);
+        CHECK(sweep_step(s, SweepIn{true, true, 2, true, false, 3, 18001}).act == SA_FOUND);   // fight clears
+        CHECK(!s.swept_clear);
+    }
+    {   SweepSt s; SweepIn n = I(0); n.hold_ready = false; CHECK(sweep_step(s, n).act == SA_NONE && s.ph == SW_WAIT); }
+    {   // found + paused
+        SweepSt s; sweep_step(s, I(0)); sweep_step(s, I(4000));
+        SweepOut o = sweep_step(s, SweepIn{true, true, 1, true, false, 3, 4500});
+        CHECK(o.act == SA_FOUND && o.ring == 2 && s.ph == SW_PAUSED && !s.swept_clear);
+        CHECK(sweep_step(s, SweepIn{true, true, 0, true, false, 3, 5000}).act == SA_NONE && s.ph == SW_PAUSED);
+        CHECK(sweep_step(s, SweepIn{true, true, 0, false, false, 3, 6000}).act == SA_RELEASE_ALL && s.ph == SW_WAIT && s.k == 0);
+        SweepSt t; sweep_step(t, I(0)); sweep_step(t, SweepIn{true, true, 1, true, false, 3, 10});
+        CHECK(sweep_step(t, SweepIn{true, true, 0, true, true, 3, 20}).act == SA_RELEASE_ALL);
+    }
+    {   // !active mid-sweep
+        SweepSt s; sweep_step(s, I(0));
+        CHECK(sweep_step(s, SweepIn{false, true, 0, false, false, 3, 10}).act == SA_RELEASE_ALL);
+        s.ph = SW_WAIT; s.k = 0; s.done_once = true; s.swept_clear = true;
+        CHECK(sweep_step(s, SweepIn{false, true, 0, false, false, 3, 20}).act == SA_NONE && !s.done_once && !s.swept_clear);
+        CHECK(sweep_step(s, I(30)).act == SA_PLACE);   // no timer after re-arrival
+    }
+    {   SweepSt s; SweepOut o = sweep_step(s, I(0, 0)); CHECK(o.act == SA_COMPLETE && s.swept_clear && s.ph == SW_WAIT); }
+    {   SweepSt s; s.partial = true; sweep_step(s, I(0, 1)); CHECK(sweep_step(s, I(4000, 1)).act == SA_COMPLETE && !s.swept_clear); }
+    CHECK(sweep_owner(5, 0, 0) != 1000000000 + 5);
+    CHECK(sweep_owner(0, 0, 0) > 1000000000 + 1000000);   // CH_OWNER_BASE = 1000000000 (mb_chunkhold.hpp), + ship id
+    std::set<int> ids;
+    for (int sid = 0; sid < 50; ++sid) for (int h = 0; h < 2; ++h) for (int sl = 0; sl < 128; ++sl) ids.insert(sweep_owner(sid, h, sl));
+    CHECK(ids.size() == 50u * 2 * 128);
+}
+
 int main()
 {
+    test_sweep();
     // strength / big
     CHECK(atk_strength({{100, true}, {50, true}, {900, false}, {-5, true}}) == 150);
     CHECK(atk_strength({}) == 0);
@@ -40,6 +112,15 @@ int main()
     CHECK(atk_big_ok(50, 100, 50));
     CHECK(!atk_big_ok(49, 100, 50));
 
+    // atk_nearest_known
+    {
+        CHECK(atk_nearest_known({}, NOB) == -1);
+        std::vector<AtkRow> r = {row(1, 900), row(2, 300), row(3, 100), row(4, 50), row(5, 80), row(6, 700)};
+        r[2].alive = false; r[3].hull = 0; r[4].in_area = false; r[5].station = true;
+        CHECK(atk_nearest_known(r, NOB) == 1);
+        CHECK(atk_nearest_known(r, {2}) == 5);   // station eligible
+        CHECK(atk_nearest_known(r, {2, 6, 1}) == -1);
+    }
     // empty / closest
     CHECK(atk_pick({}, cfg(), 0, -1, NOB).id == -1);
     {
@@ -469,6 +550,27 @@ int main()
         CHECK(!atk_dock_wait_expired(-1.0, 60.0)); CHECK(!atk_dock_wait_expired(0.0, 60.0)); CHECK(!atk_dock_wait_expired(59.9, 60.0));   // not waiting / under limit
         CHECK(atk_dock_wait_expired(60.0, 60.0)); CHECK(atk_dock_wait_expired(61.0, 60.0));                                             // limit reached = park
     }
+    {   // clear grace (BUG 5): an empty scan without a ready hold, or younger than the grace, is no clear
+        uint64_t since = 0; const uint64_t G = ATK_CLEAR_GRACE_MS;
+        CHECK(G == 10000);
+        CHECK(!atk_clear_grace(since, false, true, 0, 1000, G)); CHECK(since == 0);                 // 1 no hold
+        CHECK(!atk_clear_grace(since, false, true, 0, 100000, G)); CHECK(since == 0);
+        AtkMissionIn m{AM_FIGHT, true, 0, false, false, false}; CHECK(atk_mission_step(m) == AM_FIGHT);
+        CHECK(!atk_clear_grace(since, true, true, 0, 1000, G)); CHECK(since == 1000);               // 2 hold ready, empty
+        CHECK(!atk_clear_grace(since, true, true, 0, 10999, G));
+        const bool ok = atk_clear_grace(since, true, true, 0, 11000, G); CHECK(ok);
+        m.scan_ok = ok; CHECK(atk_mission_step(m) == AM_RETURN); m.stay = true; CHECK(atk_mission_step(m) == AM_DONE);
+        since = 1000;                                                                               // 3 enemies reset the clock
+        CHECK(!atk_clear_grace(since, true, true, 2, 5000, G)); CHECK(since == 0);
+        CHECK(!atk_clear_grace(since, true, true, 0, 6000, G)); CHECK(since == 6000);
+        CHECK(!atk_clear_grace(since, true, true, 0, 15999, G)); CHECK(atk_clear_grace(since, true, true, 0, 16000, G));
+        since = 1000; CHECK(!atk_clear_grace(since, false, true, 0, 8000, G)); CHECK(since == 0);   // 4 hold lost mid-grace
+        since = 1000; CHECK(!atk_clear_grace(since, true, false, 0, 8000, G)); CHECK(since == 0);   // 5 left the sector
+        since = 0;                                                                                  // 6 truly empty sector
+        CHECK(!atk_clear_grace(since, true, true, 0, 20000, G)); CHECK(!atk_clear_grace(since, true, true, 0, 25000, G)); CHECK(atk_clear_grace(since, true, true, 0, 30000, G));
+        CHECK(atk_clear_rule(true, true, false) == ACR_SWEEP); CHECK(atk_clear_rule(false, true, false) == ACR_GRACE);   // 7 clear rule choice
+        CHECK(atk_clear_rule(true, false, false) == ACR_GRACE); CHECK(atk_clear_rule(true, true, true) == ACR_GRACE);
+    }
     {   // mission text (E2a)
         CHECK(atk_mission_text(AM_GO, 4, 0, 0, 0) == "Flying to sector 4");
         CHECK(atk_mission_text(AM_FIGHT, 4, 2, 3, 0) == "Station 2 of 3 under attack");
@@ -542,6 +644,47 @@ int main()
         CHECK(st && lo);
         if (st) { CHECK((st->docks == std::vector<int>{3, 12})); CHECK(st->docks.size() == static_cast<size_t>(st->ndocks)); }
         if (lo) { CHECK((lo->docks == std::vector<int>{4, 9, 20})); CHECK(lo->docks.size() == static_cast<size_t>(lo->ndocks)); }
+    }
+    {   // mission hunt: a lost target never sends the ship home; stations of other sectors are not in area
+        for (AtkState s : {AS_APPROACH, AS_FIGHT, AS_RETURN})
+        {
+            AtkIn i = in(s, -1, 0); i.idle_mode = 1; i.hunt = true;
+            CHECK(atk_step(i).st == AS_IDLE);
+        }
+        AtkIn h = in(AS_APPROACH, -1, 0); h.idle_mode = 1;
+        CHECK(atk_step(h).st == AS_RETURN);
+        h.st = AS_FIGHT; CHECK(atk_step(h).st == AS_RETURN);
+        h.hunt = true; h.rung = RUNG_RETREAT; CHECK(atk_step(h).st == AS_RETREAT);
+        CHECK(atk_mission_hunting(true, AM_GO)); CHECK(atk_mission_hunting(true, AM_FIGHT));
+        CHECK(!atk_mission_hunting(true, AM_RETURN)); CHECK(!atk_mission_hunting(true, AM_DONE)); CHECK(!atk_mission_hunting(false, AM_FIGHT));
+        CHECK(atk_mission_step({AM_FIGHT, false, 16, false, false, false, false, false}) == AM_FIGHT);
+        CHECK(atk_mission_step({AM_FIGHT, true, 16, true, false, false, false, false}) == AM_FIGHT);
+        CHECK(atk_mission_step({AM_FIGHT, true, 0, false, false, false, false, false}) == AM_FIGHT);
+        CHECK(atk_mission_step({AM_FIGHT, true, 0, true, false, false, false, false}) == AM_RETURN);
+        CHECK(atk_mission_step({AM_FIGHT, true, 0, true, false, true, false, false}) == AM_DONE);
+        CHECK(atk_ready_skip(true, true, true, AM_RETURN));
+        CHECK(!atk_ready_skip(false, true, true, AM_RETURN)); CHECK(!atk_ready_skip(true, false, true, AM_RETURN)); CHECK(!atk_ready_skip(true, true, false, AM_RETURN));
+        CHECK(!atk_ready_skip(true, true, true, AM_DONE)); CHECK(!atk_ready_skip(true, true, true, AM_GO)); CHECK(!atk_ready_skip(true, true, true, AM_FIGHT));
+        CHECK(atk_mission_step({AM_RETURN, true, 0, true, false, false, true, true}) == AM_DONE);
+        CHECK(atk_mission_step({AM_RETURN, true, 0, true, false, false, false, true}) == AM_RETURN);
+        CHECK(!atk_area_margin_ok(789, 1903, true, 240000, false));
+        CHECK(atk_area_margin_ok(1903, 1903, false, 1e9, false));
+        CHECK(atk_area_margin_ok(789, 1903, true, 3000, false));
+        AtkRow r = row(5, 100); r.in_area = true; r.alive = true; r.hull = 10;
+        std::set<int> bl;
+        CHECK(std::string(atk_lost_why({r}, 9, bl)) == "no_row");
+        CHECK(std::string(atk_lost_why({r}, 5, bl)) == "pick");
+        bl.insert(5); CHECK(std::string(atk_lost_why({r}, 5, bl)) == "black"); bl.clear();
+        r.in_area = false; CHECK(std::string(atk_lost_why({r}, 5, bl)) == "area");
+        r.alive = false; CHECK(std::string(atk_lost_why({r}, 5, bl)) == "dead");
+    }
+    {   // always-on ATK log lines
+        CHECK(atk_arr_line(L"go", 7, 12, 3, false, 5, 4, 10, 2, 1, 1, 6, 2, 1234.9, 2, true, 2) ==
+              L"ATK go ship=7 want=12 self_sec=3 insec=0 secs=5 rc=4 rows=10 in_sector=2 ships=1 st=1 drop_area=6 drop_dead=2 near_m=1234 left=2 hold_ready=1 hold=cube");
+        CHECK(atk_arr_line(L"clear", 1, 2, 2, true, 0, 0, 0, 0, 0, 0, 0, 0, -1.0, 0, false, 0).find(L"near_m=-1 left=0 hold_ready=0 hold=none") != std::wstring::npos);
+        CHECK(atk_arr_line(L"arrive", 1, 2, 2, true, 0, 0, 0, 0, 0, 0, 0, 0, 5.0, 0, true, 1).find(L"hold=own") != std::wstring::npos);
+        AtkEn e; e.id = 42; e.esec = 12; e.hull = 900; e.ch[0] = 1; e.ch[1] = -2; e.ch[2] = 3; e.loc[0] = 1.25; e.loc[1] = -2; e.loc[2] = 0; e.rel[0] = 10; e.rel[1] = 20; e.rel[2] = -30; e.d_m = 37.9;
+        CHECK(atk_enemy_line(L"go", 7, e, 99) == L"ATK enemy ship=7 tag=go id=42 esec=12 ech=1,-2,3 loc=1.2,-2.0,0.0 rel_m=10.0,20.0,-30.0 d_m=37 hull=900 tick=99");
     }
     std::printf("test_attack: %d pass, %d fail\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

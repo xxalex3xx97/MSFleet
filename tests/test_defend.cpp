@@ -454,7 +454,7 @@ static void t_range_thr()
     CHECK(df_fight_thr(600, 25, 250, 450, 10) == 0);    // nose off: turn first
     CHECK(df_fight_thr(100, 90, 250, 450, 10) == -5);   // reverse any time
     CHECK(FIGHT_FACE_START_DEG == 3.0 && FIGHT_FACE_STOP_DEG == 1.5);
-    CHECK(FIGHT_RANGE_LO_M == 250.0 && FIGHT_RANGE_HI_M == 450.0 && FIGHT_THR_CAP == 10);
+    CHECK(FIGHT_RANGE_LO_M == 50.0 && FIGHT_RANGE_HI_M == 300.0 && FIGHT_THR_CAP == 10);
     CHECK(FIGHT_LEASH_STAY_M == 600.0);
 }
 
@@ -521,10 +521,10 @@ static void t_aim()
     NEAR(p.x, 300 + 100 * ts, 1e-9);
     p = lead_point(CbV3{0, 500, 0}, CbV3{30, 0, 0}, CbV3{}, 400, false, 2.5, &ts);   // convergence: |P + v t| ~= b t within 1 m
     NEAR(cb_len(p), 400 * ts, 1.0);
-    CHECK(DF_BULLET_MPS == 148.0 && DF_LEAD_T_MAX_S == 0.0);   // S3: fallback bullet 148 m/s, lead cap off by default (0 = no cap)
+    CHECK(DF_BULLET_MPS == 138.0 && DF_LEAD_T_MAX_S == 0.0);   // S3: fallback bullet 148 m/s, lead cap off by default (0 = no cap)
     // fire gate: angle to the lead point (explicit 2.5; the default is now 4.0)
     CHECK(df_fire_gate(2.5, 400, 2.5) && !df_fire_gate(2.6, 400, 2.5));
-    CHECK(DF_FIRE_GATE_DEG == 4.0 && df_fire_gate(4.0, 400) && !df_fire_gate(4.1, 400));
+    CHECK(DF_FIRE_GATE_DEG == 2.0 && df_fire_gate(2.0, 400) && !df_fire_gate(2.1, 400));
     CHECK(df_fire_gate(0.0, 700) && !df_fire_gate(0.0, 701));
     CHECK(df_fire_gate(4.0, 300, 5.0) && !df_fire_gate(4.0, 300, 2.5));
     CHECK(df_fire_gate(9.9, 100, 10.0) && !df_fire_gate(0.4, 800, 0.5));
@@ -977,7 +977,7 @@ static void t_fast()
     // the fast band drives the throttle: 300 m forward, 130 m holds, 100 m reverses
     CHECK(df_range_thr(300, 120, 250, 10) > 0); CHECK(df_range_thr(130, 120, 250, 10) == 0); CHECK(df_range_thr(100, 120, 250, 10) < 0);
     // reach
-    NEAR(df_reach_for(true, 300), 300, 1e-12); NEAR(df_reach_for(false, 300), 700, 1e-12); NEAR(df_reach_for(true), 300, 1e-12); NEAR(df_reach_for(true, 150), 150, 1e-12);
+    NEAR(df_reach_for(true, 300), 300, 1e-12); NEAR(df_reach_for(false, 300), 700, 1e-12); NEAR(df_reach_for(true), 600, 1e-12); NEAR(df_reach_for(true, 150), 150, 1e-12);
     // fast fire gate: raw only, no widening; hysteresis; reach
     CHECK(df_fire_decide_fast(true, false, 5.0, 200, 5.0, 300)); CHECK(!df_fire_decide_fast(true, false, 5.1, 200, 5.0, 300));
     CHECK(!df_fire_decide_fast(true, false, 7.0, 200, 5.0, 300));   // 1.5*gate would have opened it before
@@ -1109,7 +1109,7 @@ static void t_pass14()
         th[0].ang_deg = 0; th[1].ang_deg = 0; th[2].ang_deg = 0;
         CHECK(df_pick_nearest(th, -1, {}, 1e9) == 1);              // no angles: nearest
     }
-    CHECK(DF_FAST_LO_M == 250.0 && DF_FAST_HI_M == 350.0);   // pass 16: fast band default 250/350 (too close and the enemy flies away)
+    CHECK(DF_FAST_LO_M == 100.0 && DF_FAST_HI_M == 400.0);   // pass 16: fast band default 250/350 (too close and the enemy flies away)
 }
 
 // pass 15: damage-based hit estimate, closing thrust, strafe pause, bullet radius, no velocity inheritance
@@ -1357,7 +1357,7 @@ static void t_pass16()
         CHECK(df_fight_thr2(150, 0, lo, hi, 10, 300, true, 0) < 0);              // exception gone even without a minimum
     }
     // ---- constants ----
-    CHECK(DF_FAST_LO_M == 250.0 && DF_FAST_HI_M == 350.0 && DF_FAST_REACH_M == 300.0);
+    CHECK(DF_FAST_LO_M == 100.0 && DF_FAST_HI_M == 400.0 && DF_FAST_REACH_M == 600.0);
     CHECK(FIGHT_THR_REV_CAP_MIN == 3 && DF_MODEL_VMIN_MPS == 25.0 && DF_MODEL_ANG_DEG == 35.0 && DF_TURN_CAP_S == 1.5 && DF_HEADON_DEG == 10.0);
 }
 
@@ -1484,7 +1484,7 @@ static void t_s3_ballistics()
     // reach: range + target and bullet radii; no range -> DF_REACH_M
     NEAR(df_reach_learned(600.0, 12.0, 2.0), 614.0, 1e-9); NEAR(df_reach_learned(0.0, 12.0, 2.0), 700.0, 1e-9);
     NEAR(df_reach_for(false, 300.0, 614.0), 614.0, 1e-9); NEAR(df_reach_for(true, 300.0, 614.0), 300.0, 1e-9); NEAR(df_reach_for(true, 700.0, 614.0), 614.0, 1e-9);
-    NEAR(df_reach_for(false), 700.0, 1e-9); NEAR(df_reach_for(true), 300.0, 1e-9);
+    NEAR(df_reach_for(false), 700.0, 1e-9); NEAR(df_reach_for(true), 600.0, 1e-9);
     // shot period: learned TimeBetweenShots, else fallback
     NEAR(df_shot_period_s(0.2), 0.2, 1e-12); NEAR(df_shot_period_s(0.0), 0.223214, 1e-5);
     NEAR(df_est_shots(1.0, 7, 0.2), 35.0, 1e-9);
@@ -1828,6 +1828,13 @@ int main()
         CHECK(line_of(atk, "const bool idle_now =").find("s.rung != RUNG_RETREAT") != std::string::npos);   // F1: latched retreat is never idle
         CHECK(atk.find("hp >= ESC_RESUME_HULL_PCT && s.rung == RUNG_RETREAT) { s.rung = RUNG_CALM") != std::string::npos);   // F1: latch released once repaired
         CHECK(atk.find("\"Floating at home\"") != std::string::npos);   // F2: honest text
+        {   // BUG 6: docked in a return-to-dock RETURN skips the ready check; dock-job retry needs the real docked props
+            const size_t sk = atk.find("atk_ready_skip(docked, mis, want_dock, s.ms)"), er = atk.find("job_ensure_ready(sid, ship, dt, rt)");
+            CHECK(sk != std::string::npos && er != std::string::npos && sk < er);
+            CHECK(slurp("mods/MSFleet/mb_dockjob.hpp").find("j.retries >= 2 && alive(get_obj_prop(ship, STR(\"Dock\"))) && dprop_id != 0 && net_docked_at") != std::string::npos);
+            const std::vector<int> pk{79768, 79791};
+            CHECK(fl_must_leave_dock(true, false, false, 63836, pk)); CHECK(!fl_must_leave_dock(true, false, false, 79768, pk));
+        }
         CHECK(esc.find("if (dock_leave_tick(sid, ship, dt, true, L\"escort\", L\"idle\")) return; return;") == std::string::npos);   // F3: redundant return gone
         // escort / haul / actions call the shared leave check
         CHECK(count_of(esc, "dock_leave_tick(sid, ship") >= 1);

@@ -496,11 +496,17 @@ local function modalPick(i)
   if m.onPick then m.onPick(o.id, o) end
 end
 
--- ===== Sector Selector on the pooled Opt_Sec_1..26. a = {options={{id,text,cols={name,id,dist},ores={item keys},special}}, id (selected), empty, onPick(id, opt)} =====
+-- ===== Sector Selector on the pooled Opt_Sec_1..26. a = {options={{id,text,cols={name,id,km,risk,stations},ores={item keys},special}}, id (selected), empty, onPick(id, opt)}. Every role (fleet_ui openSectors, group_tabs Defend) uses it; specials carry cols={text,...} =====
 local function sectorClose()
   S.mgen = (S.mgen or 0) + 1
   S.smodal = nil
   setVis(w("Pnl_Sector"), 1)
+end
+-- risk colours (-1 unknown, 0 None, 1 Low, 2 Medium, 3 High) on the light D9D9D9 modal; hex -> linear RGB like ui_core C.col
+M.SEC_RISK_COL = {}
+for k, h in pairs({ [-1] = "555555", [0] = "2E6B2E", [1] = "8A6A00", [2] = "B8470F", [3] = "9B1C1C" }) do
+  local r, g, b = tonumber(h:sub(1, 2), 16) / 255, tonumber(h:sub(3, 4), 16) / 255, tonumber(h:sub(5, 6), 16) / 255
+  M.SEC_RISK_COL[k] = { R = r ^ 2.2, G = g ^ 2.2, B = b ^ 2.2, A = 1.0 }
 end
 local function sectorPaint()
   local m = S.smodal
@@ -511,15 +517,23 @@ local function sectorPaint()
   for i = 1, math.min(#matched, SN) do shown[i] = matched[i] end
   m.shown = shown
   local pending = false
+  local CH = LU.colChars("secsel")
   for i = 1, SN do
     local o = shown[i]
     local b = w("Opt_Sec_" .. i)
     if o then
       local cols, ores = o.cols or { o.text }, o.ores or {}
       setVis(w("Bdr_SecCur_" .. i), (m.id ~= nil and o.id == m.id) and 4 or 1)   -- never 0: a Visible border would swallow the click
-      setText(w("Txt_SecName_" .. i), cols[1] or o.text)
+      setText(w("Txt_SecName_" .. i), LU.ell(cols[1] or o.text, CH.name))
       setText(w("Txt_SecId_" .. i), cols[2] or "")
       setText(w("Txt_SecDist_" .. i), cols[3] or "")
+      local rt, rk0 = w("Txt_SecRisk_" .. i), o.risk or -1
+      setText(rt, cols[4] or "")
+      if m.riskTint[i] ~= rk0 and ok(rt) then
+        m.riskTint[i] = rk0
+        try("sec risk tint", function() rt:SetColorAndOpacity({ SpecifiedColor = M.SEC_RISK_COL[rk0] or M.SEC_RISK_COL[-1] }) end)
+      end
+      setText(w("Txt_SecSt_" .. i), LU.ell(cols[5] or "", CH.st))
       for k = 1, 6 do
         local im, rk, key = w("Img_SecOre_" .. i .. "_" .. k), i .. ":" .. k, ores[k]
         if key then
@@ -540,7 +554,7 @@ local function sectorPaint()
           setVis(im, 1)
         end
       end
-      setVis(w("Row_SecOres_" .. i), #ores > 0 and 0 or 1)
+      setVis(w("Row_SecOres_" .. i), (#ores > 0 or (cols[5] or "") ~= "") and 0 or 1)
       setVis(b, 0)
     else
       for k = 1, 6 do m.rowKey[i .. ":" .. k] = nil; setVis(w("Img_SecOre_" .. i .. "_" .. k), 1) end
@@ -556,6 +570,7 @@ local function sectorPaint()
   end
   local none = #shown == 0
   local msg = none and (#m.all == 0 and (m.empty or "Nothing to choose yet.") or "No match") or nil
+  if not none and #matched > SN then msg = "Showing " .. SN .. " of " .. #matched .. ". Type to search." end
   setText(w("Txt_SecEmpty"), msg or " ")
   setVis(w("Txt_SecEmpty"), msg and 0 or 2)
   setVis(w("Sz_SecList"), 0)
@@ -584,7 +599,7 @@ local function sectorSelect(a)
   holdReads()
   S.mgen = (S.mgen or 0) + 1   -- stops the other modal's watch
   if S.modal then S.modal = nil; setVis(w("Pnl_Modal"), 1) end
-  S.smodal = { all = a.options or {}, q = "", onPick = a.onPick, id = a.id, empty = a.empty, rowKey = {}, readAt = os.clock() + 0.7 }
+  S.smodal = { all = a.options or {}, q = "", onPick = a.onPick, id = a.id, empty = a.empty, rowKey = {}, riskTint = {}, readAt = os.clock() + 0.7 }
   pcall(function() w("Edt_SecSearch"):SetText(FText("")) end)   -- no keyboard focus
   local cap = 400
   pcall(function()

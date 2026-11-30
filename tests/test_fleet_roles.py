@@ -51,11 +51,13 @@ flush("defend_cmds")
 local st = fleet.stations()
 out("nst", #st)
 out("st1", st[1].id .. "|" .. st[1].name .. "|" .. st[1].docks .. "|" .. st[1].extent .. "|" .. table.concat(st[1].at, ","))
+out("sec1", st[1].sector)
+out("sec2", st[2].sector)
 '''
 
 ROLES = "2|Haul\n3|Attack\n4|Clean\n6|Defend\n"
 ESCORT = "5\n"
-STATIONS = "12|Alpha Base|3|1200|1,0,0,0\nxx|Bad Row|1|5|\n"
+STATIONS = "12|Alpha Base|3|1200|1,0,0,0|5,6|7\n13|Beta|2|900|1,0,0,0|5\nxx|Bad Row|1|5|\n"   # 12 = 7 cols (sector 7), 13 = 6 cols (sector nil)
 START = ["1|do:mine_start", "2|escort_on", "3|escort_on", "4|clean_on", "5|escort_on", "6|escort_on"]
 HOLD = ["1|mine_stop", "2|stop_all", "3|stop_all", "4|stop_all", "5|stop_all", "6|stop_all"]
 WANT = {
@@ -63,8 +65,10 @@ WANT = {
     "hold": ";".join(sorted(HOLD)),
     "attack_cmds": "7|escort_on",
     "defend_cmds": "8|escort_on",
-    "nst": "1",
+    "nst": "2",
     "st1": "12|Alpha Base|3|1200|1,0,0,0",
+    "sec1": "7",
+    "sec2": "nil",
 }
 ATTACK_ROW = "7|current|30|closest|30|hold|1|0|return|1|0|0|0\n"
 DEFEND_ROW = "8|station:12|15|25|30|closest|0|circle|2\n"

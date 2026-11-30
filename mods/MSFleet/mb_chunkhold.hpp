@@ -43,6 +43,7 @@ namespace
         int sys = 0;
         int32_t c[3] = {0, 0, 0};
         ULONGLONG set_ms = 0;
+        ULONGLONG cube_ms = 0;   // when the 27-chunk cube was set (a grow from own-only); a shrink keeps it
         bool forced[2] = {false, false};
         bool one = false;   // only the ship's own chunk (actor read), not the 27-chunk cube
     };
@@ -133,6 +134,8 @@ namespace
 
     void chunk_hold_target_clear(int sid) { g_ch_target.erase(sid); }
 
+    bool chunk_hold_has(int sid, unsigned bit) { const auto h = g_ch_why.find(sid); return h != g_ch_why.end() && (h->second & bit) != 0; }
+
     // WHAT: drops the ship's cube in MSCore and its record. Reasons (g_ch_why) and the target stay: the next update re-evaluates.
     void ch_release_cube(int sid)
     {
@@ -151,6 +154,107 @@ namespace
         g_ch_target.erase(sid);
         g_ch_why.erase(sid);
         ch_release_cube(sid);
+    }
+
+    // ---- attacker sweep cubes: ONE cube (radius 1) per owner id sweep_owner(sid, half, slot); MSCore refcounts per chunk, so a new ring is placed
+    //      before the previous half is released (no flap). v[h] = owner ids placed for ring parity h.
+    struct ChSweep { std::vector<int> v[2]; };
+    std::map<int, ChSweep> g_ch_sweep;
+
+    bool chunk_hold_sweep_active(int sid) { return g_ch_sweep.count(sid) != 0; }
+
+    bool chunk_hold_usable() { std::wstring why; return !g_ch.disabled && g_compat.usable(F_CHUNKHOLD) && ms_chunk_ok(why) && g_ms.chunk_hold2; }   // same test chunk_hold_scan_ready uses for its early true (+ chunk_hold2 the sweep needs)
+
+    void ch_sweep_release(int sid)
+    {
+        const auto it = g_ch_sweep.find(sid);
+        if (it == g_ch_sweep.end()) return;
+        for (int h = 0; h < 2; ++h) for (int o : it->second.v[h]) if (g_ms.chunk_release) g_ms.chunk_release(o);
+        g_ch_sweep.erase(it);
+        log_line(STR("CHUNKHOLD sweep_release ship=") + std::to_wstring(sid));
+    }
+
+    // WHAT: holds the cubes of ring k (sweep_ring_cubes over the sector box lo..hi, offsets from the centre chunk C) in system sys, then releases the other parity.
+    void ch_sweep_place(int sid, int sys, const int64_t C[3], int k, const int64_t lo[3], const int64_t hi[3])
+    {
+        std::wstring why;
+        if (g_ch.disabled || !g_compat.usable(F_CHUNKHOLD) || !ms_chunk_ok(why) || !g_ms.chunk_hold2) return;
+        const auto cubes = sweep_ring_cubes(k, lo, hi);
+        const int half = k & 1;
+        std::vector<int> placed;
+        for (size_t i = 0; i < cubes.size() && i < SWEEP_SLOTS; ++i)
+        {
+            const int owner = sweep_owner(sid, half, static_cast<int>(i));
+            const long long c3[3] = {C[0] + cubes[i][0], C[1] + cubes[i][1], C[2] + cubes[i][2]};
+            wchar_t e[256] = {0};
+            const int r = g_ms.chunk_hold2(owner, sys, c3, 1, e, 256);
+            if (r != 0) { placed.push_back(owner); continue; }
+            const std::wstring err = e;
+            if (err.find(L"disabled for this session") != std::wstring::npos || err.find(L"native") != std::wstring::npos)
+            {
+                g_ch.disabled = true;
+                g_ch.ships.clear();
+                log_line(STR("CHUNKHOLD disabled: ") + err);
+                break;
+            }
+            ch_log_throttled(STR("CHUNKHOLD sweep ") + err + STR(" ship=") + std::to_wstring(sid));   // cap: this cube is skipped, the ring retries
+        }
+        ChSweep& sw = g_ch_sweep[sid];
+        for (int o : sw.v[half]) if (std::find(placed.begin(), placed.end(), o) == placed.end() && g_ms.chunk_release) g_ms.chunk_release(o);   // old same-parity owners the new ring no longer uses
+        sw.v[half] = placed;
+        for (int o : sw.v[1 - half]) if (g_ms.chunk_release) g_ms.chunk_release(o);
+        sw.v[1 - half].clear();
+        log_line(STR("CHUNKHOLD sweep ship=") + std::to_wstring(sid) + STR(" ring=") + std::to_wstring(k) + STR(" cubes=") + std::to_wstring(placed.size()) +
+                 STR(" held=") + std::to_wstring(g_ch.ships.size()));
+    }
+
+    // ---- manual sector scan hold: radius-1 cubes over the whole sector box, owners SCAN_OWNER_BASE+i (no ship travel)
+    constexpr int SCAN_OWNER_BASE = 1200000000;
+    int g_ch_scan_n = 0;
+
+    void ch_scan_release()
+    {
+        const int n = g_ch_scan_n;
+        for (int i = 0; i < n; ++i) if (g_ms.chunk_release) g_ms.chunk_release(SCAN_OWNER_BASE + i);
+        g_ch_scan_n = 0;
+        if (n) log_line(STR("CHUNKHOLD scan released"));
+    }
+
+    bool ch_scan_held() { return g_ch_scan_n > 0; }
+
+    // WHAT: holds a cube for every offset covering the sector box (centre chunk C, half extents he). False = nothing held.
+    bool ch_scan_place(int sys, const int64_t C[3], const int64_t he[3])
+    {
+        std::wstring why;
+        if (g_ch.disabled || !g_compat.usable(F_CHUNKHOLD) || !ms_chunk_ok(why) || !g_ms.chunk_hold2) return false;
+        const int64_t lo[3] = {-he[0], -he[1], -he[2]};
+        const int kmax = sweep_kmax(lo, he);
+        std::vector<std::array<int, 3>> offs;
+        if (kmax < 1) offs.push_back({0, 0, 0});
+        for (int k = 1; k <= kmax && offs.size() < 512; ++k)
+            for (const auto& c : sweep_ring_cubes(k, lo, he)) { if (offs.size() >= 512) break; offs.push_back(c); }
+        ch_scan_release();
+        int n = 0;
+        for (size_t i = 0; i < offs.size(); ++i)
+        {
+            const long long c3[3] = {C[0] + offs[i][0], C[1] + offs[i][1], C[2] + offs[i][2]};
+            wchar_t e[256] = {0};
+            if (g_ms.chunk_hold2(SCAN_OWNER_BASE + static_cast<int>(i), sys, c3, 1, e, 256) != 0) { ++n; continue; }
+            const std::wstring err = e;
+            for (int j = 0; j < n; ++j) if (g_ms.chunk_release) g_ms.chunk_release(SCAN_OWNER_BASE + j);
+            g_ch_scan_n = 0;
+            log_line(STR("CHUNKHOLD scan fail ") + err);
+            if (err.find(L"disabled for this session") != std::wstring::npos || err.find(L"native") != std::wstring::npos)
+            {
+                g_ch.disabled = true;
+                g_ch.ships.clear();
+                log_line(STR("CHUNKHOLD disabled: ") + err);
+            }
+            return false;
+        }
+        g_ch_scan_n = n;
+        log_line(STR("CHUNKHOLD scan placed cubes=") + std::to_wstring(n));
+        return true;
     }
 
     void chunk_hold_update(int sid, UObject* ship, bool own_only, unsigned reason_bit)
@@ -212,14 +316,22 @@ namespace
         rec.sys = sys;
         rec.one = own_only;
         for (int i = 0; i < 3; ++i) rec.c[i] = c[i];
-        if (r == 1) rec.set_ms = GetTickCount64();
-        else if (old != g_ch.ships.end())
-        {
-            rec.set_ms = old->second.set_ms;   // unchanged: the settle timer and the passes of the earlier set stand
+        const ULONGLONG now = GetTickCount64();
+        const bool same_centre = old != g_ch.ships.end() && old->second.sys == sys && old->second.c[0] == c[0] && old->second.c[1] == c[1] && old->second.c[2] == c[2];
+        if (same_centre)
+        {   // grow (own -> cube) or shrink (cube -> own) on the same centre: the own chunk stays loaded, so its settle timer and passes stand; only a grow restarts the cube timer
+            rec.set_ms = fl_keep_settle(true, old->second.set_ms, now);
             rec.forced[0] = old->second.forced[0];
             rec.forced[1] = old->second.forced[1];
+            rec.cube_ms = (old->second.one && !own_only) ? now : old->second.cube_ms;
         }
-        else rec.forced[0] = rec.forced[1] = true;   // unchanged but not known here: no passes
+        else
+        {
+            if (r == 1) rec.set_ms = now;
+            else if (old != g_ch.ships.end()) { rec.set_ms = old->second.set_ms; rec.forced[0] = old->second.forced[0]; rec.forced[1] = old->second.forced[1]; }   // unchanged: the settle timer and the passes of the earlier set stand
+            else rec.forced[0] = rec.forced[1] = true;   // unchanged but not known here: no passes
+            rec.cube_ms = r == 1 ? now : (old != g_ch.ships.end() ? old->second.cube_ms : 0);
+        }
         g_ch.ships[sid] = rec;
     }
 
@@ -254,11 +366,27 @@ namespace
         }
     }
 
+    bool chunk_hold_has(int sid) { return g_ch.ships.find(sid) != g_ch.ships.end(); }
+
     // WHAT: true while the ship's cube was set less than CH_SETTLE_MS ago. The belt counters (CHECK empty_t, SEEK rng_t) do not count then.
     bool chunk_hold_settling(int sid)
     {
         const auto it = g_ch.ships.find(sid);
         return it != g_ch.ships.end() && GetTickCount64() - it->second.set_ms < CH_SETTLE_MS;
+    }
+
+    // WHAT: true when a sector scan for this ship may count: the hold exists and has settled, or the ship is inside the player zone (own streaming
+    //       covers it), or holds are impossible (nothing to wait for). false = the chunk may not be streamed yet, an empty scan proves nothing.
+    //       Unlike chunk_hold_settling, a ship with NO hold entry is not ready (needs the game, not unit-testable).
+    bool chunk_hold_scan_ready(int sid, UObject* ship, bool want_cube)
+    {
+        std::wstring why;
+        if (g_ch.disabled || !g_compat.usable(F_CHUNKHOLD) || !ms_chunk_ok(why)) return true;
+        const auto it = g_ch.ships.find(sid);
+        if (it != g_ch.ships.end()) { const ULONGLONG now = GetTickCount64(); return fl_scan_ready(true, it->second.one, want_cube, now - it->second.set_ms, now - it->second.cube_ms, CH_SETTLE_MS); }
+        int sys = 0, psys = 0; int64_t sch[3] = {0, 0, 0}, pch[3] = {0, 0, 0};
+        if (!ship_pos(ship, sys, sch) || !ch_player(psys, pch)) return false;
+        return sys == psys && chunk_cheb(sch, pch) <= CH_PLAYER_ZONE;
     }
 
     // WHAT: drops the mining reason of every ship not in sids (mining list changed). Attacker and travel reasons stay.
@@ -267,15 +395,20 @@ namespace
         std::vector<int> ids;
         for (const auto& p : g_ch_why) ids.push_back(p.first);
         for (int sid : ids) if (std::find(sids.begin(), sids.end(), sid) == sids.end()) chunk_hold_drop(sid, CHR_MINE);
+        std::vector<int> sw;
+        for (const auto& p : g_ch_sweep) sw.push_back(p.first);
+        for (int sid : sw) if (!alive(find_by_id(STR("DMSPlayerShipObject"), sid))) ch_sweep_release(sid);   // ship lost (an attacker's sweep outlives the mining list)
     }
 
     // WHAT: releases every hold of this mod. Dev Menu "Release all chunk holds", game exit, mod unload. MSCore releases only the owners given here.
     void chunk_hold_release_all()
     {
+        ch_scan_release();
         std::set<int> sids;
         for (const auto& p : g_ch.ships) sids.insert(p.first);
         for (const auto& p : g_ch_why) sids.insert(p.first);
         for (int sid : sids) ch_release_now(sid);
+        while (!g_ch_sweep.empty()) ch_sweep_release(g_ch_sweep.begin()->first);
         g_ch_why.clear();
         log_line(STR("CHUNKHOLD release_all ships=") + std::to_wstring(sids.size()));
     }
@@ -287,6 +420,7 @@ namespace
         std::set<int> sids;
         for (const auto& p : g_ch.ships) sids.insert(p.first);
         for (int sid : sids) ch_release_cube(sid);
+        while (!g_ch_sweep.empty()) ch_sweep_release(g_ch_sweep.begin()->first);
         log_line(STR("CHUNKHOLD refresh ships=") + std::to_wstring(sids.size()) + STR(" (reasons kept, holds re-set on the next tick)"));
     }
 
@@ -369,6 +503,9 @@ namespace
             const unsigned m = wi == g_ch_why.end() ? 0u : wi->second;
             if (!ch_travel_ok(find_by_id(STR("DMSPlayerShipObject"), sid)) || m == 0) ch_release_now(sid);
         }
+        std::vector<int> swp;
+        for (const auto& p : g_ch_sweep) swp.push_back(p.first);
+        for (int sid : swp) if (!ch_travel_ok(find_by_id(STR("DMSPlayerShipObject"), sid))) ch_sweep_release(sid);
         for (auto it = g_ch_why.begin(); it != g_ch_why.end();) it = it->second == 0 ? g_ch_why.erase(it) : std::next(it);
         chunk_stats_write();
     }

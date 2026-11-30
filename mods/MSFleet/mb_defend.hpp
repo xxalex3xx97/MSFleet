@@ -269,7 +269,7 @@ inline bool df_zone_out(bool prev_out, double d_escort_followed_m, double zone_m
 inline double df_zone_leash(DfStance st, double stay_m, double zone_m) { return st == DF_STAY ? std::min(stay_m, zone_m) : zone_m; }
 inline void df_black_add_s(std::map<int, double>& b, int id, double now_s, double dur_s) { b[id] = now_s + dur_s; }
 
-// ---- HARD RECALL (INI esc_recall_mult_x10, default 20 = 2.0 x zone; optional per-group FleetEscort.txt field): escort only ----
+// ---- HARD RECALL (INI esc_recall_mult_x10, default 12 = 1.2 x zone; optional per-group FleetEscort.txt field): escort only ----
 // Escort farther than mult * zone from the escorted ship: drop the attack/pursuit and fly straight back (follow). Wins over every fight state.
 // Hysteresis: once recalled stay recalled until the escort is back within 1.0 x zone of the escorted ship.
 inline bool df_recall(double d_followed_m, double zone_m, double mult, bool recalled)
@@ -356,7 +356,7 @@ constexpr double DF_RUN_IN_ANG_DEG = 60.0;  // ORBIT->IN only with the nose this
 constexpr double DF_AIM_HOLD_S = 1.5;       // nose within DF_AIM_DEG this long ends the IN leg
 constexpr double DF_RUN_MIN_OFF_M = 25.0;   // goal offset never shorter than this
 constexpr double DF_RUN_LEAD_S = 1.0;       // orbit goal is this many seconds of dps ahead of the escort bearing
-constexpr double DF_BULLET_MPS = 148.0;     // fallback bullet speed (6.667 m/frame x 22.4 tps); live value = learned (df_ballistics), INI esc_bullet_mps when it cannot be learned
+constexpr double DF_BULLET_MPS = 138.0;     // fallback bullet speed (6.667 m/frame x 22.4 tps); live value = learned (df_ballistics), INI esc_bullet_mps when it cannot be learned
 constexpr double DF_TPS_FALLBACK = 22.4;    // sim ticks per wall second until the rate is measured (MSCore_sim_rate)
 constexpr double DF_TPS_FRESH_S = 20.0;     // a measured rate older than this is stale (last good rate used)
 constexpr double DF_TPS_MIN = 5.0, DF_TPS_MAX = 90.0;   // a measured rate outside this is rejected
@@ -415,10 +415,10 @@ inline CbV3 df_captain_lead(CbV3 slot_off, CbV3 captain_vel_mps, double lookahea
 
 // ---- fight aim (lead point, fire gate, hit counters, range band by target size) ----
 constexpr double ESC_SHOT_PERIOD_S = 5.0 / DF_TPS_FALLBACK;   // fallback shot period: TimeBetweenShots 5 frames at the fallback 22.4 tps (live: df_shot_period_s)
-constexpr double DF_FIRE_GATE_DEG = 4.0;           // default INI esc_fire_gate_deg (was 2.5: too tight for a ship that is weaving)
+constexpr double DF_FIRE_GATE_DEG = 2.0;           // default INI esc_fire_gate_deg (was 2.5: too tight for a ship that is weaving)
 struct DfBand { double lo, hi; };
 constexpr double DF_SLOW_TARGET_MPS = 8.0;         // a target slower than this is also fired at on the raw angle
-constexpr double DF_DODGE_GATE_DEG = 5.0, DF_DODGE_ACCEL_MPS2 = 15.0, DF_DODGE_HI_M = 250.0;   // defaults INI esc_dodge_gate_deg / esc_dodge_accel_mps2; closer band edge for a dodging small target
+constexpr double DF_DODGE_GATE_DEG = 2.0, DF_DODGE_ACCEL_MPS2 = 15.0, DF_DODGE_HI_M = 250.0;   // defaults INI esc_dodge_gate_deg / esc_dodge_accel_mps2; closer band edge for a dodging small target
 // WHAT: lead solve, closed form (cb_aim): the bullet (speed bullet_mps) meets the target at the smallest t >= 0 with |rel + vr*t| = bullet_mps*t, vr = v_target (v_target - v_own when inherit).
 //       cap_s > 0: flight time capped to cap_s (manual). life_s > 0: bullet lifetime; UNCAPPED flight time over it -> beyond, ok = false, aim = rel + vr * life_s (farthest reachable point on the path). The cap only limits the aim look-ahead, reach is physics.
 //       No solution (target outruns the bullet): t = min(|rel| / bullet, life_s or DF_LEAD_SANE_MAX_S), aim = rel + vr * t, ok = false, beyond = true (held lead, never raw). life_s = 0: a found solution is bounded to DF_LEAD_SANE_MAX_S. bullet <= 0 or zero rel: aim = rel, t = 0, ok = true.
@@ -474,7 +474,7 @@ inline CbV3 df_lead_vel(CbV3 v, double vmax_mps, bool* unreliable = nullptr)
     return (s > vmax_mps && s > 1e-9) ? cb_mul(v, vmax_mps / s) : v;
 }
 // ---- fast-target class (pass 12 log analysis: the straight-line lead is wrong on a dasher, aim at the current position) ----
-constexpr double DF_FAST_V_MPS = 100.0, DF_FAST_REACH_M = 300.0, DF_FAST_LO_M = 250.0, DF_FAST_HI_M = 350.0;   // defaults INI esc_fast_v_mps / esc_fast_reach_m / esc_fight_range_fast_lo_m / _hi_m
+constexpr double DF_FAST_V_MPS = 100.0, DF_FAST_REACH_M = 600.0, DF_FAST_LO_M = 100.0, DF_FAST_HI_M = 400.0;   // defaults INI esc_fast_v_mps / esc_fast_reach_m / esc_fight_range_fast_lo_m / _hi_m
 // WHAT: fast target = |v| above fast_v_mps or dodging.
 inline bool df_fast(double vmag_mps, bool dodge, double fast_v_mps = DF_FAST_V_MPS) { return dodge || vmag_mps > fast_v_mps; }
 // WHAT: aim point relative to the escort = lead_point (flight time clamped to t_max). Pass 16: NO raw-aim policy for fast targets / |v| > vmax / beyond the cap (a dasher aimed at its raw position can never be hit); fast and vmax_mps are kept for the call shape only (unused). The velocity comes from enemy_predict. *t_out = flight time used. Raw only for bullet <= 0 or rel = 0.
@@ -739,7 +739,7 @@ inline void df_strafe_step(DfStrafe& st, double dt, int sid, int& right, int& up
 
 // ---- fight movement: the escort always faces the target; position is held with Throttle (forward / 0 / reverse) + the strafe weave ----
 constexpr double FIGHT_FACE_START_DEG = 3.0, FIGHT_FACE_STOP_DEG = 1.5;   // face job: restart above START, keep while above STOP (START/STOP only apply when esc_fight_face_quick=0)
-constexpr double FIGHT_RANGE_LO_M = 250.0, FIGHT_RANGE_HI_M = 450.0;      // default range band (INI esc_fight_range_lo_m / hi_m)
+constexpr double FIGHT_RANGE_LO_M = 50.0, FIGHT_RANGE_HI_M = 300.0;      // default range band (INI esc_fight_range_lo_m / hi_m)
 constexpr int FIGHT_THR_CAP = 10, FIGHT_THR_REV_CAP = 5;                  // forward / reverse Throttle step cap
 constexpr double FIGHT_THR_FWD_ANG_DEG = 20.0;                            // forward thrust only with the nose this close to the target
 constexpr double FIGHT_THR_GAP_S = 0.1;                                   // Throttle changes at most this often

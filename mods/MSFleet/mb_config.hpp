@@ -291,9 +291,9 @@ namespace
                 struct Mig { const char* key; const char* old; const char* now; };
                 static const Mig MIGS[] = {
                     {"escort_gap_s", "4", "1"}, {"esc_turn_rate_pct", "150", "300"}, {"esc_turn_rate_pct", "200", "300"},
-                    {"esc_lead_t_max_s", "0.7", "0"}, {"esc_lead_t_max_s", "1.2", "0"}, {"esc_lead_t_max_s", "1.5", "0"}, {"esc_lead_t_max_s", "2.5", "0"}, {"esc_bullet_mps", "400", "148"}, {"esc_fire_gate_deg", "2.5", "4.0"},
-                    {"esc_fight_range_fast_lo_m", "120", "250"}, {"esc_fight_range_fast_lo_m", "200", "250"}, {"esc_fight_range_fast_hi_m", "250", "350"}, {"esc_fight_range_fast_hi_m", "300", "350"},
-                    {"esc_fight_range_small_lo_m", "150", "250"},
+                    {"esc_lead_t_max_s", "0.7", "0"}, {"esc_lead_t_max_s", "1.2", "0"}, {"esc_lead_t_max_s", "1.5", "0"}, {"esc_lead_t_max_s", "2.5", "0"}, {"esc_bullet_mps", "400", "138"}, {"esc_fire_gate_deg", "2.5", "2.0"},
+                    {"esc_fight_range_fast_lo_m", "120", "100"}, {"esc_fight_range_fast_lo_m", "200", "100"}, {"esc_fight_range_fast_hi_m", "250", "400"}, {"esc_fight_range_fast_hi_m", "300", "400"},
+                    {"esc_fight_range_small_lo_m", "150", "50"},
                 };
                 try
                 {
@@ -334,15 +334,15 @@ namespace
             ensure_key("flee_on_target", "1", "flee_on_target: 1 = a ship targeted by a hostile or in combat flees to a dock like after a hull hit (global only)");
             ensure_key("path_clearance_m", "4", "path_clearance_m: clear-path check clearance in m beyond the rock block radius, 0-100 (global only)");
             ensure_key("bubble_clearance_m", "6", "bubble_clearance_m: bubble reflex clearance in m beyond ship radius + rock block radius, 0-100 (global only)");
-            ensure_key("flee_target_range_km", "5", "flee_target_range_km: flee trigger range in km for hostile targeters, 1-100 (global only)");
+            ensure_key("flee_target_range_km", "2", "flee_target_range_km: flee trigger range in km for hostile targeters, 1-100 (global only)");
             ensure_key("flee_resume", "1", "flee_resume: 1 = a pool miner that fled and docked resumes once repaired and calm, 0 = stays stopped (global only)");
-            ensure_key("flee_resume_calm_s", "120", "flee_resume_calm_s: seconds calm before the flee resume, 1-3600 (global only)");
+            ensure_key("flee_resume_calm_s", "60", "flee_resume_calm_s: seconds calm before the flee resume, 1-3600 (global only)");
             ensure_key("low_power_return", "1", "low_power_return: 1 = low power for 10 s while flying or mining sends the ship to dock like fuel low, 0 = off (global only)");
             ensure_key("reactor_auto_input", "1", "reactor_auto_input: 1 = reactors of active mining ships get bAutoInputFuel on, 0 = off (global only)");
             ensure_key("fleet_station_names", "1", "fleet_station_names: 1 = docks.txt gets the station id and name (station walk at most every 60 s), 0 = never walk stations (global only)");
             ensure_key("escort_on", "1", "escort_on: 1 = ships in a FleetEscort group keep their distance from the target, 0 = off (global only)");
             ensure_key("auto_start_on_load", "1", "auto_start_on_load: 1 = on game/save load every ship of every role starts once as if Start was pressed, 0 = off (global only)");
-            ensure_key("escort_band_m", "60", "escort_band_m: metres of slack around the keep distance before an escort moves, 10-500 (global only)");
+            ensure_key("escort_band_m", "50", "escort_band_m: metres of slack around the keep distance before an escort moves, 10-500 (global only)");
             ensure_key("escort_gap_s", "1", "escort_gap_s: minimum seconds between escort move restarts, 1-30 (global only)");
             ensure_key("escort_fight_leash_m", "1200", "escort_fight_leash_m: fight leash, max metres from the captain, 100-5000 (global only)");
             ensure_key("escort_follow", "1", "escort_follow: 1 = escorts warp after a target in another system or sector, 0 = off (global only)");
@@ -361,40 +361,40 @@ namespace
             ensure_key("esc_friendly_hold", "1", "esc_friendly_hold: ships do not fire while a friendly ship is in the line of fire, 0-1 (global only)");
             ensure_key("fight_los_hold", "1", "fight_los_hold: ships do not fire while a rock blocks the line to the target; they turn to another approach angle until clear, 0-1 (global only)");
             ensure_key("fight_los_timeout_s", "45", "fight_los_timeout_s: a line-of-fire block lasting this many seconds with every approach angle tried blacklists the target (enemy inside a rock), 0 = never (global only)");
-            ensure_key("esc_fight_range_lo_m", "250", "esc_fight_range_lo_m: fight range band low edge in metres (reverse below), 50-2000 (global only)");
-            ensure_key("esc_fight_range_hi_m", "450", "esc_fight_range_hi_m: fight range band high edge in metres (forward above), 50-2000, at least lo+50 (global only)");
-            ensure_key("esc_bullet_mps", "148", "esc_bullet_mps: FALLBACK bullet speed m/s (learned live otherwise: weapon speed per frame x measured sim ticks/s), 100-2000 (global only)");
+            ensure_key("esc_fight_range_lo_m", "50", "esc_fight_range_lo_m: fight range band low edge in metres (reverse below), 50-2000 (global only)");
+            ensure_key("esc_fight_range_hi_m", "300", "esc_fight_range_hi_m: fight range band high edge in metres (forward above), 50-2000, at least lo+50 (global only)");
+            ensure_key("esc_bullet_mps", "138", "esc_bullet_mps: FALLBACK bullet speed m/s (learned live otherwise: weapon speed per frame x measured sim ticks/s), 100-2000 (global only)");
             ensure_key("esc_bullet_learn", "1", "esc_bullet_learn: 1 = bullet speed learned live (weapon speed x measured sim rate), 0 = always use esc_bullet_mps");
-            ensure_key("esc_lead_sweep_pct", "25", "esc_lead_sweep_pct: aim past the true lead by this % of the lead offset while the nose is off target (sweep), 0 = off, 0-100 (global only)");
+            ensure_key("esc_lead_sweep_pct", "15", "esc_lead_sweep_pct: aim past the true lead by this % of the lead offset while the nose is off target (sweep), 0 = off, 0-100 (global only)");
             ensure_key("esc_lead_on", "1", "esc_lead_on: 1 = aim at the lead point (target position + velocity * flight time), 0 = raw target, 0-1 (global only)");
-            ensure_key("esc_fire_gate_deg", "4.0", "esc_fire_gate_deg: fire only with the nose within this many degrees of the lead point (keeps firing below 2x this), 0.5-10, constant for every target size (global only)");
+            ensure_key("esc_fire_gate_deg", "2.0", "esc_fire_gate_deg: fire only with the nose within this many degrees of the lead point (keeps firing below 2x this), 0.5-10, constant for every target size (global only)");
             ensure_key("esc_target_sticky_m", "800", "esc_target_sticky_m: the current fight target is kept until it dies, is blacklisted or is farther than this many metres, 300-3000 (global only)");
             ensure_key("esc_defend_zone_m", "3000", "esc_defend_zone_m: HARD defend zone in metres around the ESCORTED ship: the escort only fights targets inside it and breaks off (flies back to its slot) when it gets farther than this from the escorted ship, 500-20000 (global only)");
-            ensure_key("esc_recall_mult_x10", "20", "esc_recall_mult_x10: HARD recall in tenths of the defend zone: an escort farther than this from the escorted ship (20 = 2.0 x esc_defend_zone_m = 6 km at the default zone) drops the attack and flies straight back; it stays in follow mode until back within 1.0 x the zone, 12-50 (global; a FleetEscort.txt group field can override)");
+            ensure_key("esc_recall_mult_x10", "12", "esc_recall_mult_x10: HARD recall in tenths of the defend zone: an escort farther than this from the escorted ship (20 = 2.0 x esc_defend_zone_m = 6 km at the default zone) drops the attack and flies straight back; it stays in follow mode until back within 1.0 x the zone, 12-50 (global; a FleetEscort.txt group field can override)");
             ensure_key("esc_zone_blacklist_s", "30", "esc_zone_blacklist_s: seconds a target is ignored after the escort broke off because of the zone, 5-300 (global only)");
             ensure_key("esc_lead_t_max_s", "0", "esc_lead_t_max_s: optional manual cap on the lead flight time in seconds, 0 = off (the lead looks ahead the full bullet flight time, limited by the bullet lifetime), 0-10 (global only)");
             ensure_key("esc_fast_v_mps", "100", "esc_fast_v_mps: target speed (m/s) above this (or dodging) = fast target: raw aim, fast range band and reach, 30-400 (global only)");
-            ensure_key("esc_fight_range_fast_lo_m", "250", "esc_fight_range_fast_lo_m: fight range band low edge vs fast targets in metres, 50-2000; the default pair 250/350 follows esc_fight_dist_m (global only)");
-            ensure_key("esc_fight_range_fast_hi_m", "350", "esc_fight_range_fast_hi_m: fight range band high edge vs fast targets in metres, 50-2000, at least lo+50 (global only)");
+            ensure_key("esc_fight_range_fast_lo_m", "100", "esc_fight_range_fast_lo_m: fight range band low edge vs fast targets in metres, 50-2000; default 100/400 (global only)");
+            ensure_key("esc_fight_range_fast_hi_m", "400", "esc_fight_range_fast_hi_m: fight range band high edge vs fast targets in metres, 50-2000, at least lo+50 (global only)");
             ensure_key("esc_fight_dist_m", "300", "esc_fight_dist_m: preferred fight distance in metres, centre of the small and fast bands (pref-50..pref+50 unless those keys are overridden), 150-1500 (global only)");
-            ensure_key("esc_min_dist_m", "250", "esc_min_dist_m: never approach a living target closer than this (m): closer = reverse, no forward thrust, 100-1000 (global only)");
+            ensure_key("esc_min_dist_m", "100", "esc_min_dist_m: never approach a living target closer than this (m): closer = reverse, no forward thrust, 100-1000 (global only)");
             ensure_key("esc_dodge_when_hit", "1", "esc_dodge_when_hit: 1 = strafe weave only after this ship or its group lost hull / shield, 0 = always weave, 0-1 (global only)");
             ensure_key("esc_weave_after_hit_s", "4", "esc_weave_after_hit_s: seconds the weave stays on after the last hull / shield drop, 1-30 (global only)");
-            ensure_key("esc_fast_reach_m", "300", "esc_fast_reach_m: fire reach vs fast targets in metres, 100-700 (global only)");
-            ensure_key("esc_target_radius_m", "12", "esc_target_radius_m: assumed target radius in metres for the distance-scaled fire gate atan(radius/d), 3-60 (global only)");
+            ensure_key("esc_fast_reach_m", "600", "esc_fast_reach_m: fire reach vs fast targets in metres, 100-700 (global only)");
+            ensure_key("esc_target_radius_m", "3", "esc_target_radius_m: assumed target radius in metres for the distance-scaled fire gate atan(radius/d), 3-60 (global only)");
             ensure_key("esc_bullet_radius_m", "2", "esc_bullet_radius_m: bullet radius in metres added to the target radius in the fire gate atan((target+bullet)/d), 0-10 (global only)");
-            ensure_key("esc_spray_gate_deg", "10.0", "esc_spray_gate_deg: wide fire gate in degrees when the target is closer than 200 m or fast, 2-20 (global only)");
-            ensure_key("esc_dodge_gate_deg", "5.0", "esc_dodge_gate_deg: fire gate in degrees while the target dodges, 0.5-20 (global only)");
+            ensure_key("esc_spray_gate_deg", "5.0", "esc_spray_gate_deg: wide fire gate in degrees when the target is closer than 200 m or fast, 2-20 (global only)");
+            ensure_key("esc_dodge_gate_deg", "2.0", "esc_dodge_gate_deg: fire gate in degrees while the target dodges, 0.5-20 (global only)");
             ensure_key("esc_dodge_accel_mps2", "15", "esc_dodge_accel_mps2: target acceleration in m/s^2 above which it counts as dodging, 1-200 (global only)");
             ensure_key("esc_fight_face_quick", "1", "esc_fight_face_quick: 1 = the fight face job uses the quick profile (esc_turn_rate_pct applies), 0-1 (global only)");
-            ensure_key("esc_fight_range_small_lo_m", "250", "esc_fight_range_small_lo_m: fight range band low edge vs small targets in metres, 50-2000 (global only)");
-            ensure_key("esc_fight_range_small_hi_m", "350", "esc_fight_range_small_hi_m: fight range band high edge vs small targets in metres, 50-2000, at least lo+50 (global only)");
+            ensure_key("esc_fight_range_small_lo_m", "50", "esc_fight_range_small_lo_m: fight range band low edge vs small targets in metres, 50-2000 (global only)");
+            ensure_key("esc_fight_range_small_hi_m", "300", "esc_fight_range_small_hi_m: fight range band high edge vs small targets in metres, 50-2000, at least lo+50 (global only)");
             ensure_key("esc_strafe_aim_hold", "1", "esc_strafe_aim_hold: 1 = start no new strafe phase while the lead error is above 2x the fire gate, 0-1 (global only)");
             ensure_key("esc_overshoot_m", "10", "esc_overshoot_m: quick drive metres past the goal tolerated, 0-100 (global only)");
             ensure_key("atk_on", "1", "atk_on: 1 = attack engine on, 0 = off (global only)");
             ensure_key("atk_engage_m", "1500", "atk_engage_m: attack engage distance in metres, 200-20000 (global only)");
             ensure_key("atk_stations", "1", "atk_stations: ships attack enemy stations (attackers hunt them; defenders and escorts only shoot one already in weapon reach), 0-1 (global only)");
-            ensure_key("atk_station_finish_pct", "25", "atk_station_finish_pct: a station at or below this percent of its max hull is shot by all ships in reach, ships ignored, 0 = off, 0-100 (global only)");
+            ensure_key("atk_station_finish_pct", "50", "atk_station_finish_pct: a station at or below this percent of its max hull is shot by all ships in reach, ships ignored, 0 = off, 0-100 (global only)");
             ensure_key("atk_protect_m", "1500", "atk_protect_m: attack protect radius in metres, 200-20000 (global only)");
             ensure_key("atk_warp_min_m", "6000", "atk_warp_min_m: attack warps only beyond this distance in metres, 1000-100000 (global only)");
             ensure_key("atk_big_ratio_pct", "150", "atk_big_ratio_pct: a target counts as big above this % of our strength, 50-1000 (global only)");
@@ -484,15 +484,15 @@ namespace
             if (kv.count("flee_on_target")) nc.flee_on_target = to_int(kv["flee_on_target"], 1) != 0 ? 1 : 0;
             if (kv.count("path_clearance_m")) nc.path_clearance_m = std::clamp(to_int(kv["path_clearance_m"], 4), 0, 100);
             if (kv.count("bubble_clearance_m")) nc.bubble_clearance_m = std::clamp(to_int(kv["bubble_clearance_m"], 6), 0, 100);
-            if (kv.count("flee_target_range_km")) nc.flee_target_range_km = std::clamp(to_int(kv["flee_target_range_km"], 5), 1, 100);
+            if (kv.count("flee_target_range_km")) nc.flee_target_range_km = std::clamp(to_int(kv["flee_target_range_km"], 2), 1, 100);
             if (kv.count("flee_resume")) nc.flee_resume = std::clamp(to_int(kv["flee_resume"], 1), 0, 1);
-            if (kv.count("flee_resume_calm_s")) nc.flee_resume_calm_s = std::clamp(to_int(kv["flee_resume_calm_s"], 120), 1, 3600);
+            if (kv.count("flee_resume_calm_s")) nc.flee_resume_calm_s = std::clamp(to_int(kv["flee_resume_calm_s"], 60), 1, 3600);
             if (kv.count("low_power_return"))nc.low_power_return = std::clamp(to_int(kv["low_power_return"], 1), 0, 1);
             if (kv.count("reactor_auto_input")) nc.reactor_auto_input = std::clamp(to_int(kv["reactor_auto_input"], 1), 0, 1);
             if (kv.count("fleet_station_names")) nc.fleet_station_names = std::clamp(to_int(kv["fleet_station_names"], 1), 0, 1);
             if (kv.count("escort_on")) nc.escort_on = std::clamp(to_int(kv["escort_on"], 1), 0, 1);
             if (kv.count("auto_start_on_load")) nc.auto_start_on_load = std::clamp(to_int(kv["auto_start_on_load"], 1), 0, 1);
-            if (kv.count("escort_band_m")) nc.escort_band_m = std::clamp(to_int(kv["escort_band_m"], 60), 10, 500);
+            if (kv.count("escort_band_m")) nc.escort_band_m = std::clamp(to_int(kv["escort_band_m"], 50), 10, 500);
             if (kv.count("escort_gap_s")) { nc.escort_gap_s = std::clamp(to_int(kv["escort_gap_s"], 1), 1, 30); }
             if (kv.count("escort_fight_leash_m")) nc.escort_fight_leash_m = std::clamp(to_int(kv["escort_fight_leash_m"], 1200), 100, 5000);
             if (kv.count("escort_follow")) nc.escort_follow = std::clamp(to_int(kv["escort_follow"], 1), 0, 1);
@@ -510,37 +510,37 @@ namespace
             if (kv.count("esc_friendly_hold")) nc.esc_friendly_hold = std::clamp(to_int(kv["esc_friendly_hold"], 1), 0, 1);
             if (kv.count("fight_los_hold")) nc.fight_los_hold = std::clamp(to_int(kv["fight_los_hold"], 1), 0, 1);
             if (kv.count("fight_los_timeout_s")) nc.fight_los_timeout_s = std::clamp(to_int(kv["fight_los_timeout_s"], 45), 0, 3600);
-            if (kv.count("esc_fight_range_lo_m")) nc.esc_fight_range_lo_m = std::clamp(to_int(kv["esc_fight_range_lo_m"], 250), 50, 2000);
-            if (kv.count("esc_fight_range_hi_m")) nc.esc_fight_range_hi_m = std::clamp(to_int(kv["esc_fight_range_hi_m"], 450), 50, 2000);
+            if (kv.count("esc_fight_range_lo_m")) nc.esc_fight_range_lo_m = std::clamp(to_int(kv["esc_fight_range_lo_m"], 50), 50, 2000);
+            if (kv.count("esc_fight_range_hi_m")) nc.esc_fight_range_hi_m = std::clamp(to_int(kv["esc_fight_range_hi_m"], 300), 50, 2000);
             if (nc.esc_fight_range_hi_m < nc.esc_fight_range_lo_m + 50) nc.esc_fight_range_hi_m = nc.esc_fight_range_lo_m + 50;
             if (kv.count("esc_turn_rate_pct")) { nc.esc_turn_rate_pct = std::clamp(to_int(kv["esc_turn_rate_pct"], 300), 100, 400); }
-            if (kv.count("esc_bullet_mps")) nc.esc_bullet_mps = std::clamp(to_int(kv["esc_bullet_mps"], 148), 100, 2000);
+            if (kv.count("esc_bullet_mps")) nc.esc_bullet_mps = std::clamp(to_int(kv["esc_bullet_mps"], 138), 100, 2000);
             if (kv.count("esc_bullet_learn")) nc.esc_bullet_learn = std::clamp(to_int(kv["esc_bullet_learn"], 1), 0, 1);
-            if (kv.count("esc_lead_sweep_pct")) nc.esc_lead_sweep_pct = std::clamp(to_int(kv["esc_lead_sweep_pct"], 25), 0, 100);
+            if (kv.count("esc_lead_sweep_pct")) nc.esc_lead_sweep_pct = std::clamp(to_int(kv["esc_lead_sweep_pct"], 15), 0, 100);
             if (kv.count("esc_target_sticky_m")) nc.esc_target_sticky_m = std::clamp(to_int(kv["esc_target_sticky_m"], 800), 300, 3000);
             if (kv.count("esc_defend_zone_m")) nc.esc_defend_zone_m = std::clamp(to_int(kv["esc_defend_zone_m"], 3000), 500, 20000);
-            if (kv.count("esc_recall_mult_x10")) nc.esc_recall_mult_x10 = std::clamp(to_int(kv["esc_recall_mult_x10"], 20), 12, 50);
+            if (kv.count("esc_recall_mult_x10")) nc.esc_recall_mult_x10 = std::clamp(to_int(kv["esc_recall_mult_x10"], 12), 12, 50);
             if (kv.count("esc_zone_blacklist_s")) nc.esc_zone_blacklist_s = std::clamp(to_int(kv["esc_zone_blacklist_s"], 30), 5, 300);
             if (kv.count("esc_fast_v_mps")) nc.esc_fast_v_mps = std::clamp(to_int(kv["esc_fast_v_mps"], 100), 30, 400);
             if (kv.count("esc_fight_dist_m")) nc.esc_fight_dist_m = std::clamp(to_int(kv["esc_fight_dist_m"], 300), 150, 1500);
-            if (kv.count("esc_min_dist_m")) nc.esc_min_dist_m = std::clamp(to_int(kv["esc_min_dist_m"], 250), 100, 1000);
+            if (kv.count("esc_min_dist_m")) nc.esc_min_dist_m = std::clamp(to_int(kv["esc_min_dist_m"], 100), 100, 1000);
             if (kv.count("esc_dodge_when_hit")) nc.esc_dodge_when_hit = std::clamp(to_int(kv["esc_dodge_when_hit"], 1), 0, 1);
             if (kv.count("esc_weave_after_hit_s")) nc.esc_weave_after_hit_s = std::clamp(to_int(kv["esc_weave_after_hit_s"], 4), 1, 30);
-            if (kv.count("esc_fast_reach_m")) nc.esc_fast_reach_m = std::clamp(to_int(kv["esc_fast_reach_m"], 300), 100, 700);
-            if (kv.count("esc_target_radius_m")) nc.esc_target_radius_m = std::clamp(to_int(kv["esc_target_radius_m"], 12), 3, 60);
+            if (kv.count("esc_fast_reach_m")) nc.esc_fast_reach_m = std::clamp(to_int(kv["esc_fast_reach_m"], 600), 100, 700);
+            if (kv.count("esc_target_radius_m")) nc.esc_target_radius_m = std::clamp(to_int(kv["esc_target_radius_m"], 3), 3, 60);
             if (kv.count("esc_bullet_radius_m")) nc.esc_bullet_radius_m = std::clamp(to_int(kv["esc_bullet_radius_m"], 2), 0, 10);
-            if (kv.count("esc_spray_gate_deg")) { char* e = nullptr; const double g = std::strtod(kv["esc_spray_gate_deg"].c_str(), &e); nc.esc_spray_gate_deg = std::clamp(e != kv["esc_spray_gate_deg"].c_str() ? g : 10.0, 2.0, 20.0); }
-            if (kv.count("esc_fight_range_fast_lo_m")) nc.esc_fight_range_fast_lo_m = std::clamp(to_int(kv["esc_fight_range_fast_lo_m"], 250), 50, 2000);
-            if (kv.count("esc_fight_range_fast_hi_m")) nc.esc_fight_range_fast_hi_m = std::clamp(to_int(kv["esc_fight_range_fast_hi_m"], 350), 50, 2000);
+            if (kv.count("esc_spray_gate_deg")) { char* e = nullptr; const double g = std::strtod(kv["esc_spray_gate_deg"].c_str(), &e); nc.esc_spray_gate_deg = std::clamp(e != kv["esc_spray_gate_deg"].c_str() ? g : 5.0, 2.0, 20.0); }
+            if (kv.count("esc_fight_range_fast_lo_m")) nc.esc_fight_range_fast_lo_m = std::clamp(to_int(kv["esc_fight_range_fast_lo_m"], 100), 50, 2000);
+            if (kv.count("esc_fight_range_fast_hi_m")) nc.esc_fight_range_fast_hi_m = std::clamp(to_int(kv["esc_fight_range_fast_hi_m"], 400), 50, 2000);
             if (nc.esc_fight_range_fast_hi_m < nc.esc_fight_range_fast_lo_m + 50) nc.esc_fight_range_fast_hi_m = nc.esc_fight_range_fast_lo_m + 50;
             if (kv.count("esc_lead_t_max_s")) { char* e = nullptr; const double g = std::strtod(kv["esc_lead_t_max_s"].c_str(), &e); nc.esc_lead_t_max_s = std::clamp(e != kv["esc_lead_t_max_s"].c_str() ? g : 0.0, 0.0, 10.0); }
             if (kv.count("esc_lead_on")) nc.esc_lead_on = std::clamp(to_int(kv["esc_lead_on"], 1), 0, 1);
-            if (kv.count("esc_fire_gate_deg")) { char* e = nullptr; const double g = std::strtod(kv["esc_fire_gate_deg"].c_str(), &e); nc.esc_fire_gate_deg = std::clamp(e != kv["esc_fire_gate_deg"].c_str() ? g : 4.0, 0.5, 10.0); }
-            if (kv.count("esc_dodge_gate_deg")) { char* e = nullptr; const double g = std::strtod(kv["esc_dodge_gate_deg"].c_str(), &e); nc.esc_dodge_gate_deg = std::clamp(e != kv["esc_dodge_gate_deg"].c_str() ? g : 5.0, 0.5, 20.0); }
+            if (kv.count("esc_fire_gate_deg")) { char* e = nullptr; const double g = std::strtod(kv["esc_fire_gate_deg"].c_str(), &e); nc.esc_fire_gate_deg = std::clamp(e != kv["esc_fire_gate_deg"].c_str() ? g : 2.0, 0.5, 10.0); }
+            if (kv.count("esc_dodge_gate_deg")) { char* e = nullptr; const double g = std::strtod(kv["esc_dodge_gate_deg"].c_str(), &e); nc.esc_dodge_gate_deg = std::clamp(e != kv["esc_dodge_gate_deg"].c_str() ? g : 2.0, 0.5, 20.0); }
             if (kv.count("esc_dodge_accel_mps2")) nc.esc_dodge_accel_mps2 = std::clamp(to_int(kv["esc_dodge_accel_mps2"], 15), 1, 200);
             if (kv.count("esc_fight_face_quick")) nc.esc_fight_face_quick = std::clamp(to_int(kv["esc_fight_face_quick"], 1), 0, 1);
-            if (kv.count("esc_fight_range_small_lo_m")) nc.esc_fight_range_small_lo_m = std::clamp(to_int(kv["esc_fight_range_small_lo_m"], 250), 50, 2000);
-            if (kv.count("esc_fight_range_small_hi_m")) nc.esc_fight_range_small_hi_m = std::clamp(to_int(kv["esc_fight_range_small_hi_m"], 350), 50, 2000);
+            if (kv.count("esc_fight_range_small_lo_m")) nc.esc_fight_range_small_lo_m = std::clamp(to_int(kv["esc_fight_range_small_lo_m"], 50), 50, 2000);
+            if (kv.count("esc_fight_range_small_hi_m")) nc.esc_fight_range_small_hi_m = std::clamp(to_int(kv["esc_fight_range_small_hi_m"], 300), 50, 2000);
             if (nc.esc_fight_range_small_hi_m < nc.esc_fight_range_small_lo_m + 50) nc.esc_fight_range_small_hi_m = nc.esc_fight_range_small_lo_m + 50;
             band_from_pref(nc.esc_fight_dist_m, nc.esc_fight_range_small_lo_m, nc.esc_fight_range_small_hi_m); band_from_pref(nc.esc_fight_dist_m, nc.esc_fight_range_fast_lo_m, nc.esc_fight_range_fast_hi_m);   // default 250/350 pairs follow the preferred distance
             if (kv.count("esc_strafe_aim_hold")) nc.esc_strafe_aim_hold = std::clamp(to_int(kv["esc_strafe_aim_hold"], 1), 0, 1);
@@ -548,7 +548,7 @@ namespace
             if (kv.count("atk_on")) nc.atk_on = std::clamp(to_int(kv["atk_on"], 1), 0, 1);
             if (kv.count("atk_engage_m")) nc.atk_engage_m = std::clamp(to_int(kv["atk_engage_m"], 1500), 200, 20000);
             if (kv.count("atk_stations")) nc.atk_stations = std::clamp(to_int(kv["atk_stations"], 1), 0, 1);
-            if (kv.count("atk_station_finish_pct")) nc.atk_station_finish_pct = std::clamp(to_int(kv["atk_station_finish_pct"], 25), 0, 100);
+            if (kv.count("atk_station_finish_pct")) nc.atk_station_finish_pct = std::clamp(to_int(kv["atk_station_finish_pct"], 50), 0, 100);
             if (kv.count("atk_protect_m")) nc.atk_protect_m = std::clamp(to_int(kv["atk_protect_m"], 1500), 200, 20000);
             if (kv.count("atk_warp_min_m")) nc.atk_warp_min_m = std::clamp(to_int(kv["atk_warp_min_m"], 6000), 1000, 100000);
             if (kv.count("atk_big_ratio_pct")) nc.atk_big_ratio_pct = std::clamp(to_int(kv["atk_big_ratio_pct"], 150), 50, 1000);

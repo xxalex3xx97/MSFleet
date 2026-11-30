@@ -12,6 +12,9 @@
 
 #include <fstream>
 #include <set>
+#include "mb_attack.hpp"   // atk_pad_alive, atk_pad_station (danger_tick reads enemy rows like the attack scan)
+#include "mb_danger.hpp"   // dg_* table, settings, avoid rule
+#include "mb_sscan.hpp"    // manual sector scan state machine
 
 namespace
 {
@@ -139,6 +142,7 @@ namespace
     //       cur gets the ship's current sector id (0 = unknown). tname gets the chosen sector name.
     //       Candidates: same system as the ship, not in tried, has the ore. Score: the belt-setting sector (digits) wins, then the current sector, then squared chunk distance.
     // WHY: AUTO = closest sector with the needed ore. tried lets the caller skip sectors that already failed.
+    bool danger_avoid(int role, int sector_id);   // defined below
     int belt_target(UObject* ship, const std::string& belt, UObject* item, const std::set<int>& tried, int& cur, std::wstring& tname, std::wstring& why)
     {
         cur = 0;
@@ -154,10 +158,21 @@ namespace
         const int want = belt_want(belt);
         struct Cand { const SecInfo* s; double d; };
         std::vector<Cand> cands;
+        int dg_skipped = 0;   // candidates skipped only because of danger (the ship's own sector is never skipped: it is not forced out)
         for (const SecInfo& s : secs)
         {
             if (s.sys != sys || tried.count(s.id) || (item && !sec_has_ore(s, item))) continue;
+            if (s.id != cur && danger_avoid(0, s.id)) { ++dg_skipped; continue; }
             cands.push_back({&s, belt_score(s.id, want, cur, csq(s.ch, ch))});
+        }
+        static std::map<UObject*, int> dg_last;   // ship -> last logged skip count (log on change only)
+        {
+            int& last = dg_last[ship];
+            if (last != dg_skipped)
+            {
+                last = dg_skipped;
+                if (dg_skipped > 0) log_line(STR("DANGER skip ship=") + ship->GetName() + STR(" sec=") + std::to_wstring(cur) + STR(" n=") + std::to_wstring(dg_skipped) + STR(" role=miner"));
+            }
         }
         // best first; the fuel check (a JUMPCOST log line + 2 game calls) runs only until one candidate passes
         std::stable_sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) { return a.d < b.d; });
@@ -178,6 +193,7 @@ namespace
         if (!best)
         {
             if (fuel_blocked) { why = fuel_why; return 0; }
+            if (dg_skipped > 0) { why = STR("avoiding danger"); return -3; }
             why = STR("no sector has ") + (item ? ore_label(item) : std::wstring(STR("the ore"))) + STR(" left to mine");
             return -2;
         }
@@ -217,6 +233,213 @@ namespace
         try { write_atomic(get_dll_dir() / "Sectors.txt", s); } catch (...) {}
         if (!secs.empty())
             log_line(STR("SECTOR sectors=") + std::to_wstring(secs.size()) + STR(" first: ") + secs[0].name + STR(" ores: ") + secs[0].ores_txt);
+    }
+
+    // WHAT: shared sector danger table (sector id -> estimate). Filled by danger_tick, read by danger_avoid. g_dg_cfg = FleetDanger.txt settings.
+    std::map<int, DgSec> g_dg;
+    DgCfg g_dg_cfg;
+    void dock_add_m(const int64_t ch0[3], const double loc0[3], const double off_m[3], int64_t ch[3], double loc[3]);   // defined in mb_mining.hpp (same TU)
+    bool ch_scan_place(int sys, const int64_t C[3], const int64_t he[3]);   // defined in mb_chunkhold.hpp (same TU)
+    void ch_scan_release();
+    bool ch_scan_held();
+
+    // WHAT: re-read FleetDanger.txt into g_dg_cfg. Missing file = defaults.
+    void danger_cfg_read()
+    {
+        std::string text;
+        try { std::ifstream f(get_dll_dir() / "FleetDanger.txt", std::ios::binary); if (f) text.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()); } catch (...) {}
+        g_dg_cfg = dg_parse(text);
+    }
+
+    // WHAT: true when a role (0 miner, 1 haul, 2 clean, 3 escort) must skip sector sector_id now. Never-scanned sector = false.
+    bool danger_avoid(int role, int sector_id)
+    {
+        const auto it = g_dg.find(sector_id);
+        return it != g_dg.end() && dg_avoid(g_dg_cfg, role, it->second.count);
+    }
+
+    // WHAT: reads the enemies around ship sid (flight pose fe, system sys) and counts alive non-station ones per sector id into counts. Returns the raw row count n (negative = scan unavailable); trunc = n > 512.
+    int danger_counts(int sid, int sys, const MsFlight& fe, const std::vector<SecInfo>& secs, std::map<int, int>& counts, bool& trunc)
+    {
+        static MsEnemy buf[512];
+        const int n = ms_enemies_near(sid, 1e7, buf, 512);
+        trunc = n > 512;
+        if (n < 0) return n;
+        const int rows = std::min(n, 512);
+        for (int i = 0; i < rows; ++i)
+        {
+            const MsEnemy& r = buf[i];
+            if (!atk_pad_alive(r.pad, r.hull) || atk_pad_station(r.pad)) continue;
+            const double rel[3] = {r.rel_m[0], r.rel_m[1], r.rel_m[2]};
+            PtTarget ep; dock_add_m(fe.ch, fe.loc_raw, rel, ep.ch, ep.loc); ep.sys = r.sys > 0 ? r.sys : sys;
+            if (const SecInfo* es = sector_of(secs, ep.sys, ep.ch)) counts[es->id]++;
+        }
+        return n;
+    }
+
+    // WHAT: writes SectorDanger.txt (id|name|count|level|age_s per sector) only when the text changed.
+    void danger_write(const std::vector<SecInfo>& secs, unsigned long long now)
+    {
+        std::string s;
+        for (const SecInfo& e : secs)
+        {
+            std::wstring nm = e.name;
+            std::replace(nm.begin(), nm.end(), L'|', L' ');
+            const auto it = g_dg.find(e.id);
+            const int c = it != g_dg.end() ? it->second.count : -1;
+            const unsigned long long t = it != g_dg.end() ? it->second.t_ms : 0;
+            const std::string age = t == 0 ? std::string("-1") : std::to_string(now > t ? (now - t) / 1000 : 0);
+            s += std::to_string(e.id) + "|" + u8(nm) + "|" + std::to_string(c) + "|" + dg_name(dg_level(c)) + "|" + age + "\n";
+        }
+        static std::string last = "\x01";
+        if (s == last) return;
+        last = s;
+        try { write_atomic(get_dll_dir() / "SectorDanger.txt", s); } catch (...) {}
+    }
+
+    // WHAT: manual sector scan driver (SectorScanReq.txt "seq|id" -> hold chunks of that sector, wait, count enemies, release; status in SectorScan.txt). Polls the file every 0.5 s. Called every tick.
+    void sscan_tick(double dt)
+    {
+        static SsSt st;
+        static double acc = 0.5;
+        static bool init = false;
+        static int ref_sid = 0;
+        static bool place_ok = false;
+        static std::string last_txt = "\x01";
+        auto write_state = [&](const char* state, int sector, long long seq, const std::string& msg)
+        {
+            const std::string t = ss_state_line(state, sector, seq, msg);
+            if (t == last_txt) return;
+            last_txt = t;
+            try { write_atomic(get_dll_dir() / "SectorScan.txt", t); } catch (...) {}
+        };
+        acc += dt;
+        if (acc >= 0.5)
+        {
+            acc = 0.0;
+            std::string text;
+            try { std::ifstream f(get_dll_dir() / "SectorScanReq.txt", std::ios::binary); if (f) text.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()); } catch (...) {}
+            long long seq = 0; int id = 0;
+            const size_t bar = text.find('|');
+            bool parsed = false;
+            if (bar != std::string::npos) { try { seq = std::stoll(text.substr(0, bar)); id = std::stoi(text.substr(bar + 1)); parsed = true; } catch (...) {} }
+            if (!init) { init = true; st.seq = seq; }   // first poll ever (seq 0 when file absent/unparsed): a leftover request is never run, a later click is accepted
+            else if (parsed)
+            {
+                if (ss_request(st, seq, id))
+                {
+                    place_ok = false;
+                    write_state("scanning", id, seq, "");
+                    log_line(STR("SSCAN start sec=") + std::to_wstring(id) + STR(" seq=") + std::to_wstring(seq));
+                }
+            }
+        }
+        if (st.ph == SS_IDLE)
+        {
+            if (ch_scan_held()) ch_scan_release();
+            return;
+        }
+        const unsigned long long now = GetTickCount64();
+        const std::vector<SecInfo> secs = sectors_read();
+        const SecInfo* sec = nullptr;
+        for (const SecInfo& s : secs) if (s.id == st.sector) { sec = &s; break; }
+        const int sector = st.sector;
+        std::string fail;
+        bool done = false, ok = false;
+        if (!sec) { fail = "unknown sector"; done = true; st.ph = SS_IDLE; }
+        else
+        {
+            MsFlight fe;
+            bool ref_ok = false;
+            for (int sid : g_scan_ids)
+            {
+                MsFlight f;
+                if (ms_flight_read(sid, FL_POSE, f) != 1 || !(f.flags & FF_ALIVE) || !(f.flags & FF_OBJ_POSE) || f.sys != sec->sys) continue;
+                ref_ok = true; ref_sid = sid; fe = f; break;
+            }
+            const SsOut o = ss_step(st, now, ref_ok, place_ok);
+            done = o.done; ok = o.ok;
+            if (!o.ok && o.done) fail = o.msg;
+            if (o.act == SS_DO_PLACE) place_ok = ch_scan_place(sec->sys, sec->ch, sec->he);
+            else if (o.act == SS_DO_COUNT)
+            {
+                std::map<int, int> counts;
+                bool trunc = false;
+                const int n = danger_counts(ref_sid, sec->sys, fe, secs, counts, trunc);
+                if (n < 0) { ok = false; fail = "scan unavailable"; }
+                else
+                {
+                    dg_apply(g_dg, {sec->id}, counts, trunc, now);
+                    danger_write(secs, now);
+                    const auto it = counts.find(sec->id);
+                    log_line(STR("SSCAN done sec=") + std::to_wstring(sec->id) + STR(" n=") + std::to_wstring(it != counts.end() ? it->second : 0));
+                }
+            }
+        }
+        if (done)
+        {
+            ch_scan_release();
+            write_state(ok ? "done" : "fail", sector, st.seq, fail);
+            if (!ok) log_line(STR("SSCAN fail sec=") + std::to_wstring(sector) + STR(" msg=") + widen(fail));
+        }
+    }
+
+    // WHAT: every 10 s (first call at once): one alive fleet ship per system scans the enemies of its system (ms_enemies_near), counts alive non-station enemy ships per sector, updates g_dg (dg_apply) and writes SectorDanger.txt when the text changed.
+    //       FleetDanger.txt is re-read every 2 s. Logs DANGER on each count change and DANGER scan once a minute per system.
+    // WHY: the fleet shares one estimate; ships only see enemies of their own system, so a system is scanned through any of its ships.
+    void danger_tick(double dt)
+    {
+        sscan_tick(dt);
+        static double acc_cfg = 2.0;
+        acc_cfg += dt;
+        if (acc_cfg >= 2.0) { acc_cfg = 0.0; danger_cfg_read(); }
+
+        static double acc = 10.0;
+        acc += dt;
+        if (acc < 10.0) return;
+        acc = 0.0;
+        static bool warned = false;
+        static std::map<int, unsigned long long> last_log;
+        const std::vector<SecInfo> secs = sectors_read();
+        const unsigned long long now = GetTickCount64();
+        std::map<int, std::pair<int, MsFlight>> sys_ship;   // system -> {ship id, its flight pose}, first alive ship wins
+        for (int sid : g_scan_ids)
+        {
+            MsFlight fe;
+            if (ms_flight_read(sid, FL_POSE, fe) != 1 || !(fe.flags & FF_ALIVE) || !(fe.flags & FF_OBJ_POSE) || fe.sys <= 0) continue;
+            sys_ship.emplace(fe.sys, std::make_pair(sid, fe));
+        }
+        for (const auto& kv : sys_ship)
+        {
+            const int sys = kv.first;
+            const int sid = kv.second.first;
+            const MsFlight& fe = kv.second.second;
+            std::map<int, int> counts;
+            bool trunc = false;
+            const int n = danger_counts(sid, sys, fe, secs, counts, trunc);
+            if (n < 0)
+            {
+                if (!warned) { warned = true; log_line(STR("DANGER scan unavailable rc=") + std::to_wstring(n)); }
+                continue;
+            }
+            std::vector<int> ids;
+            std::map<int, int> before;
+            for (const SecInfo& s : secs) if (s.sys == sys) ids.push_back(s.id);
+            for (int id : ids) { const auto it = g_dg.find(id); before[id] = it != g_dg.end() ? it->second.count : -1; }
+            dg_apply(g_dg, ids, counts, trunc, now);
+            for (int id : ids)
+            {
+                const int c = g_dg[id].count;
+                if (c != before[id]) log_line(STR("DANGER sec=") + std::to_wstring(id) + STR(" n=") + std::to_wstring(c) + STR(" lvl=") + widen(dg_name(dg_level(c))));
+            }
+            const auto ll = last_log.find(sys);
+            if (ll == last_log.end() || now - ll->second >= 60000)
+            {
+                last_log[sys] = now;
+                log_line(STR("DANGER scan sys=") + std::to_wstring(sys) + STR(" rc=") + std::to_wstring(n) + STR(" sectors=") + std::to_wstring(ids.size()));
+            }
+        }
+        danger_write(secs, now);
     }
 
     // WHAT: floating ore per sector (MSCore_floaters), refreshed by clutter_file_tick. g_clutter_known = the last read worked (false = MSCore too old / module off).

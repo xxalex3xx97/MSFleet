@@ -56,12 +56,14 @@ namespace
         std::map<int, double> max_hull;          // enemy id -> max hull seen
         std::map<int, int> task_seen;            // PROBE atk_task: last logged task byte per id
         int target = -1; double d_tgt = 0; AtkPick pick; double S = 0; ULONGLONG tgt_t0 = 0;   // tgt_t0: tick the current target was picked (preempt dwell)
-        int lp_tgt = -2, lp_st = -1, la_id = -2, lt_tgt = -2; ULONGLONG lp_t = 0, la_t = 0, ls_t = 0, ldh_t = 0, ls_tk = 0, pr_t = 0; int ldh = -1;
+        int prev_tgt = -1; double prev_d = 0.0; ULONGLONG lost_log_ms = 0; int lp_tgt = -2, lp_st = -1, la_id = -2, lt_tgt = -2; ULONGLONG lp_t = 0, la_t = 0, ls_t = 0, ldh_t = 0, ls_tk = 0, pr_t = 0; int ldh = -1;
         int role = -1;                           // 0 attacker, 1 defender (a change drops the ship first)
         std::wstring cfg_sig;                    // PROBE role line: last logged config
         std::wstring why_last;                   // PROBE atk why: last reason
         bool docked_last = false;                // last tick docked (split group skips docked ships)
-        AtkMissionSt ms = AM_GO; int st_total = 0, m_stl = 0, m_shl = 0; bool m_insec = false, m_scan_ok = false, m_swap = false;   // mission (E2b)
+        bool ret_logged = false;                 // "return_docked" logged once per RETURN
+        AtkMissionSt ms = AM_GO; int st_total = 0, m_stl = 0, m_shl = 0; bool m_insec = false, m_scan_ok = false, m_swap = false, m_hold_ok = false; uint64_t m_clear_t = 0; AtkArr ar; int ar_ss = 0; std::vector<AtkEn> ar_en; bool ar_arr = false, ar_go = false; ULONGLONG ar_log_ms = 0; bool cube = false; ULONGLONG cube_chg_ms = 0; bool tgt_hold = false;   // tgt_hold: the hold is the target's chunk only; mission (E2b); cube = attacker hold is the 27-chunk cube, cube_chg_ms = last change (hysteresis)
+        SweepSt sw; int64_t sw_c[3] = {0, 0, 0}, sw_lo[3] = {0, 0, 0}, sw_hi[3] = {0, 0, 0}; int sw_sys = 0, sw_kmax = 0; bool sw_far_vis = false;   // water-drop sweep of the mission sector (mb_attack.hpp sweep_step); sw_far_vis unused (latch is process-wide g_atk_far_vis)
         std::string m_sig, m_text;               // m_sig = sector|after of the running mission; m_text = UI detail (atk_mission_text)
         double m_dk_t = 1e9; std::string m_dk_text;   // return to dock: seconds since the last dock_auto try (1e9 = try now); last dock result text
         double m_dk_wait_t = -1.0;                    // return to dock: continuous seconds of 'waiting dock' (-1 = not waiting); park at ATK_DOCK_WAIT_PARK_S
@@ -139,8 +141,10 @@ namespace
             g_st_rt[b.id] = r;
             std::string ds;
             for (int d : b.docks) { g_dock_base[d] = b.id; ds += (ds.empty() ? "" : ",") + std::to_string(d); }
+            const SecInfo* ssec = sector_of(g_atk_secs, r.pt.sys, r.pt.ch);   // col 7: sector id, 0 = unknown
             t += std::to_string(b.id) + "|" + r.name + "|" + std::to_string(r.ndocks) + "|" + std::to_string(static_cast<int>(r.extent)) + "|" +
-                 std::to_string(r.pt.sys) + "," + std::to_string(r.pt.ch[0]) + "," + std::to_string(r.pt.ch[1]) + "," + std::to_string(r.pt.ch[2]) + "|" + ds + "\n";
+                 std::to_string(r.pt.sys) + "," + std::to_string(r.pt.ch[0]) + "," + std::to_string(r.pt.ch[1]) + "," + std::to_string(r.pt.ch[2]) + "|" + ds + "|" +
+                 std::to_string(ssec ? ssec->id : 0) + "\n";
         }
         if (t != g_st_last)
         {
@@ -149,6 +153,7 @@ namespace
         }
     }
 
+    int atk_hold_kind(int sid, bool cube) { return !chunk_hold_has(sid) ? 0 : (cube ? 2 : 1); }   // ATK log: 0 none, 1 own, 2 cube
     void atk_log(int sid, const std::wstring& t) { log_line(STR("PROBE ATK ship=") + std::to_wstring(sid) + STR(" ") + t); }
 
     // WHAT: state text of one attacker ship, logged on change (and to the ship's mining log).
@@ -209,7 +214,9 @@ namespace
         const bool job = s.job || s.facing, wp = s.warp, claimed = g_esc_ids.count(sid) != 0;
         if (s.firing) ms_ship_fire(sid, false);
         esc_strafe_off(sid, s);
+        if (s.tgt_hold) chunk_hold_target_clear(sid);
         chunk_hold_drop(sid, CHR_ATK);
+        ch_sweep_release(sid);
         g_atk.erase(it);
         g_rdy.erase(sid);
         if (claimed) g_esc_ids.erase(sid);
@@ -537,7 +544,8 @@ namespace
             const std::string sg = std::to_string(L.sector) + "|" + std::to_string(L.after);
             if (sg != s.m_sig)
             {   // new mission: home = where the ship is now, state GO
-                s.m_sig = sg; s.ms = AM_GO; s.st_total = 0; s.m_stl = s.m_shl = 0; s.m_insec = false; s.m_scan_ok = false; s.m_swap = false; s.m_text.clear();
+                s.m_sig = sg; s.ms = AM_GO; s.st_total = 0; s.m_stl = s.m_shl = 0; s.m_insec = false; s.m_scan_ok = false; s.m_hold_ok = false; s.m_clear_t = 0; s.ar = AtkArr{}; s.ar_ss = 0; s.ar_en.clear(); s.ar_arr = false; s.ar_go = false; s.cube = false; s.cube_chg_ms = 0; s.tgt_hold = false; chunk_hold_target_clear(sid); s.m_swap = false; s.m_text.clear();
+                s.sw = SweepSt{}; for (int k = 0; k < 3; ++k) s.sw_c[k] = s.sw_lo[k] = s.sw_hi[k] = 0; s.sw_sys = 0; s.sw_kmax = 0; s.sw_far_vis = false; ch_sweep_release(sid);
                 s.m_dk_t = 1e9; s.m_dk_text.clear(); s.m_dk_wait_t = -1.0;
                 const double z[3] = {0, 0, 0};
                 dock_add_m(fe.ch, fe.loc_raw, z, s.home.ch, s.home.loc);
@@ -553,6 +561,7 @@ namespace
             s.warp = false;
             s.wcool = static_cast<double>(g_cfg.escort_warp_gap_s);
             atk_note(sid, s, STR("warp ended after ") + std::to_wstring(static_cast<int>(s.wt)) + STR(" s"));
+            log_line(STR("ATK warp_end ship=") + std::to_wstring(sid) + STR(" s=") + std::to_wstring(static_cast<int>(s.wt)) + STR(" chunk=") + std::to_wstring(fe.ch[0]) + STR(",") + std::to_wstring(fe.ch[1]) + STR(",") + std::to_wstring(fe.ch[2]));
         }
         // 2 skips
         const int caps = ms_ship_caps(ship);
@@ -608,11 +617,30 @@ namespace
         for (const DockJob& j : g_jobs) if (j.sid == sid) { atk_note(sid, s, STR("dock job")); return; }
 
         // attacker owns the chunk hold while it hunts (not at the dock, not while idle); mining's keep_only leaves it
-        if (mis && !docked && (s.ms == AM_GO || s.ms == AM_FIGHT)) chunk_hold_update(sid, ship, false, CHR_ATK);
-        else if (mis) chunk_hold_drop(sid, CHR_ATK);
+        // own chunk only; the cube while an edge is within weapon reach (+margin) or the target may sit in the next chunk (hysteresis, one change per ATK_CUBE_DWELL_MS)
+        // tgt_cross: the scan rows carry no target chunk, so a target within engage+500 m counts as cross-chunk when an edge is within its distance (+100 m)
+        {
+            const double dt_in = s.target >= 0 && s.d_tgt <= engage + 500.0 ? s.d_tgt + 100.0 : 0.0;
+            const bool near_in = fl_edge_near(fe.ch, fe.loc_raw, ATK_CUBE_IN_M, g_raw_per_m), near_out = fl_edge_near(fe.ch, fe.loc_raw, ATK_CUBE_OUT_M, g_raw_per_m);
+            const bool tgt_cross = dt_in > 0.0 && fl_edge_near(fe.ch, fe.loc_raw, dt_in, g_raw_per_m);
+            const ULONGLONG tnow = GetTickCount64();
+            const bool wc = fl_want_cube(s.cube, near_in, near_out, tgt_cross, tnow - s.cube_chg_ms, ATK_CUBE_DWELL_MS);
+            if (wc != s.cube) { s.cube = wc; s.cube_chg_ms = tnow; }
+        }
+        const bool want_cube = s.cube;
+        if (mis && !docked && (s.ms == AM_GO || s.ms == AM_FIGHT))
+        {
+            s.tgt_hold = fl_hold_on_target(s.tgt_hold, s.target >= 0, s.d_tgt, engage);
+            const AtkRow* tr = nullptr;
+            if (s.tgt_hold) for (const AtkRow& r : s.arows) if (r.id == s.target && r.sys > 0) { tr = &r; break; }
+            if (tr) { chunk_hold_target(sid, tr->sys, tr->ch); chunk_hold_update(sid, ship, true, CHR_ATK); }   // one chunk: the target's, no cube
+            else { chunk_hold_target_clear(sid); chunk_hold_update(sid, ship, !want_cube, CHR_ATK); }
+        }
+        else { if (s.tgt_hold) { s.tgt_hold = false; chunk_hold_target_clear(sid); } if (mis || chunk_hold_has(sid, CHR_ATK)) chunk_hold_drop(sid, CHR_ATK); }   // also when the mission line was switched off while the hold stood
 
         // 3 scan + pick
         MsEnemy buf[ATK_ROWS];
+        int scan_rc = 0;   // raw ms_enemies_st return of this tick's scan (before the ATK_ROWS cap), ATK log only
         std::vector<MsEnemy> cur;   // rows fresh this tick (empty = none)
         s.scan_acc += dt;
         bool scan = s.scan_acc >= ATK_SCAN_S;
@@ -623,9 +651,17 @@ namespace
             if (n < 0)
             {
                 atk_quiet(sid, s); s.target = -1; s.rows.clear(); s.arows.clear(); s.pick = AtkPick{};
-                atk_state(sid, s, AS_IDLE, STR("no_enemies_export")); atk_why(sid, s, STR("no_enemies_export")); atk_note(sid, s, STR("idle: enemies export missing"));
+                if (n == -2)
+                {   // MSCore combat module off (combat module disabled: Mods\MSCore\combat_off.txt or module_disable)
+                    atk_state(sid, s, AS_IDLE, STR("combat_module_off")); atk_why(sid, s, STR("combat_module_off")); atk_note(sid, s, STR("idle: MSCore combat module is disabled (delete Mods\\MSCore\\combat_off.txt) or MSCore too old"));
+                }
+                else
+                {   // -1: MSCore too old or enemies export missing
+                    atk_state(sid, s, AS_IDLE, STR("no_enemies_export")); atk_why(sid, s, STR("no_enemies_export")); atk_note(sid, s, STR("idle: MSCore too old or enemies export missing - update MSCore"));
+                }
                 return;
             }
+            scan_rc = n;
             if (n > ATK_ROWS) n = ATK_ROWS;
             cur.assign(buf, buf + n);
             if (scan) { s.scan_acc = 0.0; s.rows = cur; }
@@ -650,6 +686,7 @@ namespace
             const MsEnemy* tr = findrow(s.target);
             if (!tr || !atk_pad_alive(tr->pad, tr->hull))
             {   // kill: re-scan this tick and pick the next target before any RETURN
+                if (s.target >= 0) { s.prev_tgt = s.target; s.prev_d = s.d_tgt; }
                 s.target = -1; s.scan_acc = 1e9; if (s.firing || s.df != DF_INSLOT) esc_fire_stop(sid, s, STR("kill"));
                 scan = true;
                 int n2 = ms_enemies_st(sid, 1e7, buf, ATK_ROWS - ATK_ST_ROWS, ATK_ST_ROWS, g_cfg.atk_stations != 0);
@@ -675,6 +712,9 @@ namespace
             struct PrbRow { double d; int id; int esec; int64_t ech[3]; };
             const SecInfo* wsec = nullptr;   // the attack line's sector (mission area box, PROBE)
             for (const SecInfo& w : g_atk_secs) if (w.id == L.sector) { wsec = &w; break; }
+            static bool g_atk_far_vis = false;   // process-wide: a mission-sector enemy was seen from outside the sector => rows are visible from afar, the scan alone is authoritative (no sweep)
+            AtkArr ca{}; ca.rc = scan_rc; ca.near_m = 1e12;   // ATK go/arrive/clear log counters (pure logging)
+            std::vector<AtkEn> cen;
             std::vector<PrbRow> prb;   // PROBE atk_area: area test inputs of the rows (3 nearest logged, 5 s)
             for (const MsEnemy& r : cur)
             {
@@ -692,16 +732,31 @@ namespace
                 const double rel[3] = {r.rel_m[0], r.rel_m[1], r.rel_m[2]};
                 PtTarget ep; dock_add_m(fe.ch, fe.loc_raw, rel, ep.ch, ep.loc); ep.sys = r.sys > 0 ? r.sys : fe.sys;
                 a.d_anchor = (s.have_home && s.home.sys == ep.sys) ? abs_dist_m(ep.ch, ep.loc, s.home.ch, s.home.loc, g_raw_per_m, DOCK_CHUNK_M) : 1e12;
+                for (int k = 0; k < 3; ++k) a.ch[k] = ep.ch[k];
+                a.sys = ep.sys;
                 int esec = 0;
-                if (L.search == "sector" || L.search == "adjacent") { const SecInfo* es = sector_of(g_atk_secs, ep.sys, ep.ch); esec = es ? es->id : 0; }
+                if (mis || L.search == "sector" || L.search == "adjacent") { const SecInfo* es = sector_of(g_atk_secs, ep.sys, ep.ch); esec = es ? es->id : 0; }
                 if (mis)
                 {   // mission sector: sector match, or (ship in the sector) enemy near the sector box / within 5 km (mb_attack.hpp atk_area_margin_ok)
                     const bool near_box = wsec && ep.sys == wsec->sys && atk_box_margin_ok(ep.ch, wsec->ch, wsec->he, 1);
                     a.in_area = atk_area_margin_ok(esec, L.sector, self_sec == L.sector, r.d_m, near_box);
                 }
                 else a.in_area = atk_area_ok(L.search, L.km, a.d_anchor, esec, self_sec, L.sector);
-                if (a.station && mis && !def && (esec == L.sector || self_sec == L.sector)) a.in_area = true;   // attackers: a known enemy station of the mission sector is always a candidate
                 prb.push_back(PrbRow{r.d_m, r.id, esec, {ep.ch[0], ep.ch[1], ep.ch[2]}});
+                if (mis)
+                {
+                    ++ca.tot; if (esec == L.sector) ++ca.sec;
+                    if (esec == L.sector && self_sec != L.sector && !g_atk_far_vis) { g_atk_far_vis = true; log_line(STR("ATK far_visible ship=") + std::to_wstring(sid) + STR(" sec=") + std::to_wstring(L.sector)); }
+                    if (!a.alive) ++ca.d_dead; else if (!a.in_area) ++ca.d_area;
+                    else
+                    {
+                        if (a.station) ++ca.st; else ++ca.sh;
+                        if (a.d_self < ca.near_m) ca.near_m = a.d_self;
+                        AtkEn en; en.id = r.id; en.esec = esec; en.hull = r.hull; en.d_m = r.d_m;
+                        for (int k = 0; k < 3; ++k) { en.ch[k] = ep.ch[k]; en.loc[k] = ep.loc[k]; en.rel[k] = r.rel_m[k]; }
+                        cen.push_back(en);
+                    }
+                }
                 if (def && a.station)
                 {   // defender: a station only inside weapon reach from where it is (15% hysteresis for the current target); unknown range = out
                     const DfBallistics sb = ft_bal(sid);
@@ -729,9 +784,55 @@ namespace
                 int stl = 0, shl = 0;
                 for (const AtkRow& a : s.arows)
                     if (a.alive && a.hull > 0 && a.in_area && !bl.count(a.id)) { if (a.station) ++stl; else ++shl; }
-                s.m_insec = self_sec == L.sector; s.m_stl = stl; s.m_shl = shl; s.m_scan_ok = !chunk_hold_settling(sid);   // no scan counts on a sector the hold has not loaded yet
-                if (s.m_scan_ok) g_atk_secleft[L.sector] = std::make_tuple(static_cast<uint64_t>(GetTickCount64()), stl, shl);
+                s.m_insec = self_sec == L.sector; s.m_stl = stl; s.m_shl = shl;
+                s.m_hold_ok = chunk_hold_scan_ready(sid, ship, want_cube);   // no scan counts on a sector the hold has not loaded yet
+                {   // water-drop sweep of the mission sector (rings from the ship's chunk); far-visible rows => scan alone is authoritative, no sweep
+                    const uint64_t tnow = static_cast<uint64_t>(GetTickCount64());
+                    const bool sweep_enabled = !g_atk_far_vis;
+                    const bool active = s.m_insec && (s.ms == AM_GO || s.ms == AM_FIGHT) && sweep_enabled && wsec != nullptr;
+                    const bool fighting = (stl + shl) > 0 || s.target >= 0;
+                    const bool tgt_covered = s.tgt_hold;   // ponytail: only the exact target-chunk hold counts as covered (false = safe); own-chunk proximity not approximated
+                    SweepIn si{active, s.m_hold_ok, stl + shl, fighting, tgt_covered, s.sw_kmax, tnow};
+                    if (active && s.sw.ph == SW_WAIT && s.sw.k == 0)
+                    {   // possible start of a sweep: (re)capture centre = the ship's chunk now, box offsets, kmax
+                        for (int a = 0; a < 3; ++a) { s.sw_c[a] = fe.ch[a]; s.sw_lo[a] = (wsec->ch[a] - wsec->he[a]) - fe.ch[a]; s.sw_hi[a] = (wsec->ch[a] + wsec->he[a]) - fe.ch[a]; }
+                        s.sw_sys = fe.sys; s.sw_kmax = sweep_kmax(s.sw_lo, s.sw_hi); si.kmax = s.sw_kmax;
+                    }
+                    const SweepOut so = sweep_step(s.sw, si);
+                    const std::wstring tg = STR(" ship=") + std::to_wstring(sid);
+                    if (so.act == SA_PLACE)
+                    {
+                        const size_t nc = sweep_ring_cubes(so.ring, s.sw_lo, s.sw_hi).size();
+                        if (nc >= SWEEP_SLOTS) s.sw.partial = true;   // ponytail: ring hit the slot cap = possibly truncated; clear falls back to the grace rule
+                        ch_sweep_place(sid, s.sw_sys, s.sw_c, so.ring, s.sw_lo, s.sw_hi);
+                        log_line(STR("ATK sweep") + tg + STR(" ring=") + std::to_wstring(so.ring) + STR("/") + std::to_wstring(s.sw_kmax) + STR(" cubes=") + std::to_wstring(nc));
+                    }
+                    else if (so.act == SA_FOUND) log_line(STR("ATK sweep found") + tg + STR(" ring=") + std::to_wstring(so.ring));
+                    else if (so.act == SA_COMPLETE) { ch_sweep_release(sid); log_line(STR("ATK sweep complete") + tg + STR(" clear=") + std::to_wstring(s.sw.swept_clear ? 1 : 0)); }
+                    else if (so.act == SA_RELEASE_ALL) ch_sweep_release(sid);
+                    if (atk_clear_rule(sweep_enabled, chunk_hold_usable(), s.sw.partial) == ACR_SWEEP)
+                    {
+                        s.m_scan_ok = s.m_hold_ok && s.m_insec && (stl + shl) == 0 && s.sw.swept_clear;
+                        s.m_clear_t = 0;
+                    }
+                    else s.m_scan_ok = atk_clear_grace(s.m_clear_t, s.m_hold_ok, s.m_insec, stl + shl, tnow, ATK_CLEAR_GRACE_MS);
+                }
+                if (s.m_hold_ok) g_atk_secleft[L.sector] = std::make_tuple(static_cast<uint64_t>(GetTickCount64()), stl, shl);
                 if (stl > s.st_total) s.st_total = stl;
+                s.ar_ss = self_sec; s.ar = ca; if (ca.near_m > 1e11) s.ar.near_m = -1.0;
+                std::sort(cen.begin(), cen.end(), [](const AtkEn& x, const AtkEn& y) { return x.d_m < y.d_m; });
+                if (cen.size() > 3) cen.resize(3);
+                s.ar_en = cen;
+                auto arlog = [&](const wchar_t* tag)
+                {
+                    log_line(atk_arr_line(tag, sid, L.sector, self_sec, s.m_insec, g_atk_secs.size(), s.ar.rc, s.ar.tot, s.ar.sec, s.ar.sh, s.ar.st, s.ar.d_area, s.ar.d_dead, s.ar.near_m, stl + shl, s.m_hold_ok, atk_hold_kind(sid, s.cube)));
+                    for (const AtkEn& e : s.ar_en) log_line(atk_enemy_line(tag, sid, e, static_cast<unsigned long long>(GetTickCount64())));
+                };
+                if (pnow - s.ar_log_ms >= 2000)
+                {
+                    if (!s.ar_go && s.ms == AM_GO) { s.ar_go = true; s.ar_log_ms = pnow; arlog(L"go"); }
+                    else if (s.m_insec && !s.ar_arr) { s.ar_arr = true; s.ar_log_ms = pnow; arlog(L"arrive"); }
+                }
             }
             // strength: armed ships within ATK_STR_R_M (self, other attackers, escorts)
             std::vector<AtkShip> sh;
@@ -785,6 +886,7 @@ namespace
             }
             if (mis && (s.ms == AM_RETURN || s.ms == AM_DONE)) s.pick = AtkPick{};
             if (s.pick.id != s.target) s.tgt_t0 = pnow;
+            if (s.target >= 0) { s.prev_tgt = s.target; s.prev_d = s.d_tgt; }
             s.target = s.pick.id;
             s.d_tgt = 0;
             for (const AtkRow& a : s.arows) if (a.id == s.target) s.d_tgt = a.d_self;
@@ -820,12 +922,25 @@ namespace
         const bool idle_now = !has_pick && s.rung != RUNG_RETREAT && !(mis && (s.ms == AM_GO || (want_dock && s.ms == AM_RETURN)));
         if (dock_leave_tick(sid, ship, dt, idle_now, L"attack", L"idle")) { atk_quiet(sid, s); atk_state(sid, s, AS_IDLE, STR("idle")); atk_note(sid, s, STR("idle: leaving dock")); return; }
         if (docked && idle_now) { atk_quiet(sid, s); atk_state(sid, s, AS_IDLE, STR("docked")); atk_note(sid, s, STR("idle: docked")); return; }
+        if (atk_ready_skip(docked, mis, want_dock, s.ms))
+        {
+            if (!s.ret_logged)
+            {
+                s.ret_logged = true;
+                const int dk = net_docked_at(sid, ship);
+                const auto& pd = eff_cfg(sid).park_docks;
+                atk_log(sid, STR("return: docked at ") + std::to_wstring(dk) + STR(" parking=") + (std::find(pd.begin(), pd.end(), dk) != pd.end() ? STR("1") : STR("0")) + STR(", ready undock skipped"));
+                log_line(STR("ATK return_docked ship=") + std::to_wstring(sid) + STR(" dock=") + std::to_wstring(dk));
+            }
+        }
+        else
         {
             std::wstring rt;
             const int rd = job_ensure_ready(sid, ship, dt, rt);
             if (rd != RDY_READY) { atk_quiet(sid, s); atk_note(sid, s, rt); return; }
             if (s.note.rfind(L"refuelling", 0) == 0 || s.note.rfind(L"undocking", 0) == 0 || s.note.rfind(L"blocked", 0) == 0) atk_note(sid, s, STR("ready"));
         }
+        if (s.ms != AM_RETURN) s.ret_logged = false;
         for (const DockJob& j : g_jobs) if (j.sid == sid) { atk_note(sid, s, STR("dock job")); return; }
 
         // 5 claim
@@ -956,8 +1071,14 @@ namespace
             AtkMissionIn mi{s.ms, s.m_insec, s.m_stl + s.m_shl, s.m_scan_ok, s.have_home && s.home.sys == fe.sys && d_anchor <= ATK_HOME_M, L.after != 0, docked, want_dock};   // defend / stay finish in place; return to dock finishes docked
             const AtkMissionSt nm = atk_mission_step(mi);
             s.m_scan_ok = false;   // a scan counts once
+            s.sw.swept_clear = false;   // the next clear needs a fresh sweep
             if (nm != s.ms)
             {
+                if (s.ms == AM_FIGHT && (nm == AM_RETURN || nm == AM_DONE))
+                {   // ATK clear: the scan that ended the fight (not rate limited, once per transition)
+                    log_line(atk_arr_line(L"clear", sid, L.sector, s.ar_ss, s.m_insec, g_atk_secs.size(), s.ar.rc, s.ar.tot, s.ar.sec, s.ar.sh, s.ar.st, s.ar.d_area, s.ar.d_dead, s.ar.near_m, s.m_stl + s.m_shl, s.m_hold_ok, atk_hold_kind(sid, s.cube)));
+                    for (const AtkEn& e : s.ar_en) log_line(atk_enemy_line(L"clear", sid, e, static_cast<unsigned long long>(GetTickCount64())));
+                }
                 static const wchar_t* const mn[] = {STR("GO"), STR("FIGHT"), STR("RETURN"), STR("DONE")};
                 atk_log(sid, std::wstring(STR("mission ")) + mn[s.ms] + STR("->") + mn[nm] + STR(" left=") + std::to_wstring(s.m_stl + s.m_shl));
                 s.ms = nm;
@@ -965,6 +1086,7 @@ namespace
             }
             const std::pair<int, int> shown = atk_secleft_show(g_atk_secleft, L.sector, static_cast<uint64_t>(GetTickCount64()), 5000, s.m_stl, s.m_shl);
             s.m_text = atk_mission_text(s.ms, L.sector, shown.first, s.st_total, shown.second);
+            if (s.sw.ph == SW_SETTLE && (s.ms == AM_GO || s.ms == AM_FIGHT)) s.m_text = "Sweeping sector (ring " + std::to_string(s.sw.k) + "/" + std::to_string(s.sw_kmax) + ")";
             if (want_dock && s.ms == AM_DONE) s.m_text = (docked && std::find(eff_cfg(sid).park_docks.begin(), eff_cfg(sid).park_docks.end(), net_docked_at(sid, ship)) != eff_cfg(sid).park_docks.end()) ? "Parked" : (docked ? "Docked" : "Floating at home");
             if (s.ms == AM_RETURN && s.target < 0 && s.ast != AS_RETURN && s.ast != AS_RETREAT) atk_state(sid, s, AS_RETURN, STR("mission"));
         }
@@ -976,7 +1098,14 @@ namespace
 
         in.engage_m = engage; in.warp_min_m = warp_thr;
         in.rung = s.rung; in.avoid = s.pick.avoid; in.idle_mode = L.idle;
+        in.hunt = atk_mission_hunting(mis, s.ms);
         const AtkOut o = atk_step(in);
+        if (in.hunt && in.target < 0 && (s.ast == AS_APPROACH || s.ast == AS_FIGHT) && pnow - s.lost_log_ms >= 2000)
+        {
+            s.lost_log_ms = pnow; int ar_n = 0; for (const AtkRow& a : s.arows) if (a.alive && a.in_area) ++ar_n;
+            std::set<int> blx; for (const auto& kv : s.black) blx.insert(kv.first);
+            log_line(STR("ATK approach_lost ship=") + std::to_wstring(sid) + STR(" tgt=") + std::to_wstring(s.prev_tgt) + STR(" rows=") + std::to_wstring(s.arows.size()) + STR(" in_area=") + std::to_wstring(ar_n) + STR(" d_tgt=") + std::to_wstring(static_cast<int>(s.prev_d)) + STR(" scan_rc=") + std::to_wstring(s.ar.rc) + STR(" self_sec=") + std::to_wstring(s.ar_ss) + STR(" want=") + std::to_wstring(L.sector) + STR(" ms=") + std::to_wstring(static_cast<int>(s.ms)) + STR(" why=") + widen(atk_lost_why(s.arows, s.prev_tgt, blx)));
+        }
         if (o.st != s.ast)
             atk_state(sid, s, o.st, o.drop_target ? STR("leash") : in.target >= 0 ? STR("target") : STR("no target"));
         if (o.drop_target) { s.target = -1; s.scan_acc = 1e9; atk_nofire(sid, s, STR("drop")); }
@@ -1006,10 +1135,15 @@ namespace
             }
         }
 
-        if (mis && s.ms == AM_GO && s.target < 0)
+        if (mis && s.target < 0 && (s.ms == AM_GO || (s.ms == AM_FIGHT && !s.m_insec)))
         {   // no enemy known in the sector yet: fly to the sector centre (defender anchor-3 point rule)
             PtTarget cp; bool okc = false;
-            for (const SecInfo& e : g_atk_secs)
+            std::set<int> bl;
+            df_black_prune(s.black, now_s);
+            for (const auto& kv : s.black) bl.insert(kv.first);
+            const int ni = atk_nearest_known(s.arows, bl);   // fly to the nearest known enemy's chunk, else the sector centre
+            if (ni >= 0 && s.arows[ni].sys > 0) { cp.sys = s.arows[ni].sys; std::copy(s.arows[ni].ch, s.arows[ni].ch + 3, cp.ch); cp.loc[0] = cp.loc[1] = cp.loc[2] = 0.0; okc = true; }
+            else for (const SecInfo& e : g_atk_secs)
                 if (e.id == L.sector) { cp.sys = e.sys; std::copy(e.ch, e.ch + 3, cp.ch); cp.loc[0] = cp.loc[1] = cp.loc[2] = 0.0; okc = true; break; }
             if (!okc) { atk_quiet(sid, s); atk_note(sid, s, STR("mission: sector unknown")); return; }
             const bool same = cp.sys == fe.sys;
@@ -1019,6 +1153,7 @@ namespace
             atk_note(sid, s, STR("flying to sector ") + std::to_wstring(L.sector));
             return;
         }
+        if (mis && s.target < 0 && s.ms == AM_FIGHT) { atk_quiet(sid, s); atk_note(sid, s, STR("sector: waiting for the clear scan")); return; }
         if ((s.ast == AS_RETURN || s.ast == AS_IDLE) && !def && (L.idle == 2 || L.idle == 3) && atk_idle_move(sid, s, fe, ae, L.idle)) return;
         switch (s.ast)
         {

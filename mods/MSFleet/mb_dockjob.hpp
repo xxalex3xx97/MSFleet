@@ -811,7 +811,8 @@ namespace
                         continue;
                     }
                     ++j.retries; j.stall_t = 0.0;
-                    if (j.retries >= 2 && net_docked_at(j.sid, ship) > 0)
+                    int32_t dprop_id = 0; get_int_prop(ship, STR("DockID"), dprop_id);
+                    if (j.retries >= 2 && alive(get_obj_prop(ship, STR("Dock"))) && dprop_id != 0 && net_docked_at(j.sid, ship) > 0)   // ship_docked(ship) inline (declared later): the ledger claim alone is set for any non-undock dock job
                     {
                         // docked: a repeated dock order does not move the ship, so undock first; the dock command runs again after the undock (job_finish)
                         const std::string cmd = j.cmd;

@@ -21,7 +21,7 @@ import sys, os, math
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import uew; uew.OUT = '/Game/FleetUI'
 from uicomp import *
-from uicomp import _collapse, _find, _hb, _vb, _sz, _img, _ship_img, _bdr, _t, _edit, _btn, _sel_btn, section
+from uicomp import _clip, _collapse, _find, _hb, _vb, _sz, _img, _ship_img, _bdr, _t, _edit, _btn, _sel_btn, section
 
 KINDS = {'sel': ('select', 'Sel_'), 'edit': ('number', 'Edt_'), 'check': ('check', 'Chk_')}
 # role -> (letter, [(key, label, kind)]); widget names: Sel_/Edt_/Chk_Rl<letter><key>, Row_Rl<letter><key>, Txt_Rl<letter><key>Lbl, Txt_SelRl<letter><key>
@@ -56,12 +56,24 @@ SECS = {'Defend': [('L', 'Guard', 'Guard', ['Anchor', 'Radius', 'GiveUp', 'Retur
 CLASSES = ['All', 'Miner', 'Hauler', 'Fighter', 'Frigate', 'Capital']
 # icon textures that exist in Content/MiningUnitUI (no triangle texture exists: art uses rotated squares + thin lines); i_call/i_home/i_sel have no texture yet -> nearest existing
 # escort list header cells: (key, label, px or None, fill)
-ESC_HEAD = [('Holo', '', 44, None), ('Name', 'Ship', None, 1.1), ('Role', 'Role', 66, None), ('Doing', 'Doing now', None, 1.7),
-            ('Hull', 'Hull', 170, None), ('Dist', 'Distance', 70, None), ('Log', '', 44, None), ('Pin', '', 60, None), ('Act', '', 80, None)]
+ESC_HEAD = [('Holo', '', 40, None), ('Name', 'Ship', None, 1.1), ('Role', 'Role', 76, None), ('Doing', 'Doing now', None, 1.7),
+            ('Hull', 'Hull', 140, None), ('Dist', 'Distance', 60, None), ('Log', '', 40, None), ('Pin', '', 50, None), ('Act', '', 70, None)]  # must equal the WBP_FleetEscortRow px (add_fleet_window.py)
 # miners tab header cells (Row_MnMHead, same cell rule as ESC_HEAD); row = WBP_FleetMinerRow
 MN_HEAD = [('Holo', '', 44, None), ('Name', 'Ship', None, 1.0), ('Ore', 'Ore', 72, None), ('Doing', 'Doing now', None, 1.2), ('Cargo', 'Cargo', 80, None),
            ('Fuel', 'Fuel/Warp', 80, None), ('Hull', 'Hull', 84, None), ('Dist', 'Dist', 56, None), ('Log', '', 44, None), ('Act', '', 160, None)]
 MN_JOB_N = 9  # pooled mining job rows (= MN_JOB_N in miners_tab.lua)
+
+
+def _ell(t):
+    """single-line ellipsis text (no wrap), same as add_fleet_window._ell"""
+    t.set_editor_property('auto_wrap_text', False)
+    try:
+        t.set_editor_property('text_overflow_policy', U.TextOverflowPolicy.ELLIPSIS)
+    except Exception:
+        pass
+    return t
+
+
 ART_BG, ART_GOLD, ART_A = '121212', 'F2B01E', 0.8
 
 
@@ -370,12 +382,13 @@ def general_card(w, parent):
         for c, nm in enumerate(('Img_RlMDockOre_%d' % i, 'Img_RlMDockChipB_%d' % i, 'Img_RlMDockChipC_%d' % i)):
             _sz(w, 'Sz_RlMDockChip%d_%d' % (c, i), r, 24, 24, pad=(0, 0, 4, 0), v='Center')
             _ship_img(w, nm, 'Sz_RlMDockChip%d_%d' % (c, i), 24)
-        _sz(w, 'Sz_RlMDockOreTxt_%d' % i, r, 70, None, v='Center')
+        _clip(_sz(w, 'Sz_RlMDockOreTxt_%d' % i, r, 70, None, v='Center'))
         _t(w, 'Txt_RlMDockOre_%d' % i, 'Sz_RlMDockOreTxt_%d' % i, FONTS[1], TEXT)
-        _btn(w, 'Btn_RlMDockName_%d' % i, r, BUTTON, fill=1.0, h='Fill', v='Center', pad=(0, 0, 6, 0))
-        _t(w, 'Txt_RlMDockName_%d' % i, 'Btn_RlMDockName_%d' % i, FONTS[0], DIM, h='Left', v='Center')
+        _clip(_btn(w, 'Btn_RlMDockName_%d' % i, r, BUTTON, fill=1.0, h='Fill', v='Center', pad=(0, 0, 6, 0)))   # name = the fill column, clipped to its slot
+        _ell(_t(w, 'Txt_RlMDockName_%d' % i, 'Btn_RlMDockName_%d' % i, FONTS[0], DIM, h='Left', v='Center'))
         _plain(_find(w, 'Btn_RlMDockName_%d' % i))  # the name is plain text now (the Edit button opens the edit panel)
-        _t(w, 'Txt_RlMDockKindLbl_%d' % i, r, FONTS[1], DIM, label='', pad=(0, 0, 6, 0), v='Center')
+        _clip(_sz(w, 'Sz_RlMDockKind_%d' % i, r, 130, None, pad=(0, 0, 6, 0), v='Center'))   # kind label: fixed 130 px cell, clipped (was auto width, overlapped the name)
+        _ell(_t(w, 'Txt_RlMDockKindLbl_%d' % i, 'Sz_RlMDockKind_%d' % i, FONTS[1], DIM, label='', v='Center'))
         sized_button(w, 'Btn_RlMDockDel_%d' % i, r, 'Txt_RlMDockDelTxt_%d' % i, 'Del', 40, 20, v='Center')
         sized_button(w, 'Btn_RlMDockEdit_%d' % i, r, 'Txt_RlMDockEditTxt_%d' % i, 'Edit', 44, 20, pad=(4, 0, 0, 0), v='Center')
         r2 = 'Row_RlMDockCfg_%d' % i  # line 2 (ore docks): MAX / REAL text only
@@ -539,6 +552,8 @@ def combat_page(w):
         sized_button(w, 'Btn_CbReset_%d' % i, r, 'Txt_CbReset_%d' % i, 'Reset', 50, 20, v='Center')
 
 
+SEC_N = 5  # pooled Sectors rows on the Attackers tab (= SEC_N in group_tabs.lua)
+SEC_HEAD = [('Name', 'Sector', None, 1.0), ('Cnt', 'Enemies', 60, None), ('Lvl', 'Danger', 90, None), ('Age', 'Age', 60, None), ('Scan', 'Scan', 52, None)]  # px = LU.LISTS.sec in listutil.lua (tests/test_fleet_columns.py compares)
 GP_CL_N = 5  # pooled Clutter rows (= GP_CL_N in group_tabs.lua)
 GP_FIELDS = [('A', 'km', 'Search km', 'number'), ('A', 'pick', 'Pick target', 'select'), ('A', 'fight', 'Fight till the end', 'check'),
              ('A', 'flee', 'Flee at hull %', 'number'), ('A', 'idle', 'When no enemies', 'select'),
@@ -554,6 +569,63 @@ def _gp_dyn(w, dn, parent, row):
         dyn_list(w, dn, parent, row, spacing=2.0)
     else:
         print('MISSING row WBP:', row)
+
+
+def sec_box(w):
+    """Attackers 'Sectors' list (Bx_GpSectors in Row_GpLeft; Lua collapses it on the other tabs): header via head(), per-cell clipped slots, 5 pooled rows, pager"""
+    box(w, 'Bx_GpSectors', 'Row_GpLeft', 'Sectors (enemy estimate)', 'Txt_GpSectorsTitle')
+    c = 'Bx_GpSectors_In'
+    # head() builds 'Sz_AtkSecHdAge' / 'Txt_AtkSecHdAge' (Lua hides the optional Age column + header cell)
+    head(w, 'Row_AtkSecHead', c, 'AtkSecHd', SEC_HEAD)
+    _vb(w, 'Col_AtkSecRows', c, var=True, h='Fill')
+    for i in range(1, SEC_N + 1):
+        r = 'Row_AtkSec_%d' % i
+        _hb(w, r, 'Col_AtkSecRows', var=True, h='Fill', pad=(6, 2, 14, 2))
+        _clip(_sz(w, 'Sz_AtkSecName_%d' % i, r, None, None, fill=1.0, h='Fill', v='Center'))
+        _t(w, 'Txt_AtkSecName_%d' % i, 'Sz_AtkSecName_%d' % i, FONTS[0], TEXT, label='', h='Left', v='Center')
+        for k, px, hexc in (('Cnt', 60, TEXT), ('Lvl', 90, TEXT), ('Age', 60, DIM)):
+            _clip(_sz(w, 'Sz_AtkSec%s_%d' % (k, i), r, px, None, v='Center'))
+            _t(w, 'Txt_AtkSec%s_%d' % (k, i), 'Sz_AtkSec%s_%d' % (k, i), FONTS[0] if k != 'Age' else FONTS[1], hexc, label='', h='Left', v='Center')
+        _clip(_sz(w, 'Sz_AtkSecScan_%d' % i, r, 52, None, v='Center'))
+        sized_button(w, 'Btn_AtkSecScan_%d' % i, 'Sz_AtkSecScan_%d' % i, 'Txt_AtkSecScan_%d' % i, 'Scan', 48, 24, v='Center')
+    _hb(w, 'Row_AtkSecPager', c, var=True, h='Fill', pad=(0, 6, 0, 0))
+    sized_button(w, 'Btn_AtkSecPrev', 'Row_AtkSecPager', 'Txt_AtkSecPrev', '< Prev', 60, 28, v='Center')
+    _t(w, 'Txt_AtkSecPage', 'Row_AtkSecPager', FONTS[1], DIM, label='1 / 1', pad=(8, 0, 8, 0), v='Center')
+    sized_button(w, 'Btn_AtkSecNext', 'Row_AtkSecPager', 'Txt_AtkSecNext', 'Next >', 60, 28, v='Center')
+
+
+# avoid-danger rows (Lua: danger_ui.lua): role -> parent box; Haul + Clean share Pnl_PageGroups (Lua shows the current tab's pair), rows are appended at the end of the box (after 'after' widgets)
+DG_ROLES = [('Miner', 'Sec_RlMWarp_In', ()), ('Haul', 'Bx_GpSettings_In', ('Btn_GpRoute', 'Txt_GpStatus', 'Btn_GpEmpty')), ('Clean', 'Bx_GpSettings_In', ('Btn_GpRoute', 'Txt_GpStatus', 'Btn_GpEmpty')),
+            ('Escort', 'Bx_FlFollowing_In', ('Btn_FlStopAll',))]
+DG_KEYS = ['DgAvoid_Miner', 'DgLevel_Miner', 'DgAvoid_Haul', 'DgLevel_Haul', 'DgAvoid_Clean', 'DgLevel_Clean', 'DgAvoid_Escort', 'DgLevel_Escort']  # Row_/Chk_/Sel_/Txt_Sel<key>, label Txt_<key>_Lbl
+
+
+def dg_rows(w):
+    """Chk_DgAvoid_<Role> 'Avoid dangerous sectors' + Sel_DgLevel_<Role> 'Avoid at' per tab (idempotent)"""
+    for role, parent, after in DG_ROLES:
+        if parent == 'Bx_GpSettings_In' and _find(w, 'Sz_DgLevel_' + role):  # built at 130 before: match the 170 px sibling selectors
+            _find(w, 'Sz_DgLevel_' + role).set_editor_property('width_override', 170.0)
+        if not _find(w, parent) or _find(w, 'Row_DgAvoid_' + role):
+            continue
+        field(w, 'DgAvoid_' + role, parent, 'Avoid dangerous sectors', 'check')
+        field(w, 'DgLevel_' + role, parent, 'Avoid at', 'select', sel_px=170 if parent == 'Bx_GpSettings_In' else 130)  # = sibling selectors of the box
+        for n in after:
+            uew.move_last(parent, w, n)
+
+
+def wrap_left(w):
+    """Attackers left column (Groups + 9 settings + Sectors) is taller than the fixed window: Row_GpLeft's children go into a ScrollBox Sb_GpLeft (idempotent; names unchanged)"""
+    if _find(w, 'Sb_GpLeft') or not _find(w, 'Row_GpLeft'):
+        return
+    sb = add(w, U.ScrollBox, 'Sb_GpLeft', 'Row_GpLeft', True)
+    slot(sb, fill=1.0, h='Fill', v='Fill')
+    left = _find(w, 'Row_GpLeft')
+    for n in ('Bx_GpGroups', 'Bx_GpSettings', 'Bx_GpClutter', 'Bx_GpSectors', 'Txt_AtkEmergency'):
+        c = _find(w, n)
+        if c:
+            left.remove_child(c)
+            sb.add_child(c)
+            slot(c, pad=(0, 0, 8, 0), h='Fill')  # 8 right = scrollbar gutter
 
 
 def group_page(w):
@@ -603,6 +675,7 @@ def group_page(w):
     sized_button(w, 'Btn_GpCNext', 'Row_GpCPager', 'Txt_GpCNext', 'Next >', 60, 28, v='Center')
     sized_button(w, 'Btn_GpCRefresh', 'Row_GpCPager', 'Txt_GpCRefresh', 'Refresh', 80, 28, pad=(12, 0, 0, 0), v='Center')
     _t(w, 'Txt_GpCEmpty', c, FONTS[1], 'E0A040', label='', pad=(0, 6, 0, 0))
+    sec_box(w)
     box(w, 'Bx_GpAssigned', 'Row_GpRight', 'Group - 0 ships', 'Txt_GpAssignedTitle')
     head(w, 'Row_GpAsgHead', 'Bx_GpAssigned_In', 'GpAsgH')
     _gp_dyn(w, 'Dyn_GpAssigned', 'Bx_GpAssigned_In', 'WBP_FleetEscortRow')
@@ -742,9 +815,17 @@ def main_build():
                 field(main, 'Gp%s_%s' % (L, k), 'Bx_GpSettings_In', label, kind, sel_px=170)
                 for n in ('Btn_GpRoute', 'Txt_GpStatus', 'Btn_GpEmpty'):
                     uew.move_last('Bx_GpSettings_In', main, n)
+        if _find(main, 'Bx_GpSectors') and not _find(main, 'Btn_AtkSecScan_1'):   # Sectors list built before the Scan column: append the cells at the end of the header + each row
+            _sz(main, 'Sz_AtkSecHdScan', 'Row_AtkSecHead', 52, None)
+            _t(main, 'Txt_AtkSecHdScan', 'Sz_AtkSecHdScan', FONTS[1], 'AAAAAA', var=False, label='Scan')
+            for i in range(1, SEC_N + 1):
+                _clip(_sz(main, 'Sz_AtkSecScan_%d' % i, 'Row_AtkSec_%d' % i, 52, None, v='Center'))
+                sized_button(main, 'Btn_AtkSecScan_%d' % i, 'Sz_AtkSecScan_%d' % i, 'Txt_AtkSecScan_%d' % i, 'Scan', 48, 24, v='Center')
+        if not _find(main, 'Bx_GpSectors'):   # page built before the Sectors list: append it at the end of the left column
+            sec_box(main)
         if not _find(main, 'Txt_AtkEmergency'):
             _t(main, 'Txt_AtkEmergency', 'Row_GpLeft', FONTS[1], 'E0A040', label='', pad=(0, 0, 0, 4))
-            for n in ('Bx_GpGroups', 'Bx_GpSettings', 'Bx_GpClutter'):
+            for n in ('Bx_GpGroups', 'Bx_GpSettings', 'Bx_GpClutter', 'Bx_GpSectors'):
                 uew.move_last('Row_GpLeft', main, n)
     if _find(main, 'Row_CbSecs') and not _find(main, 'Btn_CbSec_8'):   # 8th section chip (Mining), Reset stays last in the row
         tab(main, 'Btn_CbSec_8', 'Txt_CbSec_8', CB_SECS[7], parent='Row_CbSecs', clone=None, hex=BUTTON, txt_hex=TEXT)
@@ -753,6 +834,8 @@ def main_build():
         rz, row = _find(main, 'Btn_CbSecReset_Sz'), _find(main, 'Row_CbSecs')
         row.remove_child(rz); row.add_child_to_horizontal_box(rz)
         slot(rz, pad=(16, 0, 0, 0), v='Center')
+    dg_rows(main)
+    wrap_left(main)
     route_modal(main)
     save(main)
 

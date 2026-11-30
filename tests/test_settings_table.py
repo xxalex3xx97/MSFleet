@@ -159,13 +159,13 @@ def main():
     # pass 16: one-time default migrations (MIGS) and the band_from_pref hook
     mp = []
     migs = set(re.findall(r'\{"(\w+)", "(\d+)", "(\d+)"\}', hc))
-    for row in [("esc_fight_range_fast_lo_m", "120", "250"), ("esc_fight_range_fast_lo_m", "200", "250"), ("esc_fight_range_fast_hi_m", "250", "350"),
-                ("esc_fight_range_fast_hi_m", "300", "350"), ("esc_fight_range_small_lo_m", "150", "250")]:
+    for row in [("esc_fight_range_fast_lo_m", "120", "100"), ("esc_fight_range_fast_lo_m", "200", "100"), ("esc_fight_range_fast_hi_m", "250", "400"),
+                ("esc_fight_range_fast_hi_m", "300", "400"), ("esc_fight_range_small_lo_m", "150", "50")]:
         if row not in migs: mp.append("MIGS row missing: %s %s->%s" % row)
     if any(m[0] == "esc_burst_hold" for m in migs): mp.append("stale MIGS row esc_burst_hold")
     if ("esc_fight_range_fast_lo_m", "120", "200") in migs: mp.append("stale MIGS row 120->200 still present")
     if "band_from_pref(nc.esc_fight_dist_m, nc.esc_fight_range_small_lo_m" not in hc or "band_from_pref(nc.esc_fight_dist_m, nc.esc_fight_range_fast_lo_m" not in hc: mp.append("band_from_pref not applied to the small and fast bands")
-    for k, d in (("esc_fight_dist_m", 300), ("esc_min_dist_m", 250), ("esc_dodge_when_hit", 1), ("esc_weave_after_hit_s", 4), ("esc_fast_reach_m", 300), ("esc_fight_range_fast_lo_m", 250), ("esc_fight_range_fast_hi_m", 350), ("esc_fight_range_small_lo_m", 250), ("esc_fight_range_small_hi_m", 350), ("esc_lead_sweep_pct", 25)):
+    for k, d in (("esc_fight_dist_m", 300), ("esc_min_dist_m", 100), ("esc_dodge_when_hit", 1), ("esc_weave_after_hit_s", 4), ("esc_fast_reach_m", 600), ("esc_fight_range_fast_lo_m", 100), ("esc_fight_range_fast_hi_m", 400), ("esc_fight_range_small_lo_m", 50), ("esc_fight_range_small_hi_m", 300), ("esc_lead_sweep_pct", 15)):
         if k not in by or by[k]["def"] != d: mp.append("%s default is not %s" % (k, d))
     report("parity_migrations", mp)
 

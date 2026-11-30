@@ -11,6 +11,11 @@ return function(X)
   local GP = {}
   local ROLE_OF = { [6] = "Haul", [7] = "Attack", [8] = "Defend", [9] = "Clean" }
   local LETTER = { Attack = "A", Defend = "D", Haul = "H" }
+  local SEC_N = 5   -- pooled Sectors rows on the Attackers tab (= SEC_N in add_role_pages.py)
+  local DG = dofile(X.SRC .. "danger_cfg.lua")
+  local SS = dofile(X.SRC .. "sscan_cfg.lua")
+  local DG_HEX = { grey = "9aa0a6", yellow = "e6c229", orange = "f08c2e", red = "e5484d" }
+  local DG_NAME = { [0] = "None", "Low", "Medium", "High" }
   local CL_N = 5   -- pooled Clutter rows (= GP_CL_N in add_role_pages.py)
   local OFFER = { None = true, Escort = true, Attack = true, Defend = true, Clean = true, Haul = true }   -- roles a free ship may come from (Mine and Mining mod never)
   local TITLE = { Attack = "Hunting area", Defend = "Station to defend", Clean = "Clean area" }
@@ -44,7 +49,14 @@ return function(X)
     "Row_GpCRow_1", "Row_GpCRow_5", "Txt_GpCName_1", "Txt_GpCName_5", "Txt_GpCCnt_1", "Txt_GpCCnt_5", "Txt_GpCDist_1", "Txt_GpCDist_5",
     "Btn_GpCGo_1", "Btn_GpCGo_5", "Row_GpA_warp", "Chk_GpA_warp", "Row_GpD_loiter", "Sel_GpD_loiter", "Txt_SelGpD_loiter",
     "Row_GpD_lkm", "Edt_GpD_lkm",
-    "Row_GpA_coop", "Sel_GpA_coop", "Txt_SelGpA_coop", "Row_GpA_emer", "Sel_GpA_emer", "Txt_SelGpA_emer", "Row_GpA_warpkm", "Sel_GpA_warpkm", "Txt_SelGpA_warpkm", "Row_GpD_warpkm", "Sel_GpD_warpkm", "Txt_SelGpD_warpkm" }
+    "Row_GpA_coop", "Sel_GpA_coop", "Txt_SelGpA_coop", "Row_GpA_emer", "Sel_GpA_emer", "Txt_SelGpA_emer", "Row_GpA_warpkm", "Sel_GpA_warpkm", "Txt_SelGpA_warpkm", "Row_GpD_warpkm", "Sel_GpD_warpkm", "Txt_SelGpD_warpkm",
+    "Bx_GpSectors", "Btn_AtkSecPrev", "Btn_AtkSecNext", "Txt_AtkSecPage", "Sz_AtkSecHdAge", "Txt_AtkSecHdAge", "Sz_AtkSecHdScan", "Txt_AtkSecHdScan" }
+  for _, r in ipairs({ "Miner", "Haul", "Clean", "Escort" }) do   -- avoid-danger rows (danger_ui.lua); Miner/Escort live on their own pages but are listed with the group names
+    for _, n in ipairs({ "Row_DgAvoid_", "Chk_DgAvoid_", "Row_DgLevel_", "Sel_DgLevel_", "Txt_SelDgLevel_" }) do GP.NAMES[#GP.NAMES + 1] = n .. r end
+  end
+  for i = 1, SEC_N do
+    for _, n in ipairs({ "Row_AtkSec_", "Txt_AtkSecName_", "Txt_AtkSecCnt_", "Txt_AtkSecLvl_", "Txt_AtkSecAge_", "Sz_AtkSecAge_", "Btn_AtkSecScan_", "Txt_AtkSecScan_", "Sz_AtkSecScan_" }) do GP.NAMES[#GP.NAMES + 1] = n .. i end
+  end
 
   local function copy(ids) local o = {}; for i, id in ipairs(ids) do o[i] = id end; return o end
   local function items(list) local o = {}; for _, s in ipairs(list) do o[#o + 1] = { k = "item", item = s } end; return o end
@@ -142,16 +154,18 @@ return function(X)
       if r == "Defend" and v:match("^%d+$") then v = "sector:" .. v end
       g.target = v; commit(g)
     end
-    if r == "Attack" then X.openSectors(SEC.ATTACK_SPECIALS, g.target, onPick)
-    elseif r == "Clean" then X.openSectors(SEC.CLEAN_SPECIALS, g.target, onPick)
-    else   -- Defend: whole stations (not ships or single docks), or a sector, or none
-      local opts = { { id = "none", text = "No anchor (hold in place)" } }
-      local me = X.meChunk()
+    local ref = g.ids[1]
+    if r == "Attack" then X.openSectors(SEC.ATTACK_SPECIALS, g.target, onPick, { ref = ref })
+    elseif r == "Clean" then X.openSectors(SEC.CLEAN_SPECIALS, g.target, onPick, { ref = ref })
+    else   -- Defend: no anchor, own stations (station:<id>), then sectors (generic selector; sector ids pick as sector:<id>)
+      local me = (ref and FS.ship_chunk(ref)) or X.meChunk()
+      local specials = { { id = "none", text = "No anchor (hold in place)" } }
       for _, st in ipairs(stationsNow()) do
-        opts[#opts + 1] = { id = "station:" .. st.id, text = st.name .. " (" .. st.docks .. (st.docks == 1 and " dock)" or " docks)"), sub = "Station - " .. SEC.km(st.at, me) }
+        local txt = st.name .. " (" .. st.docks .. (st.docks == 1 and " dock)" or " docks)")
+        specials[#specials + 1] = { id = "station:" .. st.id, text = txt, cols = { txt, "", SEC.km(st.at, me) } }
       end
-      for _, s in ipairs(X.secs()) do opts[#opts + 1] = { id = "sector:" .. s.id, text = s.name .. " (" .. s.id .. ")", sub = "Sector - " .. SEC.km(s.at, me) } end
-      api.modalSelect{ title = "Defend which station?", options = opts, id = g.target, empty = "No stations known yet. A station shows up after one of your ships has docked at it.", onPick = onPick }
+      local cur = tostring(g.target or ""):match("^sector:(.+)$") or g.target   -- highlight only; sector rows carry the bare id
+      X.openSectors(specials, cur, onPick, { ref = ref })
     end
   end
 
@@ -199,6 +213,46 @@ return function(X)
     UI.text(pg("Txt_GpCEmpty"), known and "No floating ore found in any sector." or "No clutter data (MSCore floaters module off or not installed).")
   end
 
+  -- Sectors list (Attackers): SectorDanger.txt rows, 5 pooled rows, paged. count -1 = '?', level -1 = '?'. Age optional column (hidden when the list is too narrow).
+  local function ageText(s)
+    s = tonumber(s)
+    if not s or s < 0 then return "?" end
+    if s < 60 then return string.format("%ds", s) end
+    if s < 3600 then return string.format("%dm", s // 60) end
+    return string.format("%dh", s // 3600)
+  end
+  local function paintSectors(pg)
+    local rows = FS.sector_danger() or {}
+    local ch, hidden = LU.colChars("sec")
+    local pgs = LU.pages(rows, SEC_N)
+    S.gpSecPage = LU.clamp(S.gpSecPage or 1, #pgs)
+    local pgn = pgs[S.gpSecPage]
+    local ss = FS.sector_scan_state()
+    local busy = SS.busy(ss)
+    if ss.state == "fail" and ss.seq ~= S.scanSeqShown then S.scanSeqShown = ss.seq; S.msg = "Scan failed: " .. ss.msg; S.hint = true end
+    for i = 1, SEC_N do
+      local idx = pgn.a + i - 1
+      local rw = (idx <= pgn.b) and rows[idx] or nil
+      api.setVis(pg("Row_AtkSec_" .. i), rw and 0 or 1)
+      api.setVis(pg("Sz_AtkSecAge_" .. i), hidden.age and 1 or 0)
+      if rw then
+        local lv = (rw.level >= 0 and rw.level <= 3) and rw.level or nil
+        UI.text(pg("Txt_AtkSecName_" .. i), LU.ell(rw.name ~= "" and rw.name or rw.id, ch.name))
+        UI.text(pg("Txt_AtkSecCnt_" .. i), rw.count < 0 and "?" or tostring(rw.count))
+        UI.text(pg("Txt_AtkSecLvl_" .. i), lv and DG_NAME[lv] or "?")
+        UI.tint(pg("Txt_AtkSecLvl_" .. i), DG_HEX[DG.COLOR[lv or -1]])
+        local rt = SS.row_text(ss, rw.id)
+        if rt then UI.text(pg("Txt_AtkSecLvl_" .. i), rt); UI.tint(pg("Txt_AtkSecLvl_" .. i), DG_HEX.grey) end
+        UI.text(pg("Txt_AtkSecScan_" .. i), "Scan")
+        dim(pg("Btn_AtkSecScan_" .. i), not busy)
+        UI.text(pg("Txt_AtkSecAge_" .. i), ageText(rw.age))
+      end
+    end
+    api.setVis(pg("Sz_AtkSecHdAge"), hidden.age and 1 or 0)
+    UI.text(pg("Txt_AtkSecPage"), string.format("%d / %d", S.gpSecPage, #pgs))
+    dim(pg("Btn_AtkSecPrev"), S.gpSecPage > 1); dim(pg("Btn_AtkSecNext"), S.gpSecPage < #pgs)
+  end
+
   -- settings box: one row set per letter, only the current tab's letter is shown
   local function paintField(pg, r, L, f, g, gi)
     local set = g and g.set or RG.new(r).set
@@ -236,10 +290,12 @@ return function(X)
     UI.text(f("Txt_FeAction"), assigned and "- Remove" or "+ Add")
     X.tip(f("Btn_FePin"), "Select this ship")
     X.tip(f("Btn_FeAction"), assigned and "Remove from group" or "Add to group")
-    UI.text(f("Txt_FeName"), s.name)
-    UI.chip(f, "Bdr_FeChip", "Txt_FeRole", X.rname(s.role), X.ROLE_COL[s.role] or "A0A0A0")
-    UI.text(f("Txt_FeDoing"), og or X.doingText(s))
-    UI.text(f("Txt_FeDist"), X.distText(s))
+    local RL = LU.rowLimits()
+    for k, cell in pairs({ hull = "PB_FeHull_Cell", dist = "Txt_FeDist_Cell" }) do pcall(api.setVis, f(cell), RL.hidden[k] and 1 or 0) end
+    UI.text(f("Txt_FeName"), LU.ell(s.name, RL.name))
+    UI.chip(f, "Bdr_FeChip", "Txt_FeRole", LU.ell(X.rname(s.role), RL.role), X.ROLE_COL[s.role] or "A0A0A0")
+    UI.text(f("Txt_FeDoing"), LU.ell(og or X.doingText(s), RL.doing))
+    UI.text(f("Txt_FeDist"), LU.ell(X.distText(s), RL.dist))
     UI.text(f("Txt_FeLog"), "Log")
     UI.bar(f("PB_FeHull"), (s.hull or 0) / 100, X.hullColour(s.hull))
     UI.text(f("Txt_FeHullPct"), X.hsPct(s))
@@ -347,10 +403,16 @@ return function(X)
     api.setVis(pg("Btn_GpRoute"), r == "Haul" and 0 or 1)   -- 'Edit route' is Haulers only
     api.setVis(pg("Bx_GpClutter"), r == "Clean" and 0 or 1)
     if r == "Clean" then paintClutter(pg) end
+    api.setVis(pg("Bx_GpSectors"), r == "Attack" and 0 or 1)
+    if r == "Attack" then paintSectors(pg) end
+    for _, dr in ipairs({ "Haul", "Clean" }) do   -- avoid-danger rows (danger_ui.lua): this tab's pair only
+      api.setVis(pg("Row_DgAvoid_" .. dr), r == dr and 0 or 1); api.setVis(pg("Row_DgLevel_" .. dr), r == dr and 0 or 1)
+    end
+    if r == "Haul" or r == "Clean" then UI.DGU.paint(pg, r) end
   end
 
   -- settings boxes -> the selected group (typed values, clamped by syncBox); returns the number of changes
-  function GP.poll(page)
+  local function pollFields(page)
     local r = ROLE_OF[page]
     local L = r and LETTER[r]
     local g = r and selG(r)
@@ -369,6 +431,12 @@ return function(X)
     end
     if n > 0 then commit(g) end
     return n
+  end
+
+  function GP.poll(page)
+    local r = ROLE_OF[page]
+    local n = (r == "Haul" or r == "Clean") and UI.DGU.poll(UI.index("Pnl_PageGroups"), r) or 0
+    return n + pollFields(page)
   end
 
   function GP.bind()
@@ -420,7 +488,19 @@ return function(X)
     UI.text(pg("Txt_GpEmergencyStop"), "EMERGENCY STOP")
     UI.bind_button(pg, "Btn_GpCPrev", function() S.gpClPage = (S.gpClPage or 1) - 1; X.M.repaint() end)
     UI.bind_button(pg, "Btn_GpCNext", function() S.gpClPage = (S.gpClPage or 1) + 1; X.M.repaint() end)
-    UI.bind_button(pg, "Btn_GpCRefresh", function() S.gpClut = nil; X.M.repaint() end)
+    UI.bind_button(pg, "Btn_AtkSecPrev", function() S.gpSecPage = (S.gpSecPage or 1) - 1; X.M.repaint() end)
+    UI.bind_button(pg, "Btn_AtkSecNext", function() S.gpSecPage = (S.gpSecPage or 1) + 1; X.M.repaint() end)
+    for i = 1, SEC_N do
+      UI.bind_button(pg, "Btn_AtkSecScan_" .. i, function()
+        local rows = FS.sector_danger() or {}
+        local pgn = LU.pages(rows, SEC_N)[LU.clamp(S.gpSecPage or 1, #LU.pages(rows, SEC_N))]
+        local rw = rows[pgn.a + i - 1]
+        if not rw or pgn.a + i - 1 > pgn.b or SS.busy(FS.sector_scan_state()) then return end
+        if not FS.sector_scan(rw.id) then S.msg = "Could not write SectorScanReq.txt"; S.hint = true end
+        X.M.repaint()
+      end)
+    end
+    UI.bind_button(pg, "Btn_GpCRefresh",function() S.gpClut = nil; X.M.repaint() end)
     for n = 1, CL_N do
       UI.bind_button(pg, "Btn_GpCGo_" .. n, function()   -- Clean here: the group's sector = this row; ships start now
         local rw = S.gpClSlice and S.gpClSlice[n]
