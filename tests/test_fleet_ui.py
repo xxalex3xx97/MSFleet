@@ -2032,7 +2032,7 @@ def check_r4_sector_modal():
     if not sp or sp.index("sectorClose()") > sp.index("m.onPick(o.id, o)"): pr.append("sector pick must close before onPick")
     if "if spec.open then spec.open(); return end" not in core: pr.append("sel_field: spec.open missing")
     if ui.count("openSectors(SEC.") != 3 or "SEC.ATTACK_SPECIALS" not in ui or "SEC.MINE_SPECIALS" not in ui or "SEC.WARP_SPECIALS" not in ui: pr.append("openSectors must serve Attack, Mine and Warp (L3e)")
-    for pat in ('local SEC = dofile(SRC .. "sectors.lua")', "api.sectorSelect{ options = SEC.options(secs(), me, specials, { danger = FS.sector_danger(), stations = FS.stations(), ores = opt and opt.ores })", "local function meChunk() return FS.ship_chunk(S.cur or selIds()[1]) end",
+    for pat in ('local SEC = dofile(SRC .. "sectors.lua")', "api.sectorSelect{ options = SEC.options(secs(), me, specials, { danger = FS.sector_danger(), stations = FS.stations(), ores = opt and opt.ores })", "local function meChunk()", "local at = FS.ship_chunk(S.cur or selIds()[1])",
                 "No sector data yet. The Mining engine writes it once the game has loaded.", 'SEC.label(v or "whole", secs())'):
         if pat not in ui: pr.append("fleet_ui.lua lacks " + pat)
     if "SEARCH_OPTS" in ui: pr.append("SEARCH_OPTS still in fleet_ui.lua")
