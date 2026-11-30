@@ -37,6 +37,42 @@ inline bool fl_hold_own_only(bool own_only, unsigned mask, unsigned bit) { retur
 //      Never with a target chunk (has_tgt) or a one-chunk hold (own_only): those must match exactly.
 inline bool fl_hold_keep_cube(long long cheb, bool old_one, bool new_one, bool has_tgt) { return !has_tgt && !old_one && !new_one && cheb <= 1; }
 
+// WHAT: attacker chunk hold size. Own chunk only by default; the 27-chunk cube only near a chunk edge or with a target in another chunk (hysteresis, no flapping).
+constexpr double ATK_CUBE_IN_M = 800.0;       // enter the cube when an edge is closer than this (weapon reach 700 + 100)
+constexpr double ATK_CUBE_OUT_M = 950.0;      // leave it only when every edge is farther than this
+constexpr unsigned long long ATK_CUBE_DWELL_MS = 5000;   // at most one radius change per this long
+// WHAT: true when the ship, moved by +-m_m on any axis, lands in another chunk than its own (chunk = 134217728 raw = 2048 m; loc raw 0..134217728 within the chunk).
+// WHY: same carry as net_offset_pos (mb_logic.hpp), copied so this header stays std-only. ch is the ship's chunk (the carry is relative to it).
+inline bool fl_edge_near(const int64_t /*ch*/[3], const double loc[3], double m_m, double raw_per_m)
+{
+    const double chunk_raw = 134217728.0, d = m_m * raw_per_m;
+    for (int i = 0; i < 3; ++i)
+        if (std::floor((loc[i] + d) / chunk_raw) != 0.0 || std::floor((loc[i] - d) / chunk_raw) != 0.0) return true;
+    return false;
+}
+// WHAT: cube (true) or own chunk (false) this tick. Within dwell_ms of the last change the old answer stands; then enter on near_in / cross-chunk target, leave only when near_out and no cross-chunk target are gone.
+inline bool fl_want_cube(bool was_cube, bool near_in, bool near_out, bool tgt_cross_chunk, unsigned long long since_change_ms, unsigned long long dwell_ms)
+{
+    if (since_change_ms < dwell_ms) return was_cube;
+    return tgt_cross_chunk || (was_cube ? near_out : near_in);
+}
+// WHAT: hold only the target's chunk (hunting): enter when the target is farther than engage + IN, stay while it is at least engage + OUT away (hysteresis).
+constexpr double ATK_TGT_HOLD_IN_M = 3000.0;
+constexpr double ATK_TGT_HOLD_OUT_M = 2000.0;
+inline bool fl_hold_on_target(bool was, bool have_tgt, double d_tgt_m, double engage_m)
+{
+    if (!have_tgt) return false;
+    return was ? d_tgt_m >= engage_m + ATK_TGT_HOLD_OUT_M : d_tgt_m > engage_m + ATK_TGT_HOLD_IN_M;
+}
+// WHAT: may a sector scan count? Needs a record, the own chunk settled, and (when the cube is wanted) a cube record settled too. Own-only record + want_cube = not ready.
+inline bool fl_scan_ready(bool have_rec, bool rec_one, bool want_cube, unsigned long long age_own_ms, unsigned long long age_cube_ms, unsigned long long settle_ms)
+{
+    if (!have_rec || age_own_ms < settle_ms) return false;
+    return !want_cube || (!rec_one && age_cube_ms >= settle_ms);
+}
+// WHAT: settle timer after a grow/shrink: the own chunk stays loaded, so the old timer stands when the centre chunk is unchanged, else now.
+inline unsigned long long fl_keep_settle(bool same_centre, unsigned long long old_set_ms, unsigned long long now_ms) { return same_centre ? old_set_ms : now_ms; }
+
 // WHAT: ids from text, one per line. Spaces and \r trimmed; blank, non-numeric and non-positive lines skipped; duplicates collapse.
 inline std::set<int> fl_parse_ids(const std::string& txt)
 {

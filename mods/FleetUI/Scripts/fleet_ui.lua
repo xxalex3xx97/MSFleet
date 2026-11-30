@@ -7,6 +7,7 @@ UI.R = dofile(SRC .. "renamer.lua")   -- dock/ship rename queue (MSCore exports)
 UI.DK = dofile(SRC .. "dock_model.lua")   -- field, not a local: the main chunk is at the 200-local limit
 UI.ST = dofile(SRC .. "ship_tags.lua")   -- ore tag at the end of Mine ship names (field, not a local)
 UI.JM = dofile(SRC .. "jobs_model.lua")   -- Mining jobs rows + role select-all rule (pure)
+UI.SS = dofile(SRC .. "sscan_cfg.lua")   -- field (200-local limit): sector scan signature for the tick repaint
 UI.CBP = dofile(SRC .. "combat_page.lua")   -- Combat settings tab (field, not a local: main chunk is at the 200-local limit); CBP.TAB must equal TAB_CMB
 local HR = dofile(SRC .. "haul_route.lua")
 local SEC = dofile(SRC .. "sectors.lua")
@@ -49,7 +50,7 @@ M.ESC_DIST_DEF = 300
 
 -- every find() name used in this file (spec sections 2-4). scripts/*.py must generate each one.
 M.NAMES = {
-  "Pnl_FlLoading", "Txt_FlLoading",
+  "Pnl_FlLoading", "Txt_FlLoading", "Box_WinW", "Sz_WinVirt",
   "Pnl_Route", "Btn_RtOutside", "Btn_RtClose", "Txt_RtTitle", "Btn_RtDone", "Btn_EsStart", "Btn_EsStop", "Btn_RlMDockHdr_1",
   "PageSwitcher", "Btn_FlClose", "Btn_TabFleet", "Btn_TabRole", "Btn_TabEscort", "Txt_TabFleet", "Txt_TabRole", "Txt_TabEscort",
   "Pnl_PageFleet", "Pnl_PageRole", "Pnl_PageEscort", "Btn_TabCombat", "Txt_TabCombat", "Pnl_PageCombat",
@@ -97,7 +98,7 @@ M.NAMES = {
   "Pnl_Sector", "Btn_SecOutside", "Btn_SecClose", "Edt_SecSearch", "Txt_SecEmpty", "Sz_SecList", "Opt_Sec_1", "Bdr_SecCur_1", "Txt_SecName_1", "Txt_SecId_1",
   "Txt_SecDist_1", "Row_SecOres_1", "Img_SecOre_1_1",
   "Sel_RlMBelt",
-  "Txt_EsMsg", "Fe_Root", "Btn_Cog", "Pnl_Settings", "Btn_StClose", "Btn_StOutside", "Chk_StRepair",
+  "Txt_EsMsg", "Fe_Root", "Btn_Cog", "Pnl_Settings", "Btn_StClose", "Btn_StOutside", "Btn_StTsMinus", "Btn_StTsPlus", "Txt_StTsVal", "Btn_StCombat", "Sc_TextSize",
   "Txt_FePin", "Txt_FeAction", "Txt_FtPick", "Edt_RlEDist", "Chk_RlEWarp",
   "Btn_FlPill1", "Btn_FlPill2", "Pnl_PillMenu", "Btn_PmOutside", "Txt_PmTitle", "Btn_PmClose", "Txt_PmHint", "Txt_PmEmpty", "Col_PmRows",
   "Row_PmRow_1", "Txt_PmName_1", "Btn_PmDel_1", "Img_PmDelImg_1", "Row_PmRow_12", "Txt_PmName_12", "Btn_PmDel_12", "Img_PmDelImg_12",
@@ -737,9 +738,11 @@ function K.paintEsc(r, f, assigned)
   UI.text(f("Txt_FeAction"), assigned and "- Remove" or "+ Add")
   tip(f("Btn_FePin"), "Select this ship")
   tip(f("Btn_FeAction"), assigned and "Remove from escort" or "Add to escort")
-  UI.text(f("Txt_FeName"), s.name)
-  UI.chip(f, "Bdr_FeChip", "Txt_FeRole", rname(s.role), K.ROLE_COL[s.role] or "A0A0A0")
-  UI.text(f("Txt_FeDoing"), og and ("In Group " .. og) or doingText(s))
+  local RL = LU.rowLimits()
+  for k, cell in pairs({ hull = "PB_FeHull_Cell", dist = "Txt_FeDist_Cell" }) do pcall(api.setVis, f(cell), RL.hidden[k] and 1 or 0) end
+  UI.text(f("Txt_FeName"), LU.ell(s.name, RL.name))
+  UI.chip(f, "Bdr_FeChip", "Txt_FeRole", LU.ell(rname(s.role), RL.role), K.ROLE_COL[s.role] or "A0A0A0")
+  UI.text(f("Txt_FeDoing"), LU.ell(og and ("In Group " .. og) or doingText(s), RL.doing))
   UI.text(f("Txt_FeDist"), distText(s))
   UI.text(f("Txt_FeLog"), "Log")
   UI.bar(f("PB_FeHull"), (s.hull or 0) / 100, K.hullColour(s.hull))
@@ -1061,6 +1064,7 @@ local function repaintEscort(ships)
       repaint = function() M.repaint() end,
       set = function(v) local sg = K.escSelG(); if sg then pcall(MC.set_warpkm, K.escCopy(sg), v) end end })
   end
+  UI.DGU.paint(pe, "Escort")   -- avoid dangerous sectors (danger_ui.lua)
   UI.sel_field(pe, "Sel_FlFollow", { title = "Follow",
     get = function() return g and (g.hg and ("hgroup:" .. g.hg) or g.target) or K.CAPTAIN end,
     display = function(v)
@@ -1131,10 +1135,20 @@ local function secs()
   if not S.secs or os.clock() - S.secsAt > 5 then S.secs = FS.sectors(); S.secsAt = os.clock() end
   return S.secs
 end
-local function meChunk() return FS.ship_chunk(S.cur or selIds()[1]) end
-local function openSectors(specials, cur, onPick)
+-- reference for sector distances: current/selected ship, else the first fleet ship with a known chunk (miner pickers have no ship selected)
+local function meChunk()
+  local at = FS.ship_chunk(S.cur or selIds()[1])
+  if at then return at end
+  for _, s in ipairs((FS.get_state() or {}).ships or {}) do
+    at = FS.ship_chunk(s.id)
+    if at then return at end
+  end
+end
+-- opt (optional): { ores = bool (miner belt only), ref = ship id (distance from that ship; default = selected ship) }
+local function openSectors(specials, cur, onPick, opt)
   S.secs = nil
-  api.sectorSelect{ options = SEC.options(secs(), meChunk(), specials), id = cur, onPick = onPick,
+  local me = (opt and opt.ref and FS.ship_chunk(opt.ref)) or meChunk()
+  api.sectorSelect{ options = SEC.options(secs(), me, specials, { danger = FS.sector_danger(), stations = FS.stations(), ores = opt and opt.ores }), id = cur, onPick = onPick,
     empty = "No sector data yet. The Mining engine writes it once the game has loaded." }
 end
 -- haul item picker helpers (itemsNow / optItems / itemName) follow rowIcon
@@ -1524,7 +1538,8 @@ local function paintMine(pr, pg)
     end
   end
   UI.sel_field(pr, "Sel_RlMBelt", { get = mineBelt, display = function(v) return SEC.label(v, secs()) end,
-    open = function() openSectors(SEC.MINE_SPECIALS, mineBelt(), mineSetBelt) end, repaint = function() M.repaint() end })
+    open = function() openSectors(SEC.MINE_SPECIALS, mineBelt(), mineSetBelt, { ores = true }) end, repaint = function() M.repaint() end })
+  UI.DGU.paint(pr, "Miner")   -- avoid dangerous sectors (danger_ui.lua)
   if not pg then return end
   for _, g in ipairs({ "Hydrogen", "Warp", "Deuterium" }) do
     if S.painted["FI." .. g] ~= true then
@@ -1586,11 +1601,13 @@ local function paintMine(pr, pg)
         for k, nm in ipairs({ "Img_RlMDockOre_", "Img_RlMDockChipB_", "Img_RlMDockChipC_" }) do
           rowIcon(pg(nm .. i), (ore and names[k] and names[k].item) or ((k == 1 and fuel) and "ITEM_HydrogenFuel" or nil))
         end
-        UI.text(pg("Txt_RlMDockName_" .. i), d.name .. (d.locked and "  (tag)" or ""))
+        local DCH, DHID = LU.colChars("dock")
+        for k, cell in pairs({ kind = "Sz_RlMDockKind_", ore = "Sz_RlMDockOreTxt_" }) do vis(cell .. i, not DHID[k]) end
+        UI.text(pg("Txt_RlMDockName_" .. i), d.locked and (LU.ell(d.name, DCH.name - 6) .. "  (tag)") or LU.ell(d.name, DCH.name))
         api.setVis(pg("Btn_RlMDockDel_" .. i), d.locked and 1 or 0)   -- tagged docks: no Del (S4: delete any dock)
         -- kind auto-detection label (docks.txt col 8) for every dock; an INI override (kind 1/2) shows plainly
         local ke = MC.pool_kind_eff(c.pr.kind, c.det)
-        UI.text(pg("Txt_RlMDockKindLbl_" .. i), (c.pr.kind == 1 or c.pr.kind == 2) and MC.KIND_TEXT[c.pr.kind] or ("Auto (" .. MC.KIND_TEXT[ke] .. ")"))
+        UI.text(pg("Txt_RlMDockKindLbl_" .. i), LU.ell((c.pr.kind == 1 or c.pr.kind == 2) and MC.KIND_TEXT[c.pr.kind] or ("Auto (" .. MC.KIND_TEXT[ke] .. ")"), DCH.kind))
         vis("Row_RlMDockCfg_" .. i, ore)   -- line 2 = MAX/REAL (ore docks only); rate/auto/ports/belt live in the edit panel
         vis("Txt_RlMDockMax_" .. i, ore)
         if ore then UI.text(pg("Txt_RlMDockMax_" .. i), MC.pool_text(c.pr, c.det, c.rl)) end
@@ -2379,9 +2396,16 @@ function M.bind()
   api.setVis(api.w("Pnl_PillMenu"), 1)
   for _, n in ipairs({ "Btn_PmClose", "Btn_PmOutside" }) do UI.bind_button(pp, n, pmClose) end
   for i = 1, K.PM_N do UI.bind_button(pp, "Btn_PmDel_" .. i, function() pmDelete(i) end) end
-  -- header cog: opens the General tab (settings live there now)
-  UI.bind_button(api.w, "Btn_Cog", function() api.setTab(K.TAB_CMB) end)   -- cog opens the Combat settings page (Combat tab button is collapsed)
+  -- header cog: opens the settings modal Pnl_Settings (Text size [-]/[+] + a button to the Combat settings page)
+  local function stClose() api.setVis(api.w("Pnl_Settings"), 1) end
+  api.setVis(api.w("Pnl_Settings"), 1)
+  UI.bind_button(api.w, "Btn_Cog", function() M.applyTextSize(true); api.setVis(api.w("Pnl_Settings"), 0) end)
+  for _, n in ipairs({ "Btn_StClose", "Btn_StOutside" }) do UI.bind_button(api.w, n, stClose) end
+  UI.bind_button(api.w, "Btn_StCombat", function() stClose(); api.setTab(K.TAB_CMB) end)
+  UI.bind_button(api.w, "Btn_StTsMinus", function() M.stepTextSize(-1) end)
+  UI.bind_button(api.w, "Btn_StTsPlus", function() M.stepTextSize(1) end)
   api.setVis(api.w("Btn_TabCombat"), 1); api.setVis(api.w("Sp_Tab8"), 1)   -- Sp_Tab8 is never built in the pak: nil is skipped
+  UI.DGU = dofile(SRC .. "danger_ui.lua")({ UI = UI, SRC = SRC, M = M, getS = function() return S end })
   UI.GP = dofile(SRC .. "group_tabs.lua")({ UI = UI, api = api, FS = FS, S = S, SEC = SEC, LU = LU, SRC = SRC, M = M, applyRole = applyRole, shipsNow = shipsNow, ownedRefuse = ownedRefuse,
     secs = secs, meChunk = meChunk, openSectors = openSectors, anchorOpts = function() return fieldOpts({ src = "anchor" }) end, syncBox = syncBox, enable = enable, dim = dim, tip = tip,
     setBrush = setBrush, holo = holo, doingText = doingText, distText = distText, hsPct = hsPct, hullColour = K.hullColour, rname = rname, ROLE_COL = K.ROLE_COL,
@@ -2462,7 +2486,42 @@ local function repaintBody(ships)
   saveSession()
   step("repaint end " .. tostring(S.page))
 end
+-- FIXED window size from the configured resolution (LU.winWidth/winHeight: min(DESIGN, 0.9 x min(1080p, screen))), same for every tab and every text size.
+-- Box_WinW = the real window (fixed W x H, clipped); Sz_WinVirt (inside the ScaleBox) = W/S x H/S so the scaled content is exactly W x H. Old pak without them = nothing happens
+function M.applyWinWidth()
+  local px, py = LU.curWinSize()
+  local bw, vb = api.w("Box_WinW"), api.w("Sz_WinVirt")
+  local key = px .. "x" .. py .. "@" .. LU.pct()
+  if not bw or (S.winKey == key and S.winWo == bw and S.winVo == vb) then return end   -- reopened window = new widget object: set again
+  local ok1 = pcall(function() bw:SetMinDesiredWidth(px); bw:SetMaxDesiredWidth(px); bw:SetMinDesiredHeight(py); bw:SetMaxDesiredHeight(py) end)
+  if vb then pcall(function()
+    local a, b = math.floor(px / (LU.pct() / 100)), math.floor(py / (LU.pct() / 100))
+    vb:SetMinDesiredWidth(a); vb:SetMaxDesiredWidth(a); vb:SetMinDesiredHeight(b); vb:SetMaxDesiredHeight(b)
+  end) end
+  if ok1 then S.winKey, S.winWo, S.winVo = key, bw, vb end
+end
+-- Text size: pref text_size_pct (FleetUiPrefs.txt next to FleetSettings.ini, Lua-written: FleetSettings.ini keys belong to the C++ config) -> pak ScaleBox Sc_TextSize.SetUserSpecifiedScale(pct/100)
+local PREF = MC.DATA .. "FleetUiPrefs.txt"
+pcall(function() local fh = io.open(PREF, "r"); if fh then LU.setPct(LU.parsePref("\n" .. (fh:read("*a") or ""))); fh:close() end end)
+function M.applyTextSize(force)
+  local sc = api.w("Sc_TextSize")
+  if not sc then return end   -- old pak without the ScaleBox: nothing happens
+  local p = LU.pct()
+  if not force and S.tsO == sc and S.tsP == p then return end
+  if pcall(function() sc:SetUserSpecifiedScale(p / 100) end) then S.tsO, S.tsP = sc, p end
+  pcall(function() UI.text(api.w("Txt_StTsVal"), p .. "%") end)
+end
+function M.stepTextSize(dir)
+  LU.setPct(LU.stepPct(LU.pct(), dir))
+  pcall(function() local fh = io.open(PREF, "w"); if fh then fh:write(LU.fmtPref(LU.pct())); fh:close() end end)
+  S.sig = nil; S.painted = {}   -- row limits changed: force every row/text to repaint
+  M.applyTextSize()
+  M.applyWinWidth()   -- Sz_WinVirt = W/S x H/S: the window itself keeps its size
+  M.repaint()
+end
 function M.repaint(ships)
+  pcall(M.applyWinWidth)
+  pcall(M.applyTextSize)
   S.gateHold = false
   local r = table.pack(pcall(api.paintScope, function() return withPaint(repaintBody, ships) end))
   -- loader overlay: hidden once the first Fleet paint is done (or any other tab painted fine); a failed first Fleet paint keeps it with an error label
@@ -2741,6 +2800,7 @@ function M.pollChecks()
   if S.page == K.TAB_CMB then UI.CBP.chunks(UI.cbp()) end   -- Combat tab: chunk counter (ChunkStats.txt, re-read at most 1 Hz)
   if (S.page or 0) >= UI.TAB.HAUL then n = n + UI.GP.poll(S.page) end   -- group pages (Haulers/Attackers/Defenders/Cleaners): settings boxes -> group + ship files
   if S.routeOpen then n = n + UI.routePoll() end
+  if S.page == K.TAB_ESC then n = n + UI.DGU.poll(UI.index("Pnl_PageEscort"), "Escort") end
   if S.page == K.TAB_ESC then   -- Other targets search box (read only, never rewritten): change -> page 1 + repaint
     local q = UI.read_edit(UI.index("Pnl_PageEscort"), "Edt_FlTgtSearch", false)
     if q ~= nil and q ~= (S.tq or "") then S.tq = q; S.tpage = 1; n = n + 1; M.repaint() end
@@ -2772,7 +2832,7 @@ function M.pollChecks()
         end
       end
     end
-    if S.rlRole == "Mine" then edits = edits + pollMine(pr, nil) end
+    if S.rlRole == "Mine" then edits = edits + pollMine(pr, nil) + UI.DGU.poll(pr, "Miner") end
     if edits > 0 then n = n + edits; M.repaint() end
   end
   return n
@@ -2806,6 +2866,8 @@ function M.tick()
   for _, s in ipairs(ships) do
     parts[#parts + 1] = s.id .. s.role .. s.status .. assignSig(s) .. tostring(s.cargo) .. tostring(s.hull) .. tostring(s.sel) .. tostring(S.escGroups and EG.groupOf(S.escGroups, s.id))
   end
+  local okSs, ssg = pcall(function() return UI.SS.sig(FS.sector_scan_state(), FS.sector_danger()) end)   -- scan state / danger rows change -> repaint Sectors list
+  parts[#parts + 1] = okSs and ssg or ""
   local sig = table.concat(parts, ";")
   if sig ~= S.sig then
     S.sig = sig

@@ -67,6 +67,8 @@ Run-Py 'test_fleet_rgroups' 'tests\test_fleet_rgroups.py'
 Run-Py 'test_fleet_clean' 'tests\test_fleet_clean.py'
 Run-Py 'test_fleet_groups' 'tests\test_fleet_groups.py'
 Run-Py 'test_fleet_shiptags' 'tests\test_fleet_shiptags.py'
+Run-Py 'test_fleet_danger' 'tests\test_fleet_danger.py'
+Run-Py 'test_fleet_sscan' 'tests\test_fleet_sscan.py'
 
 # ---- 4. Lua syntax (luac -p) ----
 Write-Host "== lua syntax" -ForegroundColor Cyan
@@ -185,6 +187,30 @@ if ($LASTEXITCODE -ne 0) {
     $out | ForEach-Object { Write-Host $_ }
     $line = ($out | Where-Object { $_ -match '^test_attack: ' } | Select-Object -Last 1)
     if ($LASTEXITCODE -eq 0) { Add-Row 'test_attack' 'PASS' $line } else { Add-Row 'test_attack' 'FAIL' $line }
+}
+
+# ---- 12b2. test_danger (mb_danger.hpp sector danger table, avoid rule, settings) ----
+Write-Host "== test_danger" -ForegroundColor Cyan
+cl /nologo /EHsc /std:c++17 /W3 /I mods\MSFleet tests\test_danger.cpp /Fe:tests\out\test_danger.exe /Fo:tests\out\
+if ($LASTEXITCODE -ne 0) {
+    Add-Row 'test_danger' 'FAIL' 'compile failed'
+} else {
+    $out = & .\tests\out\test_danger.exe 2>&1
+    $out | ForEach-Object { Write-Host $_ }
+    $line = ($out | Where-Object { $_ -match '^test_danger: ' } | Select-Object -Last 1)
+    if ($LASTEXITCODE -eq 0) { Add-Row 'test_danger' 'PASS' $line } else { Add-Row 'test_danger' 'FAIL' $line }
+}
+
+# ---- 12b3. test_sscan (mb_sscan.hpp manual sector scan state machine) ----
+Write-Host "== test_sscan" -ForegroundColor Cyan
+cl /nologo /EHsc /std:c++17 /W3 /I mods\MSFleet tests\test_sscan.cpp /Fe:tests\out\test_sscan.exe /Fo:tests\out\
+if ($LASTEXITCODE -ne 0) {
+    Add-Row 'test_sscan' 'FAIL' 'compile failed'
+} else {
+    $out = & .\tests\out\test_sscan.exe 2>&1
+    $out | ForEach-Object { Write-Host $_ }
+    $line = ($out | Where-Object { $_ -match '^test_sscan: ' } | Select-Object -Last 1)
+    if ($LASTEXITCODE -eq 0) { Add-Row 'test_sscan' 'PASS' $line } else { Add-Row 'test_sscan' 'FAIL' $line }
 }
 
 # ---- 12c. test_emergency (mb_emergency.hpp SOS queue) ----

@@ -1170,7 +1170,7 @@ static void t_friendly_hold_default()
         CHECK(std::fabs(P[0] - Q[0]) > 1.0 || std::fabs(P[1] - Q[1]) > 1.0);
     }
     CHECK(c.atk_stations == 1);   // enemy-station attack on by default
-    CHECK(c.atk_station_finish_pct == 25);   // finish rule default
+    CHECK(c.atk_station_finish_pct == 50);   // finish rule default
 }
 
 static void t_fl_fuel_needed()
@@ -2623,10 +2623,10 @@ static void t_migrate()
 static void t_fast_cfg()
 {
     Config c;   // pass-13 fast-target knobs: defaults
-    CHECK(c.esc_fast_v_mps == 100); CHECK(c.esc_fight_range_fast_lo_m == 250); CHECK(c.esc_fight_range_fast_hi_m == 350);   // pass 16: 250/350 (engaging closer makes the enemy fly away) CHECK(c.esc_target_radius_m == 12); CHECK(c.esc_spray_gate_deg == 10.0);   // pass 14: fast band default 200/300 (was 120/250) CHECK(c.esc_fast_reach_m == 300);
-    NEAR(c.esc_lead_t_max_s, 0.0, 1e-12); CHECK(c.esc_bullet_mps == 148); CHECK(c.esc_bullet_learn == 1); CHECK(c.esc_lead_sweep_pct == 25);
+    CHECK(c.esc_fast_v_mps == 100); CHECK(c.esc_fight_range_fast_lo_m == 100); CHECK(c.esc_fight_range_fast_hi_m == 400);   // pass 16: 250/350 (engaging closer makes the enemy fly away) CHECK(c.esc_target_radius_m == 12); CHECK(c.esc_spray_gate_deg == 10.0);   // pass 14: fast band default 200/300 (was 120/250) CHECK(c.esc_fast_reach_m == 300);
+    NEAR(c.esc_lead_t_max_s, 0.0, 1e-12); CHECK(c.esc_bullet_mps == 138); CHECK(c.esc_bullet_learn == 1); CHECK(c.esc_lead_sweep_pct == 15);
     // pass 16: preferred / minimum distance, small band default, band_from_pref
-    CHECK(c.esc_fight_dist_m == 300); CHECK(c.esc_min_dist_m == 250); CHECK(c.esc_dodge_when_hit == 1); CHECK(c.esc_weave_after_hit_s == 4);   /* pass 18: dodge only when hit, 4 s window */ CHECK(c.esc_fight_range_small_lo_m == 250); CHECK(c.esc_fight_range_small_hi_m == 350); CHECK(c.esc_fast_reach_m == 300);
+    CHECK(c.esc_fight_dist_m == 300); CHECK(c.esc_min_dist_m == 100); CHECK(c.esc_dodge_when_hit == 1); CHECK(c.esc_weave_after_hit_s == 4);   /* pass 18: dodge only when hit, 4 s window */ CHECK(c.esc_fight_range_small_lo_m == 50); CHECK(c.esc_fight_range_small_hi_m == 300); CHECK(c.esc_fast_reach_m == 600);
     { int lo = 250, hi = 350; band_from_pref(300, lo, hi); CHECK(lo == 250 && hi == 350); }
     { int lo = 250, hi = 350; band_from_pref(500, lo, hi); CHECK(lo == 450 && hi == 550); }
     { int lo = 250, hi = 350; band_from_pref(150, lo, hi); CHECK(lo == 100 && hi == 200); }
@@ -2696,6 +2696,9 @@ static void t_home_box()
 
 static void t_log_pass()
 {
+    for (const wchar_t* l : {L"ATK go ship=1 want=1903", L"ATK arrive ship=1", L"ATK clear ship=1", L"ATK enemy ship=1 tag=go", L"ATK far_visible ship=1 sec=1903", L"ATK approach_lost ship=1 why=area", L"ATK return_docked ship=1 dock=79768", L"ATK warp_end ship=1 s=8", L"SOS x", L"devclear ok"})
+        CHECK(log_pass(l, false, false));
+    CHECK(!log_pass(L"PROBE atk ship=1 st=FIGHT", false, false));
     CHECK(!log_pass(L"[FLEET] PROBE station_gate ship=1", false, false));
     CHECK(log_pass(L"[FLEET] PROBE station_gate ship=1", false, true));
     CHECK(log_pass(L"[FLEET] PROBE station_gate ship=1", true, false));
@@ -2730,6 +2733,42 @@ static void t_hold_mask()
     CHECK(!fl_hold_keep_cube(0, false, false, true));
 }
 
+// attacker hold size (mb_fleetlogic.hpp fl_edge_near / fl_want_cube / fl_scan_ready / fl_keep_settle)
+static void t_atk_cube()
+{
+    const int64_t ch[3] = {0, 0, 0};
+    const double rpm = 134217728.0 / 2048.0, mid = 67108864.0;
+    const double c3[3] = {mid, mid, mid};
+    CHECK(!fl_edge_near(ch, c3, 800.0, rpm));
+    const double e1[3] = {134217728.0 - 50.0 * rpm, mid, mid};
+    CHECK(fl_edge_near(ch, e1, 800.0, rpm));
+    const double e0[3] = {mid, 0.0, mid};
+    CHECK(fl_edge_near(ch, e0, 800.0, rpm));
+    const double z0[3] = {mid, mid, 0.0};
+    CHECK(fl_edge_near(ch, z0, 800.0, rpm) && !fl_edge_near(ch, c3, 1000.0, rpm) && fl_edge_near(ch, c3, 1100.0, rpm));
+    const unsigned long long D = 5000;
+    CHECK(fl_want_cube(false, true, true, false, 6000, D));
+    CHECK(fl_want_cube(true, false, true, false, 6000, D));
+    CHECK(!fl_want_cube(true, false, false, false, 6000, D));
+    CHECK(!fl_want_cube(false, true, true, false, 1000, D));
+    CHECK(fl_want_cube(true, false, false, false, 1000, D));
+    CHECK(fl_want_cube(false, false, false, true, 6000, D));
+    CHECK(!fl_want_cube(false, false, true, false, 6000, D));
+    CHECK(!fl_hold_on_target(true, false, 99999, 700));
+    CHECK(fl_hold_on_target(false, true, 700 + 3001, 700));
+    CHECK(!fl_hold_on_target(false, true, 700 + 2500, 700));
+    CHECK(fl_hold_on_target(true, true, 700 + 2500, 700));
+    CHECK(!fl_hold_on_target(true, true, 700 + 1999, 700));
+    CHECK(!fl_scan_ready(false, false, false, 9999, 9999, 4000));
+    CHECK(!fl_scan_ready(true, true, true, 9999, 9999, 4000));
+    CHECK(fl_scan_ready(true, true, false, 4000, 0, 4000));
+    CHECK(!fl_scan_ready(true, true, false, 3999, 0, 4000));
+    CHECK(!fl_scan_ready(true, false, true, 9999, 3999, 4000));
+    CHECK(fl_scan_ready(true, false, true, 9999, 4000, 4000));
+    CHECK(fl_scan_ready(true, false, false, 4000, 0, 4000));   // shrunk cube: own chunk settled is enough
+    CHECK(fl_keep_settle(true, 100, 900) == 100 && fl_keep_settle(false, 100, 900) == 900);
+}
+
 int main()
 {
     const Case cases[] = {
@@ -2741,7 +2780,7 @@ int main()
         {"quat_angle", t_quat_angle}, {"rotvec_zero", t_rotvec_zero},
         {"trim", t_trim}, {"to_int", t_to_int}, {"parse_distance", t_parse_distance}, {"parse_items", t_parse_items},
         {"ok_res", t_ok_res},
-        {"shield_from_raw", t_shield_from_raw}, {"data_dir", t_data_dir}, {"fleetlogic", t_fleetlogic}, {"hold_mask", t_hold_mask},
+        {"shield_from_raw", t_shield_from_raw}, {"data_dir", t_data_dir}, {"fleetlogic", t_fleetlogic}, {"hold_mask", t_hold_mask}, {"atk_cube", t_atk_cube},
         {"apply_kv_empty_keeps_old", t_apply_kv_empty_keeps_old}, {"apply_kv_dock_per_ship", t_apply_kv_dock_per_ship},
         {"apply_kv_items_empty_clears", t_apply_kv_items_empty_clears}, {"dock_lists", t_dock_lists}, {"eff_cfg_items_row", t_eff_cfg_items_row},
         {"eff_cfg_does_not_touch_global", t_eff_cfg_does_not_touch_global}, {"trip_progress", t_trip_progress}, {"ob_dt", t_ob_dt},

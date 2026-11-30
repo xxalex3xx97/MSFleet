@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.0
+
+- **Sector danger.** The Attackers tab has a new Sectors list: estimated enemy ships per sector, a danger level (None, Low, Medium, High) and how old the estimate is. Estimates come from fleet scans (every 10 s per system that holds a fleet ship); a sector nobody scanned shows "?".
+- **Scan button.** Each sector row has a Scan button that loads the sector, counts its enemies and unloads it again, without sending a ship.
+- **Avoid dangerous sectors.** Miners, haulers, cleaners and escorts each have an "Avoid dangerous sectors" checkbox (on by default) and a shared "Avoid at" level (Low, Medium or High, default Medium). A ship skips a sector at or above that level, shows "avoiding danger" and resumes when it drops. A ship already inside a dangerous sector is not pulled out, and unscanned sectors are never avoided.
+- **One sector selector for every role.** Miner, hauler, cleaner, escort, attacker and defender target pickers now share one modal: distance, risk, ores (miners) and your own stations in each sector. The old separate pickers are gone.
+- **Fleet window.** Fixed 1400 x 750 window size that no longer changes with the text size; the text size setting only scales the text. List cells are clipped and long Name, Role and Doing text is shortened, so columns no longer overlap at 80, 100 or 150 percent text. The settings cog no longer has the repair-after-refuel checkbox (the Docks tab one stays).
+- **Attackers.** Fixed attackers returning home while enemies were still in the sector (a hold-less empty scan counted as "sector clear"); they now sweep the sector first and only return when it is clear. Fixed a docked attacker being undocked again while returning to a dock.
+- Attackers no longer say "enemies export missing" when the MSCore combat module is on by default. Requires **MSCore 0.9.7** (combat is on without a `combat_on.txt`).
+- Idle text is clearer: "combat module is disabled" when the MSCore combat module is off, and "MSCore too old or enemies export missing - update MSCore" when MSCore is older than the combat module.
+- New default settings tuned from the maintainer's config: flee range 2 km, flee resume 60 s, escort band 50 m, fight range 50-300 m, bullet speed 138 m/s, fire gate 2 degrees, station finish 50 percent, and related escort values. Saved settings move to the new defaults where they still held the old defaults; values you changed are kept.
+
 ## 0.6.0 (beta)
 
 - Renamed Fleet to **MSFleet**. The mod folder is now `Mods\MSFleet`; the Fleet window (F5) is unchanged.

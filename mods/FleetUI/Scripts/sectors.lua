@@ -33,18 +33,63 @@ function M.parse(rows)
 end
 
 -- distance between two { sys, chx, chy, chz } chunk positions; '-' when unknown or in different systems
-function M.km(at, me)
-  if not at or not me or at[1] ~= me[1] then return "-" end
+local function kmnum(at, me)
+  if not at or not me or at[1] ~= me[1] then return nil end
   local dx, dy, dz = at[2] - me[2], at[3] - me[3], at[4] - me[4]
-  return math.floor(math.sqrt(dx * dx + dy * dy + dz * dz) * 2.048 + 0.5) .. " km"
+  return math.floor(math.sqrt(dx * dx + dy * dy + dz * dz) * 2.048 + 0.5)
+end
+function M.km(at, me)
+  local k = kmnum(at, me)
+  return k and (k .. " km") or "-"
 end
 
-function M.options(secs, me, specials)
+local LEVEL_NAME = { [0] = "None", [1] = "Low", [2] = "Medium", [3] = "High" }
+
+-- ctx (optional): { danger = M.rows-format rows, stations = { {name, sector}, ... }, ores = bool }.
+-- Without ctx the old 3-col rows, ores and input order are kept. With ctx: specials first (order kept), then sectors by km asc (unknown last), name, id.
+function M.options(secs, me, specials, ctx)
   local out = {}
-  for _, s in ipairs(specials or {}) do out[#out + 1] = { id = s.id, text = s.text, cols = { s.text }, special = true } end
-  for _, s in ipairs(secs or {}) do
-    out[#out + 1] = { id = s.id, text = s.name .. " (" .. s.id .. ")", cols = { s.name, s.id, M.km(s.at, me) }, ores = s.ores }
+  for _, s in ipairs(specials or {}) do out[#out + 1] = { id = s.id, text = s.text, cols = s.cols or { s.text }, special = true } end
+  local danger, stations = {}, {}
+  for _, d in ipairs(ctx and ctx.danger or {}) do danger[d.id] = d end
+  for _, st in ipairs(ctx and ctx.stations or {}) do
+    if st.sector then
+      local list = stations[st.sector] or {}
+      list[#list + 1] = st.name
+      stations[st.sector] = list
+    end
   end
+  local sectors = {}
+  for _, s in ipairs(secs or {}) do
+    local k = kmnum(s.at, me)
+    local o = { id = s.id, text = s.name .. " (" .. s.id .. ")", km_num = k, cols = { s.name, s.id, M.km(s.at, me) } }
+    if ctx then
+      local d = danger[s.id]
+      local lvname = d and not d.unknown and LEVEL_NAME[d.level]
+      o.risk = lvname and d.level or -1
+      o.cols[4] = lvname and (d.count .. " " .. lvname) or "?"
+      local sts = stations[tonumber(s.id)] or {}
+      local n = #sts
+      o.cols[5] = n == 0 and "" or n == 1 and ("1 station: " .. sts[1])
+        or n == 2 and ("2 stations: " .. sts[1] .. ", " .. sts[2])
+        or (n .. " stations: " .. sts[1] .. ", " .. sts[2] .. " +" .. (n - 2))
+      o.ores = ctx.ores and s.ores or nil
+    else
+      o.ores = s.ores
+    end
+    sectors[#sectors + 1] = o
+  end
+  if ctx then table.sort(sectors, function(a, b)
+    if a.km_num ~= b.km_num then
+      if a.km_num == nil then return false end
+      if b.km_num == nil then return true end
+      return a.km_num < b.km_num
+    end
+    local x, y = a.cols[1]:lower(), b.cols[1]:lower()
+    if x ~= y then return x < y end
+    return a.id < b.id
+  end) end
+  for _, o in ipairs(sectors) do out[#out + 1] = o end
   return out
 end
 

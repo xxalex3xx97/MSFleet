@@ -104,6 +104,25 @@ namespace
         else { r.cool = 10.0; r.ph = HP_ACT; hl_log(r.g.rid, "step failed, retry in 10 s: " + why); r.note = "step failed: retrying"; }
     }
 
+    std::map<int, int> g_hl_dg;                 // ship -> sector it is currently avoiding (log on change only)
+
+    // WHAT: sector id of a dock (stored dock position -> sector_of), cached 30 s per dock. 0 = unreadable (no avoiding).
+    int hl_dock_sector(int dk)
+    {
+        static std::map<int, int> cache, when;
+        const int now = (int)(GetTickCount64() / 1000);
+        const auto it = cache.find(dk);
+        if (it != cache.end() && now - when[dk] < 30) return it->second;
+        int sec = 0;
+        const auto pi = g_net_dockpos.find(dk);
+        if (pi != g_net_dockpos.end() && pi->second.known && pi->second.sys > 0) {
+            const std::vector<SecInfo> secs = sectors_read();
+            if (const SecInfo* s = sector_of(secs, pi->second.sys, pi->second.ch)) sec = s->id;
+        }
+        cache[dk] = sec; when[dk] = now;
+        return sec;
+    }
+
     struct HlCtx { HlRun* r; const HlRoute* rt; double dt; };
 
     // WHAT: one route tick for one group (runs under seh_run). Phases: NEXT -> COND -> ACT -> RUN (dock job) -> HOLD -> NEXT.
@@ -146,6 +165,15 @@ namespace
             if (r.cool > 0.0) { r.cool -= dt; return; }
             const HlStep& s = st[r.idx];
             const int dk = std::atoi(s.dock.c_str());
+            if (dk > 0 && (s.act == "park" || s.act == "refuel" || s.act == "unload" || s.act == "wait")) {
+                const int sec = hl_dock_sector(dk);
+                if (sec > 0 && danger_avoid(1, sec)) {
+                    if (g_hl_dg[sid] != sec) { g_hl_dg[sid] = sec; log_line(STR("DANGER skip ship=") + std::to_wstring(sid) + STR(" sec=") + std::to_wstring(sec) + STR(" n=") + std::to_wstring(g_dg[sec].count) + STR(" role=haul")); }
+                    r.note = "avoiding danger";
+                    return;
+                }
+                g_hl_dg.erase(sid);
+            }
             std::wstring res;
             if (s.act == "park") res = act_park(sid, -1);
             else if (s.act == "refuel") {

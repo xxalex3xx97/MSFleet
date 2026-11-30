@@ -246,7 +246,7 @@ function fleet.dock_stations()
   return out
 end
 
--- StationAnchors.txt: "id|name|ndocks|extent_m|sys,ch0,ch1,ch2|docklist" -> { { id, name, docks (count), extent, at = {sys,ch0,ch1,ch2} | nil, dock_ids = {ints} } }, by name then id. Rows with a non-digit id are skipped. docklist (col 6, comma dock ids) optional.
+-- StationAnchors.txt: "id|name|ndocks|extent_m|sys,ch0,ch1,ch2|docklist|sector" -> { { id, name, docks (count), extent, at = {sys,ch0,ch1,ch2} | nil, dock_ids = {ints}, sector = int | nil } }, by name then id. Rows with a non-digit id are skipped. docklist (col 6, comma dock ids) optional; sector (col 7) optional, 0/missing = nil.
 function fleet.stations()
   local out = {}
   pcall(function()
@@ -259,7 +259,8 @@ function fleet.stations()
         if #v == 4 and v[1] and v[2] and v[3] and v[4] then at = { v[1], v[2], v[3], v[4] } end
         local dock_ids = {}
         for x in (trim(p[6]) .. ","):gmatch("([^,]*),") do local n = tonumber(trim(x)); if n then dock_ids[#dock_ids + 1] = math.floor(n) end end
-        out[#out + 1] = { id = id, name = trim(p[2]), docks = tonumber(trim(p[3])), extent = tonumber(trim(p[4])), at = at, dock_ids = dock_ids }
+        local sector = tonumber(trim(p[7])); if sector == 0 then sector = nil end
+        out[#out + 1] = { id = id, name = trim(p[2]), docks = tonumber(trim(p[3])), extent = tonumber(trim(p[4])), at = at, dock_ids = dock_ids, sector = sector }
       end
     end
     table.sort(out, function(a, b)
@@ -518,6 +519,36 @@ end
 function fleet.sectors()
   local out = {}
   pcall(function() out = dofile(SRC .. "sectors.lua").parse(rdlines("Sectors.txt")) end)
+  return out
+end
+
+-- SectorDanger.txt (engine): id|name|count|level|age_s. Sorted rows (danger_cfg.lua); {} on any failure
+function fleet.sector_danger()
+  local out = {}
+  pcall(function() out = dofile(SRC .. "danger_cfg.lua").rows(rdlines("SectorDanger.txt")) end)
+  return out
+end
+
+-- Manual sector scan (sscan_cfg.lua): request file SectorScanReq.txt; true = written
+local last_scan_seq = 0
+function fleet.sector_scan(id)
+  local ok, seq, wrote = pcall(function() return dofile(SRC .. "sscan_cfg.lua").write_req(id, last_scan_seq) end)
+  if not ok then return false end
+  last_scan_seq = seq
+  return wrote and true or false
+end
+
+-- SectorScan.txt (engine): state table {state,sector,seq,msg}; idle table on any failure
+function fleet.sector_scan_state()
+  local out = { state = "idle", sector = "", seq = 0, msg = "" }
+  pcall(function()
+    local C = dofile(SRC .. "sscan_cfg.lua")
+    local fh = io.open(C.STATE_FILE, "rb")
+    if not fh then return end
+    local s = fh:read("*a") or ""
+    fh:close()
+    out = C.parse_state(s)
+  end)
   return out
 end
 

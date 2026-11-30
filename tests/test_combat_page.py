@@ -99,7 +99,7 @@ P("disp_dec_def", MC.display(gate, "4"))
 P("disp_dec_junk", MC.display(lead, "abc") == "")
 P("disp_int", MC.display(band, "60"))
 P("disp_learn", MC.display(KEY.esc_bullet_learn, "1"))
-P("disp_sweep", MC.display(KEY.esc_lead_sweep_pct, "25"))
+P("disp_sweep", MC.display(KEY.esc_lead_sweep_pct, "15"))
 P("disp_chk", MC.display(KEY.escort_on, "1") .. MC.display(KEY.escort_on, "0") .. MC.display(KEY.escort_on, nil))
 local function FI(f, n) local i, v = MC.from_input(f, n); return i .. "/" .. v end
 P("fi_dec_max", FI(lead, 11))
@@ -302,7 +302,7 @@ def main():
         return
 
     check("value_model", res, {
-        "disp_dec_07": "0.7", "disp_dec_def": "4.0", "disp_dec_junk": "true", "disp_int": "60", "disp_learn": "1", "disp_sweep": "25", "fi_sweep_max": "100/100", "fi_sweep_min": "0/0", "disp_chk": "100",
+        "disp_dec_07": "0.7", "disp_dec_def": "4.0", "disp_dec_junk": "true", "disp_int": "60", "disp_learn": "1", "disp_sweep": "15", "fi_sweep_max": "100/100", "fi_sweep_min": "0/0", "disp_chk": "100",
         "fi_dec_max": "10.0/10.0", "fi_dec_keep": "0.7/0.7", "fi_dec_min": "0.0/0.0", "fi_dec_nofloor": "4.5/4.5",
         "fi_int_keep": "150/150", "fi_int_max": "500/500", "fi_int_min": "12/12", "legacy_dist": "5km|5|0"})
 
@@ -334,17 +334,17 @@ def main():
     check("pair_rule", res, {
         "e_lo_raises_hi": "esc_fight_range_hi_m:490,esc_fight_range_lo_m:440|490", "e_hi_below": "490|esc_fight_range_hi_m:490,esc_fight_range_lo_m:440",
         "e_hi_ok": "esc_fight_range_hi_m:700", "e_hi_cap": "esc_fight_range_hi_m:2000,esc_fight_range_lo_m:1990"})
-    check("dec_kind_page", res, {"f_defaults": "0.0|4.0|0.0-10.0 s", "f_max": "10.0|esc_lead_t_max_s:10.0", "f_keep": "1.5|esc_lead_t_max_s:1.5", "f_gate": "4.5|esc_fire_gate_deg:4.5"})
+    check("dec_kind_page", res, {"f_defaults": "0.0|2.0|0.0-10.0 s", "f_max": "10.0|esc_lead_t_max_s:10.0", "f_keep": "1.5|esc_lead_t_max_s:1.5", "f_gate": "4.5|esc_fire_gate_deg:4.5"})
     row = re.search(r'\{ k = "esc_bullet_learn", label = [^\n]*kind = "chk", def = 1,[^\n]*sec = "aim"', cs)
     report("bullet_learn_row", [] if row else ["esc_bullet_learn: no aim chk row with def 1"])
-    row = re.search(r'\{ k = "esc_lead_sweep_pct", label = "Lead sweep \(0 = off\)", unit = "%", kind = "int", def = 25, min = 0, max = 100, .*sec = "aim"', cs)
-    report("lead_sweep_row", [] if row else ["esc_lead_sweep_pct: no aim int row (label Lead sweep (0 = off), def 25, 0-100)"])
+    row = re.search(r'\{ k = "esc_lead_sweep_pct", label = "Lead sweep \(0 = off\)", unit = "%", kind = "int", def = 15, min = 0, max = 100, .*sec = "aim"', cs)
+    report("lead_sweep_row", [] if row else ["esc_lead_sweep_pct: no aim int row (label Lead sweep (0 = off), def 15, 0-100)"])
     check("chip_white_text", res, {"c_chip_tint": ",".join(["#FFFFFF"] * len(secs))})
     check("chip_switch_no_cross_write", res, {
-        "g_flushed_old": "true", "g_painted_new": "55|Safety", "g_skip": "true", "g_cross_key": "none", "g_skip_cleared": "false", "g_slot_key": "own", "g_back": "60|nil"})
+        "g_flushed_old": "true", "g_painted_new": "55|Safety", "g_skip": "true", "g_cross_key": "none", "g_skip_cleared": "false", "g_slot_key": "own", "g_back": "50|nil"})
     check("write_failure_retry", res, {"h_retry_msg": "Could not write the INI (retrying)|1", "h_wait3": "1", "h_giveup": "Could not write the INI|5|true"})
     check("reset_kill_missing_widgets", res, {
-        "i_row": "60|60", "i_row_saved": "escort_band_m:60", "i_sec_msg": "Section reset to defaults", "i_sec_pend": "true",
+        "i_row": "50|50", "i_row_saved": "escort_band_m:50", "i_sec_msg": "Section reset to defaults", "i_sec_pend": "true",
         "i_kill": "Kill switch ON: the mod stops until set back to 0", "i_kill_off": "Saved", "j_missing_ok": "true"})
 
     # ---- source asserts ----

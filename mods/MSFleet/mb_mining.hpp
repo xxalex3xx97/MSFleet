@@ -26,8 +26,15 @@ namespace
     void chunk_hold_sweep(double dt);                 // 1 s: travel holds of real warps, safety release (mb_testcmd.hpp per cmd tick)
     bool ship_docked(UObject* ship);                                // defined below (dock state of the ship)
     void chunk_hold_target_clear(int sid);                          // back to the ship's own chunk
+    bool chunk_hold_has(int sid, unsigned bit);                      // mb_chunkhold.hpp: the ship's hold stands for this reason bit
     void chunk_hold_target(int sid, int sys, const int64_t c[3]);   // centre the ship's cube on this chunk instead of the ship's own (cleared by chunk_hold_release)
-    void chunk_hold_tick(int sid);                    // forced rock passes at +1 s and +3 s after a set
+    bool chunk_hold_scan_ready(int sid, UObject* ship, bool want_cube);   // attacker: a sector scan may count (hold set + settled for the wanted radius, or player zone)
+    void ch_sweep_place(int sid, int sys, const int64_t C[3], int k, const int64_t lo[3], const int64_t hi[3]);   // attacker sweep: hold ring k cubes (own owner ids), then release the other parity
+    void ch_sweep_release(int sid);                   // drop every sweep cube of the ship
+    bool chunk_hold_sweep_active(int sid);            // the ship has sweep cubes placed
+    bool chunk_hold_usable();                         // chunk holds are possible (not disabled, compat ok, MSCore exports present)
+    void chunk_hold_tick(int sid);                 // forced rock passes at +1 s and +3 s after a set
+    bool chunk_hold_has(int sid);                     // a hold entry exists for the ship (ATK log)
     bool chunk_hold_settling(int sid);                // true while the ship's cube was set less than 4 s ago
     void chunk_hold_keep_only(const std::vector<int>& sids);   // release holds of ships no longer on the mining
     // ShipControl claim (mb_shipctl.hpp, defined after this file)
@@ -1226,6 +1233,7 @@ namespace
         std::wstring nm, why;
         const int tg = belt_target(ship, c.belt, item, m.tried, cur, nm, why);
         if (tg == -2) { m.fin = true; m.noore = true; go_home(ship, sid, m, why); return -1; }
+        if (tg == -3) { m.st = MS_OFF; m.chk_t = 0.0; mset(sid, m, why); return -1; }   // danger: wait here, retry on the next check
         if (tg < 0) return 0;
         if (tg == 0) { mine_stop_work(ship, sid); m.st = MS_HALT; m.err = true; mset(sid, m, STR("ERROR: ") + why, STR("ERROR: ") + why); return -1; }
         if (tg == cur) return 0;
@@ -1738,6 +1746,7 @@ namespace
             std::wstring nm, why2;
             const int t = belt_target(ship, c.belt, item, m.tried, cur, nm, why2);
             if (t == -2) { m.fin = true; m.noore = true; go_home(ship, sid, m, why2); return; }
+            if (t == -3) { m.st = MS_OFF; m.chk_t = 0.0; mset(sid, m, why2); return; }   // danger: wait, retry on the next check
             if (t == 0) { m.st = MS_HALT; m.err = true; mset(sid, m, STR("ERROR: ") + why2, STR("ERROR: ") + why2); return; }
             if (t > 0 && t != cur) m.warp_to = t;
         }
@@ -2368,32 +2377,54 @@ namespace
         m.sw_back = true; m.sw_nofly = false; m.sw_fb_n = 0;
         m.cl_cur = s.id; m.cl_name = s.name;
     }
-    // WHAT: cleaner: this sector is done. true = the next sector is chosen and the ship is on its way (phase SW_RETURN: warp, undock first is already done). false = nothing left (caller ends with "Clean done").
-    //       One named sector (cl_area > 0) is done after its sweep. Clutter unknown (MSCore too old / floaters off) or empty = nothing left.
-    bool clean_advance(UObject* ship, int sid, MineSt& m)
+    // WHAT: cleaner: this sector is done. 1 = the next sector is chosen and the ship is on its way (phase SW_RETURN: warp, undock first is already done). 0 = nothing left (caller ends with "Clean done").
+    //       -1 = only dangerous sectors are left (danger_avoid): the caller waits and asks again, the job is not ended.
+    //       One named sector (cl_area > 0) is done after its sweep, or still to be reached when it was dangerous at the start (cl_cur != cl_area). Clutter unknown (MSCore too old / floaters off) or empty = nothing left.
+    int clean_advance(UObject* ship, int sid, MineSt& m)
     {
         const int c0 = cur_sector_id(ship);
         if (c0 > 0) m.cl_tried.insert(c0);
         if (m.cl_cur > 0) m.cl_tried.insert(m.cl_cur);
-        if (m.cl_area > 0 || !g_clutter_known) return false;
+        static std::map<int, int> dg_last;   // ship id -> last logged skip count (log on change only)
+        auto dg_log = [&](int n) { int& l = dg_last[sid]; if (l != n) { l = n; if (n > 0) log_line(STR("DANGER skip ship=") + ship->GetName() + STR(" sec=") + std::to_wstring(c0) + STR(" n=") + std::to_wstring(n) + STR(" role=clean")); } };
+        if (m.cl_area > 0)
+        {
+            if (m.cl_cur == m.cl_area) { dg_log(0); return 0; }
+            if (danger_avoid(2, m.cl_area)) { dg_log(1); return -1; }
+            dg_log(0);
+            for (const SecInfo& e : sectors_read())
+                if (e.id == m.cl_area)
+                {
+                    clean_aim(m, e);
+                    mset(sid, m, STR("cleaning ") + m.cl_name, STR("Cleaning ") + m.cl_name);
+                    sw_phase(ship, sid, m, SW_RETURN);
+                    return 1;
+                }
+            return 0;
+        }
+        if (!g_clutter_known) return 0;
         int sys = 0;
         int64_t ch[3] = {0, 0, 0};
-        if (!ship_pos(ship, sys, ch)) return false;
+        if (!ship_pos(ship, sys, ch)) return 0;
         const std::vector<SecInfo> secs = sectors_read();
+        int dg_skipped = 0;   // candidates skipped only because of danger (not added to cl_tried: they come back when the level drops)
         for (int k : clean_order(g_clutter, sys, ch, m.cl_tried))
         {
             const ClutterRow& r = g_clutter[static_cast<size_t>(k)];
+            if (r.id != c0 && danger_avoid(2, r.id)) { ++dg_skipped; continue; }
             const SecInfo* s = nullptr;
             for (const SecInfo& e : secs) if (e.id == r.id) { s = &e; break; }
             std::wstring fw;
             if (!s || !belt_fuel_ok(ship, *s, fw)) { m.cl_tried.insert(r.id); continue; }
+            dg_log(dg_skipped);
             clean_aim(m, *s);
             log_line(STR("CLEAN ship=") + std::to_wstring(sid) + STR(" next sector=") + std::to_wstring(s->id) + STR(" floaters=") + std::to_wstring(r.count));
             mset(sid, m, STR("cleaning ") + m.cl_name, STR("Cleaning ") + m.cl_name);
             sw_phase(ship, sid, m, SW_RETURN);
-            return true;
+            return 1;
         }
-        return false;
+        dg_log(dg_skipped);
+        return dg_skipped > 0 ? -1 : 0;
     }
 
     // WHAT: MS_SWEEP: undock after a dock trip, return to the ore field, pick floating ore nearest first, dock when cargo is full.
@@ -2588,7 +2619,17 @@ namespace
                     sweep_scan(ship, sid, m);
                     return;
                 }
-                if (m.clean && clean_advance(ship, sid, m)) return;   // cleaner: next sector
+                if (m.clean)
+                {
+                    const int ca = clean_advance(ship, sid, m);   // cleaner: next sector
+                    if (ca > 0) return;
+                    if (ca < 0)   // danger: wait here (~10 s), then one rescan and clean_advance again; resumes when the level drops
+                    {
+                        m.sw_rescans = SWEEP_RESCANS - 1; m.sw_t = -8.0;
+                        mset(sid, m, STR("avoiding danger"), STR("Avoiding danger"));
+                        return;
+                    }
+                }
                 if (m.clean) { mine_stop_work(ship, sid); ore_scan(true); m.sweep = false; m.clean = false; m.st = MS_HALT; mset(sid, m, STR("Clean done"), STR("Clean done")); return; }
                 mine_stop_work(ship, sid);
                 ore_scan(true);   // sweep finished: refresh the shared count (Collect button)
@@ -4740,7 +4781,12 @@ namespace
             mset(sid, m, STR("ERROR: clean sector not found"), STR("ERROR: clean sector not found"));
             return STR("error: sector not found");
         }
-        if (tg)
+        if (tg && cl.sector > 0 && tg->id != here && danger_avoid(2, tg->id))
+        {
+            mset(sid, m, STR("avoiding danger"), STR("Avoiding danger"));   // sweep here first; clean_advance goes there when the level drops
+            log_line(STR("DANGER skip ship=") + std::to_wstring(sid) + STR(" sec=") + std::to_wstring(here) + STR(" n=1 role=clean"));
+        }
+        else if (tg)
         {
             const bool away = cl.sector > 0 && tg->id != here;
             if (away) clean_aim(m, *tg); else { m.cl_cur = tg->id; m.cl_name = tg->name; }   // away: SW_UNDOCK then SW_RETURN (sw_back) warps there
@@ -4814,6 +4860,7 @@ namespace
         int cur = 0;
         const int t = belt_target(ship, c.belt, item, none, cur, nm, why);
         if (t == -2) return STR("error: ") + why;
+        if (t == -3) return STR("error: ") + why;
         if (t < 0) return STR("error: sector data unreadable");
         if (t == 0) return STR("error: ") + why;
         if (t == cur) return STR("ok already in sector");
@@ -5004,6 +5051,7 @@ namespace
             fleet_fuel_write();
             mine_log_write();
             sectors_file_tick(el);
+            danger_tick(el);
             clutter_file_tick(el);
         }
     }

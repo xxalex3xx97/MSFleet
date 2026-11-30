@@ -4,7 +4,9 @@
 // DEPENDS ON: mb_combat.hpp, mb_attacked.hpp. USED BY: nothing yet (tests/test_attack.cpp).
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cstdint>
+#include <cstdio>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -22,7 +24,7 @@ constexpr double ATK_HYST_MIN_M = 25.0;   // keep current target unless another 
 constexpr double ATK_HYST_PCT = 0.15;
 constexpr double ATK_HOME_M = 150.0;      // "back at the anchor" distance
 
-struct AtkRow { int id; double d_self, d_anchor; double hull, max_hull; bool alive; bool big; bool protect; bool in_area; double ang_deg = 0; bool station = false; double radius = 0.0; bool st_zone = false /*station inside 2 x fire reach (set by caller, ATK_ST_ZONE_X)*/; };   // ang_deg = angle nose-to-target (deg), filled by the caller, 0 = ignore; station = enemy station row (tier 3), radius = station radius m (0 unknown)
+struct AtkRow { int id; double d_self, d_anchor; double hull, max_hull; bool alive; bool big; bool protect; bool in_area; double ang_deg = 0; bool station = false; double radius = 0.0; bool st_zone = false /*station inside 2 x fire reach (set by caller, ATK_ST_ZONE_X)*/; int64_t ch[3] = {0, 0, 0}; int sys = 0 /*absolute chunk + system of the enemy (filled by the caller, 0 = unknown)*/; };   // ang_deg = angle nose-to-target (deg), filled by the caller, 0 = ignore; station = enemy station row (tier 3), radius = station radius m (0 unknown)
 struct AtkCfg { int mode /*0 hunt,1 hold*/; double radius_m; bool big_on; int big_ratio_pct; double avoid_m; int pick /*0 closest,1 farthest,2 attacker(=closest),3 lowhull,4 highhull*/; double sticky_m = 1e9; double dwell_s = 0.0; double near_m = 1e9; bool keeper = false; bool station_hold = false /*Fix 2b: coop 0: a tier-1 protect target never preempts a current station*/; bool station_first = false /*attackers: an eligible station is tier 1 (ships tier 2 only while none), a current station is never preempted by a ship*/; };   // sticky_m: current target lost beyond this d_self (no limit by default: the area/leash decide); dwell_s: seconds on the current target; near_m: a ship farther than this (d_self) is tier 4 when an eligible station exists (default 1e9 = never); keeper: ignore ship rows while an eligible station row exists
 struct AtkPick { int id = -1; int tier = 0; bool avoid = false; int avoid_id = -1; bool kept = false; const char* why = "none"; int cur_tier = 0; bool st_any = false; };   // cur_tier/st_any: debug fields for the ATK pick log   // why: dead|blacklist|leash|range|preempt|keeper|none (reason the current target was left)
 constexpr double ATK_PREEMPT_DWELL_S = 4.0;   // a tier-1 (protect) target may preempt a tier-2 current target after this long on it
@@ -30,6 +32,18 @@ constexpr double ATK_ST_ZONE_X = 2.0;        // station zone: centre distance <=
 constexpr double ATK_ST_ZONE_HYST = 1.25;    // current station keeps the zone up to 1.25 x
 inline bool atk_st_zone(double d_m, double reach_hi, bool cur) { return reach_hi > 0.0 && d_m <= reach_hi * ATK_ST_ZONE_X * (cur ? ATK_ST_ZONE_HYST : 1.0); }
 struct AtkShip { double hull; bool armed; };
+// WHAT: index of the nearest (d_self) eligible known enemy row (alive, hull>0, in area, not blacklisted; stations count), -1 if none.
+inline int atk_nearest_known(const std::vector<AtkRow>& rows, const std::set<int>& blacklist)
+{
+    int bi = -1;
+    for (size_t i = 0; i < rows.size(); ++i)
+    {
+        const AtkRow& t = rows[i];
+        if (!t.alive || t.hull <= 0 || !t.in_area || blacklist.count(t.id)) continue;
+        if (bi < 0 || t.d_self < rows[bi].d_self) bi = static_cast<int>(i);
+    }
+    return bi;
+}
 
 // WHAT: sum of current hull of armed ships.
 inline double atk_strength(const std::vector<AtkShip>& ships)
@@ -112,7 +126,7 @@ inline AtkPick atk_pick(const std::vector<AtkRow>& rows, const AtkCfg& cfg, doub
 
 // ---- state machine ----
 enum AtkState { AS_IDLE, AS_APPROACH, AS_FIGHT, AS_RETREAT, AS_RETURN };
-struct AtkIn { AtkState st; int target; double d_target; double d_anchor; bool has_anchor; double leash_m; double engage_m = 1500.0; double warp_min_m = 6000.0; EscRung rung; bool avoid; int idle_mode /*0 hold,1 dock,2 follow,3 center*/; double home_m = ATK_HOME_M; };
+struct AtkIn { AtkState st; int target; double d_target; double d_anchor; bool has_anchor; double leash_m; double engage_m = 1500.0; double warp_min_m = 6000.0; EscRung rung; bool avoid; int idle_mode /*0 hold,1 dock,2 follow,3 center*/; double home_m = ATK_HOME_M; bool hunt = false /*mission GO/FIGHT: a lost target never sends the ship home*/; };
 struct AtkOut { AtkState st; bool warp; bool drop_target; bool do_idle_action; };
 
 // WHAT: one step. RETREAT while rung==RUNG_RETREAT, then RETURN. Target: leash exceeded (needs anchor, leash_m > 0) -> drop + RETURN; else d > engage_m APPROACH (warp when > warp_min_m) else FIGHT.
@@ -129,6 +143,7 @@ inline AtkOut atk_step(const AtkIn& in)
         else o.st = AS_FIGHT;
         return o;
     }
+    if (in.hunt) { o.st = AS_IDLE; return o; }
     const bool place = in.idle_mode >= 1 || (in.has_anchor && in.leash_m > 0);
     if (in.st == AS_APPROACH || in.st == AS_FIGHT) { o.st = place ? AS_RETURN : AS_IDLE; return o; }
     if (in.st == AS_RETURN)
@@ -153,6 +168,106 @@ inline AtkMissionSt atk_mission_step(const AtkMissionIn& i)
     if (i.st == AM_FIGHT) { if (i.scan_ok && i.in_sector && i.left == 0) return i.stay ? AM_DONE : AM_RETURN; return AM_FIGHT; }
     return (i.want_dock ? i.docked : i.at_home) ? AM_DONE : AM_RETURN;
 }
+
+// WHAT: a docked ship in a return-to-dock mission RETURN skips the ready check (it would undock the ship the return just parked); the mission step ends it DONE.
+inline bool atk_ready_skip(bool docked, bool mis, bool want_dock, AtkMissionSt ms) { return docked && mis && want_dock && ms == AM_RETURN; }
+
+inline bool atk_mission_hunting(bool mis, AtkMissionSt ms) { return mis && (ms == AM_GO || ms == AM_FIGHT); }
+// WHAT: why a target id is not pickable (logging only).
+inline const char* atk_lost_why(const std::vector<AtkRow>& rows, int id, const std::set<int>& bl)
+{
+    for (const AtkRow& a : rows)
+        if (a.id == id) return (!a.alive || a.hull <= 0.0) ? "dead" : !a.in_area ? "area" : bl.count(id) ? "black" : "pick";
+    return "no_row";
+}
+
+constexpr uint64_t ATK_CLEAR_GRACE_MS = 10000;   // an empty sector must stay empty this long (hold ready, in sector) before it counts as clear
+
+// WHAT: clear-grace clock. Returns true once the sector scan has been continuously empty for grace_ms with the chunk hold ready and the ship in the sector. since = 0 means not running.
+inline bool atk_clear_grace(uint64_t& since, bool hold_ok, bool in_sector, int left, uint64_t now, uint64_t grace_ms)
+{
+    if (!hold_ok || !in_sector || left != 0) { since = 0; return false; }
+    if (since == 0) since = now;
+    return now - since >= grace_ms;
+}
+
+// WHAT: which sector-clear rule applies: the completed sweep (enabled, chunk holds possible, no ring truncated) or the 10 s grace fallback.
+enum AtkClearRule { ACR_GRACE, ACR_SWEEP };
+inline AtkClearRule atk_clear_rule(bool sweep_enabled, bool sweep_usable, bool partial) { return sweep_enabled && sweep_usable && !partial ? ACR_SWEEP : ACR_GRACE; }
+
+// ---- water-drop sweep (pure): rings of 3-chunk cubes around the sweep centre chunk C, ring k = shell at Chebyshev distance k ----
+constexpr size_t SWEEP_SLOTS = 128;
+inline bool sweep_ring_partial(size_t n) { return n > SWEEP_SLOTS; }
+
+// WHAT: cube centres (offsets from C) that cover shell k of the sector box lo..hi (offsets from C). Empty = nothing in that ring. Capped at SWEEP_SLOTS.
+inline std::vector<std::array<int, 3>> sweep_ring_cubes(int k, const int64_t lo[3], const int64_t hi[3])
+{
+    std::vector<int> cs[3]; int s[3], e[3];
+    for (int a = 0; a < 3; ++a) {
+        s[a] = (int)std::max<int64_t>(-k, lo[a]); e[a] = (int)std::min<int64_t>(k, hi[a]);
+        if (s[a] > e[a]) return {};
+        if (e[a] - s[a] + 1 <= 2) cs[a].push_back(s[a]);
+        else for (int c = s[a] + 1; ; c += 3) {
+            const int cc = std::min(c, e[a] - 1);
+            if (cs[a].empty() || cs[a].back() != cc) cs[a].push_back(cc);
+            if (c >= e[a] - 1) break;
+        }
+    }
+    auto touches = [&](int a, int c) { const int l = std::max(c - 1, s[a]), h = std::min(c + 1, e[a]); return (k >= l && k <= h) || (-k >= l && -k <= h); };
+    std::vector<std::array<int, 3>> out;
+    for (int x : cs[0]) for (int y : cs[1]) for (int z : cs[2]) {
+        if (!(touches(0, x) || touches(1, y) || touches(2, z))) continue;
+        if (out.size() >= SWEEP_SLOTS) return out;
+        out.push_back({x, y, z});
+    }
+    return out;
+}
+
+// WHAT: largest ring that still touches the sector box.
+inline int sweep_kmax(const int64_t lo[3], const int64_t hi[3])
+{
+    int64_t m = 0;
+    for (int a = 0; a < 3; ++a) m = std::max({m, -lo[a], hi[a]});
+    return (int)m;
+}
+
+enum SweepPh { SW_WAIT, SW_SETTLE, SW_PAUSED };
+enum SweepAct { SA_NONE, SA_PLACE, SA_FOUND, SA_COMPLETE, SA_RELEASE_ALL };
+struct SweepSt { SweepPh ph = SW_WAIT; bool done_once = false; bool swept_clear = false; bool partial = false; int k = 0; uint64_t t_ms = 0; };
+struct SweepIn { bool active; bool hold_ready; int seen; bool fighting; bool tgt_covered; int kmax; uint64_t now; };
+struct SweepOut { SweepAct act; int ring; };
+constexpr uint64_t SWEEP_SETTLE_MS = 4000, SWEEP_IDLE_MS = 5000;
+
+// WHAT: one tick of the sweep. PLACE ring = hold that ring now; FOUND = enemies seen, ring stays held; COMPLETE = whole box seen empty; RELEASE_ALL = drop every ring.
+inline SweepOut sweep_step(SweepSt& s, const SweepIn& i)
+{
+    if (!i.active) {
+        if (s.ph != SW_WAIT || s.k != 0) return {SA_RELEASE_ALL, 0};
+        s.ph = SW_WAIT; s.k = 0; s.swept_clear = false; s.done_once = false; s.partial = false;
+        return {SA_NONE, 0};
+    }
+    if (i.seen > 0) s.swept_clear = false;
+    if (s.ph == SW_WAIT) {
+        if (i.hold_ready && !i.fighting && (!s.done_once || i.now - s.t_ms >= SWEEP_IDLE_MS)) {
+            s.k = 1; s.ph = SW_SETTLE; s.t_ms = i.now; s.swept_clear = false;
+            if (i.kmax < 1) { s.done_once = true; s.swept_clear = !s.partial; s.t_ms = i.now; s.ph = SW_WAIT; s.k = 0; return {SA_COMPLETE, 0}; }
+            return {SA_PLACE, 1};
+        }
+        return {SA_NONE, 0};
+    }
+    if (s.ph == SW_SETTLE) {
+        if (i.seen > 0) { s.ph = SW_PAUSED; s.done_once = true; return {SA_FOUND, s.k}; }
+        if (i.now - s.t_ms < SWEEP_SETTLE_MS) return {SA_NONE, 0};
+        if (s.k >= i.kmax) { s.ph = SW_WAIT; s.done_once = true; s.swept_clear = !s.partial; s.t_ms = i.now; s.k = 0; return {SA_COMPLETE, 0}; }
+        s.k++; s.t_ms = i.now; return {SA_PLACE, s.k};
+    }
+    if (!i.fighting || i.tgt_covered) { s.ph = SW_WAIT; s.k = 0; s.t_ms = i.now; s.done_once = true; return {SA_RELEASE_ALL, 0}; }
+    return {SA_NONE, 0};
+}
+
+// WHAT: MSCore owner id of one sweep cube (half = ring parity, slot < SWEEP_SLOTS); never collides with CH_OWNER_BASE + ship id.
+constexpr int SWEEP_OWNER_BASE = 1100000000;
+inline int sweep_owner(int sid, int half, int slot) { return SWEEP_OWNER_BASE + sid * 256 + half * 128 + slot; }
 
 // WHAT: the return to dock has waited on busy docks (wait_s = continuous seconds of 'waiting dock', < 0 = not waiting) for limit_s: park instead.
 inline bool atk_dock_wait_expired(double wait_s, double limit_s) { return wait_s >= 0.0 && wait_s >= limit_s; }
@@ -441,4 +556,24 @@ inline std::vector<StBase> st_bases(const std::vector<StPt>& pts, const std::map
     }
     std::sort(out.begin(), out.end(), [](const StBase& x, const StBase& y) { return x.id < y.id; });
     return out;
+}
+
+// ---- always-on mission log lines (ATK go|arrive|clear + ATK enemy): why a sector scan is empty ----
+struct AtkArr { int rc = 0, tot = 0, sec = 0, sh = 0, st = 0, d_area = 0, d_dead = 0; double near_m = -1.0; };   // last mission scan counts (rows, in sector, kept ships/stations, dropped by area/dead)
+struct AtkEn { int id = 0, esec = 0, hull = 0; int64_t ch[3] = {0, 0, 0}; double loc[3] = {0, 0, 0}, rel[3] = {0, 0, 0}, d_m = 0; };   // one enemy row (absolute chunk + local pos)
+// hold: 0 none, 1 own, 2 cube
+inline std::wstring atk_arr_line(const wchar_t* tag, int sid, int want, int self_sec, bool insec, size_t secs, int rc, int tot, int sec, int sh, int st, int d_area, int d_dead, double near_m, int left, bool hold_ready, int hold)
+{
+    static const wchar_t* const hn[] = {L"none", L"own", L"cube"};
+    return std::wstring(L"ATK ") + tag + L" ship=" + std::to_wstring(sid) + L" want=" + std::to_wstring(want) + L" self_sec=" + std::to_wstring(self_sec) + L" insec=" + (insec ? L"1" : L"0") +
+           L" secs=" + std::to_wstring(secs) + L" rc=" + std::to_wstring(rc) + L" rows=" + std::to_wstring(tot) + L" in_sector=" + std::to_wstring(sec) + L" ships=" + std::to_wstring(sh) + L" st=" + std::to_wstring(st) +
+           L" drop_area=" + std::to_wstring(d_area) + L" drop_dead=" + std::to_wstring(d_dead) + L" near_m=" + std::to_wstring(near_m < 0.0 ? -1 : static_cast<int>(near_m)) + L" left=" + std::to_wstring(left) +
+           L" hold_ready=" + (hold_ready ? L"1" : L"0") + L" hold=" + hn[hold < 0 || hold > 2 ? 0 : hold];
+}
+inline std::wstring atk_enemy_line(const wchar_t* tag, int sid, const AtkEn& e, unsigned long long tick)
+{
+    auto d1 = [](double v) { char b[32]; std::snprintf(b, sizeof b, "%.1f", v); return std::wstring(b, b + std::strlen(b)); };
+    auto v3 = [&](const double* v) { return d1(v[0]) + L"," + d1(v[1]) + L"," + d1(v[2]); };
+    return std::wstring(L"ATK enemy ship=") + std::to_wstring(sid) + L" tag=" + tag + L" id=" + std::to_wstring(e.id) + L" esec=" + std::to_wstring(e.esec) + L" ech=" + std::to_wstring(e.ch[0]) + L"," + std::to_wstring(e.ch[1]) + L"," + std::to_wstring(e.ch[2]) +
+           L" loc=" + v3(e.loc) + L" rel_m=" + v3(e.rel) + L" d_m=" + std::to_wstring(static_cast<int>(e.d_m)) + L" hull=" + std::to_wstring(e.hull) + L" tick=" + std::to_wstring(tick);
 }
