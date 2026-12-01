@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "mb_attack.hpp"
+#include "mb_shipcfg_atk.hpp"
 #include "mb_fight.hpp"
 
 namespace
@@ -74,6 +75,7 @@ namespace
     std::map<int, AtkAttackLine> g_atk_want;     // FleetAttack.txt
     std::map<int, AtkDefendLine> g_def_want;     // FleetDefend.txt (parsed, A2)
     std::string g_atk_text, g_def_text;
+    unsigned g_atk_ss_gen = 0xFFFFFFFFu;
     bool role_busy_other(int sid) { return g_esc_want.count(sid) || g_atk_want.count(sid) || g_def_want.count(sid); }   // used by mining_tick pilot resume
     double g_atk_file_acc = 1e9;
     std::set<int> g_atk_dup_logged;              // ships whose "escort wins" line was logged
@@ -267,12 +269,14 @@ namespace
         static int ma = 0, md = 0;   // one-read empty file (writer swap gap) keeps the last text
         if (a.empty() && !g_atk_text.empty()) { if (fl_keep_after_miss(++ma)) a = g_atk_text; } else ma = 0;
         if (d.empty() && !g_def_text.empty()) { if (fl_keep_after_miss(++md)) d = g_def_text; } else md = 0;
-        if (a != g_atk_text)
+        const bool ssn = g_atk_ss_gen != g_ss_gen;   // FleetShips.json changed: overlays re-apply
+        if (a != g_atk_text || ssn)
         {
             for (const auto& kv : g_atk_synth) g_def_want.erase(kv.first); g_atk_synth.clear();
             g_atk_text = a;
             std::vector<AtkAttackLine> v;
             atk_parse_attack(a, v);
+            if (!ss_empty(g_ss)) for (AtkAttackLine& l : v) ss_atk_overlay(l, g_ss);
             const auto old = g_atk_want;
             g_atk_want.clear();
             for (const AtkAttackLine& l : v) g_atk_want[l.id] = l;
@@ -288,16 +292,18 @@ namespace
             }
             log_line(STR("PROBE ATK file attack ships=") + std::to_wstring(g_atk_want.size()));
         }
-        if (d != g_def_text)
+        if (d != g_def_text || ssn)
         {
             g_def_text = d;
             std::vector<AtkDefendLine> v;
             atk_parse_defend(d, v);
+            if (!ss_empty(g_ss)) for (AtkDefendLine& l : v) ss_def_overlay(l, g_ss);
             g_def_want.clear();
             for (const AtkDefendLine& l : v) g_def_want[l.id] = l;
             log_line(STR("PROBE ATK file defend ships=") + std::to_wstring(g_def_want.size()));
             for (const auto& kv : g_atk_synth) if (!g_def_want.count(kv.first)) g_def_want[kv.first] = kv.second;
         }
+        g_atk_ss_gen = g_ss_gen;
         std::vector<int> gone;
         for (const auto& kv : g_atk) if (!g_atk_want.count(kv.first) && !g_def_want.count(kv.first)) gone.push_back(kv.first);
         for (int sid : gone) { atk_drop(sid, STR("removed from attack/defend list")); if (!g_esc_want.count(sid)) g_esc_paused.erase(sid); }
@@ -852,7 +858,7 @@ namespace
             for (const auto& kv : g_atk) addo(kv.first);
             for (const auto& kv : g_esc) addo(kv.first);
             s.S = atk_strength(sh);
-            AtkCfg ac{hold ? 1 : 0, L.km * 1000.0, L.big && g_cfg.atk_big_enable != 0, g_cfg.atk_big_ratio_pct, static_cast<double>(g_cfg.atk_big_avoid_m), L.pick};
+            AtkCfg ac{hold ? 1 : 0, L.km * 1000.0, L.big && eff_cfg(sid).atk_big_enable != 0, g_cfg.atk_big_ratio_pct, static_cast<double>(g_cfg.atk_big_avoid_m), L.pick};
             bool keeper = false;
             for (const auto& kv : g_atk_stkeep) if (std::find(kv.second.begin(), kv.second.end(), sid) != kv.second.end()) keeper = true;   // attackers AND defenders
             if (att_ship(sid)) keeper = false;   // a ship under fire fights back

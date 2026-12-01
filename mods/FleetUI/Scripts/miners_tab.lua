@@ -131,7 +131,7 @@ return function(X)
     X.holo(f("Img_FmHolo"), s.id)
     local CH, HID = LU.colChars("miner")   -- per-column char limits from the column px + text size; hidden optional columns are collapsed
     for k, cell in pairs({ cargo = "PB_FmCargo_Cell", fuel = "Txt_FmFuel_Cell", hull = "PB_FmHull_Cell", dist = "Txt_FmDist_Cell" }) do pcall(api.setVis, f(cell), HID[k] and 1 or 0) end
-    UI.text(f("Txt_FmName"), ell(untag(s.name), CH.name))
+    UI.text(f("Txt_FmName"), ell(UI.cname(untag(s.name), s.id), CH.name))
     local dn = tostring(X.doingText(s) or "")
     if dn:sub(1, 1) ~= "[" then dn = untag(dn) end
     UI.text(f("Txt_FmDoing"), ell(dn, CH.doing))
@@ -176,7 +176,7 @@ return function(X)
     UI.text(f("Txt_FeAction"), "+ Add")
     X.tip(f("Btn_FePin"), "Select this ship")
     X.tip(f("Btn_FeAction"), "Add to miners")
-    UI.text(f("Txt_FeName"), s.name)
+    UI.text(f("Txt_FeName"), UI.cname(s.name, s.id))
     UI.chip(f, "Bdr_FeChip", "Txt_FeRole", X.rname(s.role), X.ROLE_COL[s.role] or "A0A0A0")
     UI.text(f("Txt_FeDoing"), X.doingText(s))
     UI.text(f("Txt_FeDist"), X.distText(s))

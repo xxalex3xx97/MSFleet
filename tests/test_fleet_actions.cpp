@@ -35,6 +35,12 @@ static void t_resume()
     CHECK(fl_autostart_kind(false, false, true, false) == 0);
     CHECK(fl_autostart_kind(true, false, false, false) == 3);
     CHECK(fl_autostart_kind(false, false, false, true) == 0);
+    CHECK(fl_autostart_role_name(true, false, false, false) == "escort");
+    CHECK(fl_autostart_role_name(false, true, false, false) == "attack");
+    CHECK(fl_autostart_role_name(false, false, true, false) == "defend");
+    CHECK(fl_autostart_role_name(false, false, false, true) == "haul");
+    CHECK(fl_autostart_role_name(true, false, false, true) == "haul");
+    CHECK(fl_autostart_role_name(false, false, false, false).empty());
     CHECK(fl_autostart_retry("error: COMPAT self-test pending, try again in a few seconds"));
     CHECK(fl_autostart_retry("error: registering ship"));
     CHECK(fl_autostart_retry("error: ship not found"));
@@ -363,8 +369,15 @@ static void t_retreat_retry()
     CHECK(!fl_hold_needs_refuel(false, false, 0.0, 10.0));   // flee 0: no flee rule
 }
 
+static void t_warp_allowed()
+{
+    CHECK(fl_warp_allowed(1, true)); CHECK(!fl_warp_allowed(0, true)); CHECK(fl_warp_allowed(-1, true)); CHECK(fl_warp_allowed(-2, true));
+    CHECK(!fl_warp_allowed(1, false)); CHECK(!fl_warp_allowed(-1, false));
+}
+
 int main()
 {
+    t_warp_allowed();
     t_esc_new();
     t_esc_react();
     t_pct();

@@ -58,13 +58,13 @@ function P.ell(t, n) t = tostring(t or ""); if #t > n then return t:sub(1, math.
 P.WIN_PAD, P.AVG_CHAR_PX, P.MIN_CHARS = 12, 8, 3   -- Bdr_CentreBody padding 6+6; AVG_CHAR_PX = conservative average glyph width of font 13/14
 P.LISTS = {
   esc = { frac = 0.6, pad = 34, cols = {   -- WBP_FleetEscortRow in Row_GpRight (0.6 of the group pages) and the Miners/Escort free lists
-    { k = "holo", px = 40 }, { k = "name", fill = 1.1, min = 60 }, { k = "role", px = 76 }, { k = "doing", fill = 1.7, min = 80, icon = 24 },
-    { k = "hull", px = 140, opt = 2 }, { k = "dist", px = 60, opt = 1 }, { k = "log", px = 40 }, { k = "pin", px = 50 }, { k = "act", px = 70 } } },
+    { k = "holo", px = 40 }, { k = "name", fill = 1.1, min = 40 }, { k = "role", px = 76 }, { k = "doing", fill = 1.7, min = 60, icon = 24 },
+    { k = "hull", px = 140, opt = 2 }, { k = "dist", px = 60, opt = 1 }, { k = "log", px = 46 }, { k = "pin", px = 92 }, { k = "act", px = 90 } } },
   miner = { frac = 0.68, pad = 24, cols = {   -- WBP_FleetMinerRow in Row_MnBody right column (0.68)
     { k = "holo", px = 44 }, { k = "name", fill = 1.0, min = 60 }, { k = "ore", px = 72 }, { k = "doing", fill = 1.2, min = 60, icon = 24 }, { k = "cargo", px = 80, opt = 3 },
-    { k = "fuel", px = 80, opt = 2 }, { k = "hull", px = 84, opt = 4 }, { k = "dist", px = 56, opt = 1 }, { k = "log", px = 44 }, { k = "restart", px = 56 }, { k = "pin", px = 38 }, { k = "act", px = 66 } } },
+    { k = "fuel", px = 80, opt = 2 }, { k = "hull", px = 84, opt = 4 }, { k = "dist", px = 56, opt = 1 }, { k = "log", px = 48 }, { k = "restart", px = 80 }, { k = "pin", px = 44 }, { k = "act", px = 80 } } },
   dock = { frac = 0.46, pad = 20, cols = {   -- Row_RlMDock_i in the Docks tab list (General page left column)
-    { k = "chips", px = 84 }, { k = "ore", px = 70, opt = 2 }, { k = "name", fill = 1.0, min = 40 }, { k = "kind", px = 136, opt = 1 }, { k = "del", px = 40 }, { k = "edit", px = 48 } } },
+    { k = "chips", px = 84 }, { k = "ore", px = 70, opt = 2 }, { k = "name", fill = 1.0, min = 40 }, { k = "kind", px = 136, opt = 1 }, { k = "del", px = 42 }, { k = "edit", px = 56 } } },
   sec = { frac = 0.4, pad = 58, cols = {   -- Sectors list (Bx_GpSectors) in Row_GpLeft of the Attackers tab (0.4 of the group pages, same left column as the Attack settings)
     { k = "name", fill = 1.0, min = 60 }, { k = "count", px = 60 }, { k = "level", px = 90 }, { k = "age", px = 60, opt = 1 }, { k = "scan", px = 52 } } },
   secsel = { fixed = 600, pad = 24, cols = {   -- generic Sector selector modal (Sz_SecW 600, WBP rows Opt_Sec_i); st min 60 (not 80) so the 150 % mins still fit the 600 modal; UMG ellipsis guards the ore icons in front of it

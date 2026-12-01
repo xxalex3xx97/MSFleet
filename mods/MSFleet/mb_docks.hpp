@@ -186,6 +186,7 @@ namespace
                 const bool rd_ok = dock_read(o, d);
                 if (!rd_ok) dock_fault_log(STR("dock read"));
                 if (!fl_dock_row_ok(d.has_class, !rd_ok)) continue;   // faulting dock: skipped, not written
+                if (!fl_dock_row_ok(d.has_class, !rd_ok, d.alive_)) { last_rows.erase(d.id); last_station.erase(d.id); g_dock_station.erase(d.id); g_dock_kind.erase(d.id); g_dock_name_cache.erase(d.id); continue; }   // dead object (removed dock until GC): gone
                 const int id = d.id;
                 g_dock_name_cache[id] = u8(d.dname);
                 const int dk_kind = ms_dock_kind(o); g_dock_kind[id] = dk_kind;
@@ -211,6 +212,8 @@ namespace
                 }
                 else ++it;
             }
+            { static int s_dk_empties = 0; s_dk_empties = seen.empty() ? s_dk_empties + 1 : 0;
+              g_dock_known_valid = fl_dock_known_valid(g_dock_known_valid, !seen.empty(), s_dk_empties); g_dock_known = fl_dock_known(last_rows); }
             std::string dk;
             for (const auto& kv : last_rows) dk += kv.second + (seen.count(kv.first) ? "|0" : "|1") + "\n";
             // DOCKDIAG: when the dock list changes, log what each dock object looks like (alive, reachable, outer), so a removed dock that

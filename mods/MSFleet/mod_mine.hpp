@@ -68,7 +68,46 @@ namespace
         catch (...) {}
     }
 
-    // WHAT: gives each Mine-role Fleet miner (g_ships_extra, alive) an ore + unload dock in g_fleet_assign. Ships with an ore tag typed in the name are left to it (an INI items= key does not exclude them).
+    // WHAT: FleetShips.json (written by the FleetUI Lua) -> g_ss. Re-read only when the mtime changes; missing file = empty doc; >1 MiB or bad = empty doc (all inherit). Never throws.
+    void ss_refresh()
+    {
+        try
+        {
+            static std::filesystem::file_time_type last{};
+            static bool seen = false;
+            const auto p = get_dll_dir() / "FleetShips.json";
+            std::error_code ec;
+            const auto mt = std::filesystem::last_write_time(p, ec);
+            if (ec) { if (seen) { g_ss = SsDoc(); ++g_ss_gen; seen = false; } return; }
+            if (seen && mt == last) return;
+            seen = true; last = mt;
+            const auto sz = std::filesystem::file_size(p, ec);
+            std::string txt;
+            bool ok = !ec && sz <= 1048576;
+            if (ok) { std::ifstream f(p, std::ios::binary); std::stringstream ss; ss << f.rdbuf(); txt = ss.str(); ok = ss_parse(txt, g_ss); }
+            ++g_ss_gen;
+            if (!ok) { g_ss = SsDoc(); log_line(STR("SHIPCFG corrupt: all ships inherit")); }
+            else log_line(STR("SHIPCFG loaded ships=") + std::to_wstring(g_ss.ship.size()));
+        }
+        catch (...) { g_ss = SsDoc(); ++g_ss_gen; }
+    }
+    // WHAT: role name of sid for the FleetShips.json role layer; "" = none. Order: haul (first: haul convoys are also in g_esc_want), escort, attack, defend, clean, mine.
+    std::string ss_role_of(int sid)
+    {
+        for (const auto& kv : g_hlr) for (int id : kv.second.g.ids) if (id == sid) return "haul";
+        if (g_esc_want.count(sid)) return "escort";
+        if (g_atk_want.count(sid)) return "attack";
+        if (g_def_want.count(sid)) return "defend";
+        if (clean_listed(sid) || g_clean_only.count(sid)) return "clean";
+        if (std::find(g_mine_ids.begin(), g_mine_ids.end(), sid) != g_mine_ids.end()) return "mine";
+        return "";
+    }
+    // WHAT: ores (bitmask over ORE_KEY order) ship sid may mine: role.ores csv in FleetShips.json ("" = none), absent = all (ORE_ALL).
+    unsigned ss_ores_of(int sid) { return ss_set_mask(g_ss, sid, "", "", "role.ores", ORE_KEY, N_ORE, ORE_ALL); }
+    // WHAT: group name of sid for the group layer = its escort/haul convoy target (EscGroup has no name); "" = none (group layer skipped).
+    std::string ss_group_of(int sid) { const auto w = g_esc_want.find(sid); return w == g_esc_want.end() ? std::string() : w->second.first.target; }
+
+    // WHAT: gives each Mine-role Fleet miner (g_ships_extra, alive) an ore + unload dock in g_fleet_assign. Ship names are display only (an ore tag in the name has no effect; an INI items= key does not exclude a ship).
     // WHY: slots = ore docks after the tag merge (ore order, list order); a misc fallback list is no slot.
     void fleet_assign_tick()
     {
@@ -76,22 +115,13 @@ namespace
         for (int sid : g_mine_ids)
         {
             if (g_clean_only.count(sid)) continue;   // cleaner (tractor only): no ore slot
-            bool user_tag = false;
-            const auto nm = g_ship_names.find(sid);
-            if (nm != g_ship_names.end())
-            {
-                const auto tags = ship_tags_parse(nm->second);
-                const auto ft = g_fleet_tag.find(sid);
-                const auto pp = g_pool_prev.find(sid);   // ore Fleet last pool-assigned (PoolAssign.txt): restores a lost FleetTags.txt entry
-                const int pool_ore = pp == g_pool_prev.end() ? -1 : pl_ore_index(pp->second.first, ORE_KEY, N_ORE);
-                user_tag = fleet_tag_user_owned(tags, ft == g_fleet_tag.end() ? -1 : ft->second) && !fl_tag_pool_match(tags, pool_ore);
-            }
-            if (!fl_mine_considered(g_ships_extra.count(sid) != 0, user_tag)) continue;   // a leftover INI items= key does not exclude a Fleet Mine ship
+            if (!fl_mine_considered(g_ships_extra.count(sid) != 0, false)) continue;   // ship names are display only (no tag exclusion); a leftover INI items= key does not exclude a Fleet Mine ship
             ships.push_back(sid);
         }
         {   // pool (Phase 1): rows from INI pool_rows. D1.1: no rate and no Auto anywhere = miners idle
             pl_load();
             pool_pins_refresh();
+            ss_refresh();
             static bool s_pa_loaded = false;
             if (!s_pa_loaded) { s_pa_loaded = true; try { std::ifstream f(get_dll_dir() / "PoolAssign.txt", std::ios::binary); std::stringstream ss; ss << f.rdbuf(); pl_assign_parse(ss.str(), g_pool_prev); } catch (...) {} }
             Config pc = g_cfg; apply_dock_tags(pc);
@@ -108,6 +138,8 @@ namespace
             {
                 PlShip s; s.sid = sid; s.trips = g_pl_trips_done[sid];
                 for (const PlRow& r : live) s.y.push_back(pl_ship_estimate(g_pl_stats, sid, r.ore, r.dock, 0.0));
+                const unsigned am = ss_ores_of(sid);   // allowed ores: ok[r] = this ship may serve row r (empty = all)
+                if (am != ORE_ALL) { s.ok.assign(live.size(), false); for (size_t r = 0; r < live.size(); ++r) { const int oi = pl_ore_index(live[r].ore, ORE_KEY, N_ORE); if (oi >= 0 && ((am >> oi) & 1u)) s.ok[r] = true; } }
                 const auto pa = g_pool_prev.find(sid);   // sticky: own store (kept across scans where the ship is absent, loaded from PoolAssign.txt), never rebuilt from g_fleet_assign
                 if (pa != g_pool_prev.end()) for (size_t r = 0; r < live.size(); ++r) if (live[r].ore == pa->second.first && live[r].dock == pa->second.second) { s.prev = static_cast<int>(r); break; }
                 ps.push_back(s);
@@ -122,7 +154,7 @@ namespace
                     if (s.prev >= 0) --cnt[s.prev];   // own slot not counted against itself (no flip-flop between docks of one ore)
                     int best = -1;
                     for (int r = 0; r < static_cast<int>(live.size()); ++r)
-                        if (live[r].ore == pit->second.ore && pl_active(live[r]) && (best < 0 || cnt[r] < cnt[best])) best = r;
+                        if (live[r].ore == pit->second.ore && pl_active(live[r]) && (s.ok.empty() || s.ok[r]) && (best < 0 || cnt[r] < cnt[best])) best = r;
                     if (best < 0) { if (s.prev >= 0) ++cnt[s.prev]; continue; }   // no active row of that ore: pin ignored
                     s.pin = true;
                     if (s.prev != best && g_pl_trip.count(s.sid) == 0)
@@ -152,11 +184,16 @@ namespace
             for (const auto& l : mv) log_line(l);
             if (!mv.empty()) log_line(STR("[FLEET] pool plan round: moves=") + std::to_wstring(mv.size()));
             { static std::string s_saved; const std::string at = pl_assign_encode(g_pool_prev); if (at != s_saved) { s_saved = at; try { write_atomic(get_dll_dir() / "PoolAssign.txt", at); } catch (...) {} } }
-            g_fleet_assign.clear(); g_pool_idle.clear();
+            g_fleet_assign.clear(); g_pool_idle.clear(); g_pool_noore.clear();
             for (size_t i = 0; i < ps.size(); ++i)
             {
                 int row = out.row[ps[i].sid];
-                if (row < 0) { g_pool_idle.insert(ps[i].sid); continue; }
+                if (row < 0)
+                {
+                    g_pool_idle.insert(ps[i].sid);
+                    if (!ps[i].ok.empty() && std::none_of(ps[i].ok.begin(), ps[i].ok.end(), [](bool b) { return b; })) g_pool_noore.insert(ps[i].sid);
+                    continue;
+                }
                 g_fleet_assign[ps[i].sid] = { pl_ore_index(live[row].ore, ORE_KEY, N_ORE), live[row].dock };
             }
             for (const auto& [sid, a] : g_fleet_assign) { const auto b = before.find(sid); if (b == before.end() || b->second != a) log_line(STR("[FLEET] pool assign ship=") + std::to_wstring(sid) + STR(" ore=") + std::to_wstring(a.first) + STR(" dock=") + std::to_wstring(a.second)); }

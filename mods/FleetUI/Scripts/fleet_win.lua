@@ -39,6 +39,8 @@ end
 local WBP_PKG, WBP_NAME = "/Game/FleetUI/WBP_FleetWindow", "WBP_FleetWindow_C"
 local WBP_CLS = WBP_PKG .. "." .. WBP_NAME
 local Z = 49                                               -- below dev menu 50
+local Z_SUB = 51                                           -- sub-windows (ship settings): above the main window (sub_win.lua E.Z)
+local Z_POP = 60                                           -- main window lifted here while a popup (Pnl_Modal / Pnl_Sector) is open: popups live inside the main WBP, so they must sit above the sub-windows
 local TABS = { "Btn_TabFleet", "Btn_TabRole", "Btn_TabEscort", "Btn_TabGeneral", "Btn_TabCombat", "Btn_TabHaul", "Btn_TabAttack", "Btn_TabDefend", "Btn_TabClean" }   -- tab id = index (1 Fleet, 2 Miners, 3 Escort, 4 Docks, 5 Combat, 6 Haulers, 7 Attackers, 8 Defenders, 9 Cleaners). Missing widgets are skipped
 M.PAGE_OF = { [6] = 6, [7] = 6, [8] = 6, [9] = 6 }   -- tab id -> PageSwitcher page (1-based) when it differs from the id: Haul/Attack/Defend/Clean share Pnl_PageGroups (page 6)
 local TAB_ON = { R = 0.658375, G = 0.323143, B = 0.0, A = 1.0 }
@@ -86,6 +88,8 @@ end
 
 -- ===== button clicks: ForceLayoutPrepass hook =====
 local BTN = {}
+local SW   -- sub-window loader (assigned after localPC)
+local SBTN, SOURS, SOWN = {}, {}, {}   -- sub-window click router: same shape as BTN/OURS; cleared only in destroy (with the sub instances)
 local OURS = {}   -- widget address -> BTN key, filled only by onClick (bind); onPrepass does a table lookup, no native string call for other widgets
 local noAddr = false   -- GetAddress unavailable: fall back to the name lookup for every widget
 local DBG = false   -- crash-hunt STEP journal: ON only when Mods/MSFleet/dlls/debug_probes.txt exists (checked once at load)
@@ -123,16 +127,17 @@ local function onPrepass(self)
       key = okn and k
     else
       local oka, addr = pcall(function() return wdg:GetAddress() end)
-      key = oka and OURS[addr]
+      key = oka and (OURS[addr] or SOURS[addr])
       if not key then return end                  -- not one of our buttons: no native string call
       local okn, k = pcall(function() return wdg:GetFullName() end)   -- our button only: guards against a reused address
       if not (okn and k == key) then return end
     end
-    local fn = key and BTN[key]
+    local fn = key and (BTN[key] or SBTN[key])
     if fn then step("prepass ours " .. tostring(key)) end
     if fn then
       pcall(ExecuteInGameThread, function()
-        if BTN[key] ~= fn then step("click stale " .. tostring(key)); L("click stale " .. tostring(key)); return end
+        if (BTN[key] or SBTN[key]) ~= fn then step("click stale " .. tostring(key)); L("click stale " .. tostring(key)); return end
+        if SOWN[key] and not SW.isShown(SOWN[key]) then return end
         L("click run " .. tostring(key))
         local gok = pcall(fn)
         L("click done " .. tostring(key) .. " ok=" .. tostring(gok))   -- a missing 'click done' after 'click run' = native crash inside fn
@@ -157,9 +162,10 @@ end
 local function onClick(btn, fn)
   if not ok(btn) then return end
   local key = btn:GetFullName()
-  BTN[key] = guard("click", fn)
+  local sid = SW and SW.ownerOf(btn)
+  if sid then SBTN[key] = guard("click", fn); SOWN[key] = sid else BTN[key] = guard("click", fn) end
   local oka, addr = pcall(function() return btn:GetAddress() end)
-  if oka and addr then OURS[addr] = key else noAddr = true end
+  if oka and addr then (sid and SOURS or OURS)[addr] = key else noAddr = true end
   if armed then bindBtn(btn) else pending[#pending + 1] = btn; if #pending == 1 then L("hook deferred until first paint") end end
 end
 
@@ -182,12 +188,12 @@ local function loadClass()
 end
 
 -- ===== widget lookup: ONE bounded walk of the whole tree per window open (never a walk per lookup: that froze the game) =====
-local function buildMap()
+local function buildMapIn(win)
   local t0 = os.clock()
   local map, nodes = {}, 0
-  S.map = map
-  local s, root = pcall(function() return S.w.WidgetTree.RootWidget end)
-  if not (s and ok(root)) then L("walk: no root"); return end
+  win.map = map
+  local s, root = pcall(function() return win.w.WidgetTree.RootWidget end)
+  if not (s and ok(root)) then L("walk: no root"); return 0, false end
   local function rec(o, d)
     if nodes >= WALK_NODES or d > WALK_DEPTH or not ok(o) then return end
     nodes = nodes + 1
@@ -206,25 +212,28 @@ local function buildMap()
   end
   rec(root, 0)
   L(string.format("walk: %d nodes, %.0f ms%s", nodes, (os.clock() - t0) * 1000, nodes >= WALK_NODES and " (CAP HIT)" or ""))
+  return nodes, nodes >= WALK_NODES
 end
+local function buildMap() return buildMapIn(S) end
 local CHK = setmetatable({}, { __mode = "k" })   -- widget objects already checked to still carry their cached name
-local function w(name)
-  local o = S.map and S.map[name]
+local function wIn(win, name)
+  local o = win.map and win.map[name]
   if o ~= nil then
     if ok(o) and not CHK[o] then   -- stale-pointer guard (AV 0x1b 2026-11-22): once per Lua object, the cached widget must still be named `name`
       local sn, n = pcall(function() return o:GetFName():ToString() end)
-      if sn and n == name then CHK[o] = true else S.map[name] = nil; S.miss[name] = nil; L("w stale " .. name); return w(name) end
+      if sn and n == name then CHK[o] = true else win.map[name] = nil; win.miss[name] = nil; L("w stale " .. name); return wIn(win, name) end
     end
     if ok(o) then return o end
-    S.map[name] = nil   -- dead entry: re-resolve below
-    S.miss[name] = nil
+    win.map[name] = nil   -- dead entry: re-resolve below
+    win.miss[name] = nil
   end
-  if S.miss[name] or not ok(S.w) then return nil end
-  local s, r = pcall(function() return S.w:GetWidgetFromName(FName(name)) end)
-  if s and ok(r) then if S.map then S.map[name] = r end return r end
-  S.miss[name] = true
+  if win.miss[name] or not ok(win.w) then return nil end
+  local s, r = pcall(function() return win.w:GetWidgetFromName(FName(name)) end)
+  if s and ok(r) then if win.map then win.map[name] = r end return r end
+  win.miss[name] = true
   return nil
 end
+local function w(name) return wIn(S, name) end
 
 local VIS = setmetatable({}, { __mode = 'k' })   -- widget -> last visibility written (skip repeated native calls)
 local function setVis(o, v) if ok(o) and VIS[o] ~= v then if DBG then nat("setVis " .. nm(o) .. " v=" .. tostring(v), function() end) end if try("vis", function() o:SetVisibility(v) end) then VIS[o] = v end end end
@@ -340,10 +349,19 @@ end
 
 -- ===== modal select on the pooled Opt_Modal_1..90 (Btn + Txt_ModalC1_i + Img_ModalIcon_i). a = {title, options={{id,text,sub,key,pin}}, id (selected), empty, onPick(id, opt)} =====
 -- the fixed 32x32 box around each icon is never touched: only the Image visibility changes.
+-- single z helper for every popup (modalSelect, sectorSelect and their closes): on = lift main above the sub-windows, off = back to Z.
+-- Only lifts when a sub-window is open (nothing to get above otherwise). Re-adds the main frame: AddToViewport is the only z control.
+local function popupLayer(on)
+  if (S.zPop or false) == on or not ok(S.frame) then return end
+  if on and not (SW and SW.count and SW.count() > 0) then return end
+  S.zPop = on
+  try("popup layer", function() S.frame:RemoveFromParent(); S.frame:AddToViewport(on and Z_POP or Z) end)
+end
 local function modalClose()
   S.mgen = (S.mgen or 0) + 1
   S.modal = nil
   setVis(w("Pnl_Modal"), 1)
+  popupLayer(false)
 end
 -- pure filter: case-insensitive substring over text + sub; empty query = all; o.pin == true always stays. Runs over the FULL list (cap comes after).
 local modalMatch = LU.match
@@ -479,7 +497,7 @@ local function modalSelect(a)
   end
   run("paint rows", modalPaint)
   if S.modal and S.modal.failed then good = false end
-  run("Pnl_Modal vis", function() setVis(w("Pnl_Modal"), 0); shown = true end)
+  run("Pnl_Modal vis", function() setVis(w("Pnl_Modal"), 0); shown = true; popupLayer(true) end)
   run("watch start", modalWatch)
   return shown
 end
@@ -501,6 +519,7 @@ local function sectorClose()
   S.mgen = (S.mgen or 0) + 1
   S.smodal = nil
   setVis(w("Pnl_Sector"), 1)
+  popupLayer(false)
 end
 -- risk colours (-1 unknown, 0 None, 1 Low, 2 Medium, 3 High) on the light D9D9D9 modal; hex -> linear RGB like ui_core C.col
 M.SEC_RISK_COL = {}
@@ -613,6 +632,7 @@ local function sectorSelect(a)
   end
   sectorPaint()
   setVis(w("Pnl_Sector"), 0)
+  popupLayer(true)
   sectorWatch()
 end
 local function sectorPick(i)
@@ -679,6 +699,22 @@ local function localPC()
     end
   end
 end
+SW = dofile(SRC .. "sub_win.lua")({
+  ok = ok, try = try, L = L, setVis = setVis, Z = Z_SUB, now = os.clock, pc = localPC, walk = buildMapIn, wIn = wIn,
+  lib = function() return StaticFindObject(LIB) end,
+  addr = function(o) local s, a = pcall(function() return o:GetAddress() end); return s and a or nil end,
+  cls = function(spec)
+    local c = StaticFindObject(spec.pkg .. "." .. spec.name)
+    if not ok(c) then c = getAsset(spec.pkg, spec.name) or StaticFindObject(spec.pkg .. "." .. spec.name) end
+    return c
+  end,
+  killed = function(id)
+    for _, f in ipairs({ "subwin_off.txt", "subwin_" .. id .. "_off.txt" }) do
+      local okf, fh = pcall(io.open, SRC .. "../" .. f, "r")
+      if okf and fh then pcall(fh.close, fh); return true end
+    end
+    return false
+  end })
 local function pwCreate()
   if not loadClass() then return end
   local p = localPC()
@@ -830,6 +866,7 @@ local function popupFlow(openFn, doneFn)   -- openFn() -> ok, why ; doneFn optio
   S.popupG = g
   REOPEN = true
   setVis(S.root, 1)   -- Collapsed; VIS cache stays coherent
+  pcall(SW.hideAll)
   L("STEP popup hide")
   local okf, why = openFn()
   L("STEP popup opened okf=" .. tostring(okf) .. " why=" .. tostring(why) .. " pre=" .. tostring(select(2, popupUp())))
@@ -850,7 +887,7 @@ local function popupFlow(openFn, doneFn)   -- openFn() -> ok, why ; doneFn optio
     if g ~= S.gen then L("STEP popup end: window closed by user " .. tag); return end   -- M.close ran, it cleared REOPEN
     if M.isOpen() then
       REOPEN = false
-      setVis(S.root, 0); applyInput()
+      setVis(S.root, 0); pcall(SW.showAll); applyInput()
       L("STEP popup restore " .. tag)
       if doneFn then pcall(doneFn) end
     elseif REOPEN then reopenNow(tag) end   -- game closed our window while its popup was up
@@ -909,7 +946,8 @@ local api = { popupFlow = popupFlow, w = w, setVis = setVis, setText = setText, 
     if s and type(l) == "table" then return l end
     return nil, s and why or "error"
   end,
-  itemIconOn = itemIconOn }
+  itemIconOn = itemIconOn,
+  subReg = SW.register, subOpen = SW.open, subClose = SW.close, subAvail = SW.avail, subPending = SW.pending, subFind = SW.find, subShown = SW.isShown, subScale = SW.scale }
 local okF, F = pcall(dofile, SRC .. "fleet_ui.lua")
 if okF and type(F) == "table" then
   FLEET = F
@@ -927,10 +965,20 @@ function M.isOpen()
 end
 
 -- full teardown (old behaviour): RemoveFromParent + state reset. Also the fallback of every persist error and the world-change drop.
+local function dropSubs()   -- instances removed on a later tick, outside any click stack
+  pcall(function()
+    local subs = SW.drop()
+    SBTN, SOURS, SOWN = {}, {}, {}
+    if #subs == 0 then return end
+    local function rm() for _, o in ipairs(subs) do if ok(o) then try("sub RemoveFromParent", function() o:RemoveFromParent() end) end end end
+    if not pcall(ExecuteWithDelay, 50, function() pcall(ExecuteInGameThread, rm) end) then rm() end
+  end)
+end
 local function destroy()
   REOPEN = false
   S.gen = S.gen + 1   -- stops the refresh loop
   S.popupG = nil
+  dropSubs()
   BTN = {}
   OURS = {}
   noAddr = false; npre = 0
@@ -983,6 +1031,7 @@ end
 -- persist close: collapse only. No walk, no state reset; refresh loop / modal loops stop through the generation counters.
 local function hide()
   REOPEN = false
+  pcall(SW.closeAll)
   S.gen = S.gen + 1
   S.popupG = nil
   S.mgen = (S.mgen or 0) + 1
@@ -1015,6 +1064,9 @@ function M.close()
   end
   destroy()
 end
+function M.escape()   -- ESC: topmost sub-window first, else the main window
+  if SW.count() > 0 then SW.closeTop() else M.close() end
+end
 
 local function startLoop()
   local g = S.gen
@@ -1038,7 +1090,7 @@ local function build(hidden)
   try("CreateWidget", function() wbp = lib:Create(p, S.cls, p) end)
   if not ok(wbp) then L("open: CreateWidget fail"); S.cls = nil; return false end
   S.root, S.w, S.p, S.frame = wbp, wbp, p, wbp
-  S.map, S.miss, S.modal, S.smodal, S.dyn = nil, {}, nil, nil, nil
+  S.map, S.miss, S.modal, S.smodal, S.dyn, S.zPop = nil, {}, nil, nil, nil, nil
   try("AddToViewport", function() wbp:AddToViewport(Z) end)
   if hidden then setVis(wbp, 1) end
   buildMap()
@@ -1067,7 +1119,10 @@ local function showPersisted(t0)
   PACE = nil   -- a prebuild that was still painting finishes here, in full
   S.gen = S.gen + 1
   local sv, vp = pcall(function() return S.frame:IsInViewport() end)
-  if not (sv and vp == true) then try("AddToViewport", function() S.frame:AddToViewport(Z) end) end   -- the game removed it from the viewport
+  if not (sv and vp == true) or S.zPop then   -- the game removed it from the viewport, or a popup left it lifted: back to Z
+    S.zPop = nil
+    try("AddToViewport", function() S.frame:RemoveFromParent(); S.frame:AddToViewport(Z) end)
+  end
   setVis(S.root, 0)
   S.shown = true
   applyInput()
@@ -1152,6 +1207,7 @@ prebuildTick = function()
     local d = S.dyn and S.dyn.fleet
     if not (d and d.partial) then PB.state = "done"; step("window persist painted ticks=" .. PB.ticks) end
   end
+  if PB.state == "done" then pcall(SW.tick) end
 end
 
 pcall(startPrewarm)

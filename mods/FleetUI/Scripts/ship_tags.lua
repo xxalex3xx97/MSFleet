@@ -1,4 +1,4 @@
--- Ship ore tags (FleetUI): 'Bob' -> 'Bob [TITANIUM]' for Mine-role ships with an assigned ore. Tag goes LAST; only Fleet's own '[KEY]' is replaced/removed.
+-- Ship ore tags (FleetUI): since 2026-12-01 Fleet NO LONGER writes '[KEY]' tags (names are display-only); it only strips its own old '[KEY]' tags ('Bob [TITANIUM]' -> 'Bob'). User-typed tags are never touched.
 -- Ownership: FleetTags.txt '<ship id>|<orekey>' (read by mods/MSFleet/mb_fleettags.hpp). Any other ore tag in the name ('[NICKEL:100]', several ore tags, a tag differing from the entry) = user's: never touched. Exception: one exact tag + own entry = Fleet's (mb_logic.hpp fleet_tag_user_owned, 2026-11-24 deadlock fix).
 -- 2026-11-28: FleetTags.txt can be lost. PoolAssign.txt (sid|orekey|dock, what Fleet last pool-assigned) restores a missing entry when the single exact tag equals that ore. Entries are dropped only after the tag was gone for GONE_MAX runs with a readable name; a save never writes fewer entries than were on disk unless a drop was deliberate (force).
 -- No game names here: renames go through renamer.lua (MSCore).
@@ -101,7 +101,7 @@ function T.run(ships, R)
     if R.pending[id] == nil then
       local readable = name ~= "" and name ~= id   -- empty name = not loaded yet: never judge it
       local tags = T.tags(name)
-      local key = (s.role == "Mine" and s.assign) and T.key_of_label(s.assign.ore) or nil
+      local key = nil   -- 2026-12-01: ship names are display-only, Fleet no longer writes ore tags (allowed ores = FleetShips.json role.ores); it only strips its own old tags
       if readable and not T.own[id] and #tags == 1 and tags[1].exact and T.pool[id] == tags[1].key then
         T.own[id] = tags[1].key; T.save()   -- entry lost, but the pool says Fleet wrote this ore
         print("[FLEET] FleetTags restore id=" .. id .. " ore=" .. tags[1].key .. "\n")

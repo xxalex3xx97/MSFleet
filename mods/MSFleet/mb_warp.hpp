@@ -64,6 +64,7 @@ namespace
     {
         int32_t d = warp_drive(ship);
         drive = -1; need = -1;
+        if (!ship_warp_allowed(obj_id(ship), ship)) return false;
         if (d < 0) return false;
         drive = d;
         if (same_sys) { need = warp_fuel_need(dist_chunks); return warp_fuel_ok(true, dist_chunks, 0, d); }

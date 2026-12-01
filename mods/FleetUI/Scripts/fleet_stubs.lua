@@ -708,7 +708,7 @@ end
 local ROLE_FILES = {
   attack = { "FleetAttack.txt", { { "search", "current" }, { "searchKm", 30 }, { "pick", "closest" }, { "flee", 30 }, { "idle", "hold" }, { "big", 1 }, { "mission", 0 }, { "after", "return" }, { "warp", 0 }, { "coop", 0 }, { "emer", 0 }, { "grp", 0 } } },
   defend = { "FleetDefend.txt", { { "anchor", "none" }, { "R", 15 }, { "giveup", 25 }, { "flee", 30 }, { "pick", "closest" }, { "return", 0 }, { "loiter", "hold" }, { "lkm", 0 } } },
-  clean = { "FleetClean.txt", { { "area", "any" } } },
+  clean = { "FleetClean.txt", { { "area", "any" }, { "kinds", 7 } } },
 }
 local function role_rows(spec)
   local rows = {}

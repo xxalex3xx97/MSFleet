@@ -254,12 +254,14 @@ end
 function M.id_join(list) return table.concat(list, ",") end
 -- rows of the "Dock per ore" list: per target the docks TAGGED in their name first (locked, no Del), then the INI list.
 -- tags = target tag -> dock ids (DockTags.txt), names = dock id -> text. Capped at MAXROWS.
-function M.rows(glob, tags, names)
+-- known = set of dock ids from docks.txt (nil = unknown: hide nothing). INI-listed rows of removed docks are hidden, never rewritten; tagged rows stay.
+function M.rows(glob, tags, names, known)
   local out = {}
   for _, t in ipairs(M.TARGETS) do
     local seen = {}
     local function add(id, locked)
       if id == "" or seen[id] or #out >= M.MAXROWS then return end
+      if known and not locked and not known[tostring(id)] then return end
       seen[id] = true
       out[#out + 1] = { target = t.id, label = t.label, item = t.item, dock = id, name = names[id] or ("Dock " .. id), locked = locked }
     end
@@ -342,6 +344,12 @@ function M.pool_parse(s)
     end
   end
   return rows
+end
+function M.pool_known(rows, known)   -- same filter for pool rows (known nil = keep all)
+  if not known then return rows end
+  local o = {}
+  for _, r in ipairs(rows) do if known[tostring(r.dock)] then o[#o + 1] = r end end
+  return o
 end
 function M.pool_encode(rows)
   local out = {}

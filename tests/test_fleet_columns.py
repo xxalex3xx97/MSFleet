@@ -60,9 +60,9 @@ def test_columns_match_pak():
     for n in ("Sz_AtkSecName_%d' % i, r, None, None, fill=1.0", "'Sz_AtkSec%s_%d' % (k, i), r, px", "for k, px, hexc in (('Cnt', 60, TEXT), ('Lvl', 90, TEXT), ('Age', 60, DIM))"):
         assert n in rp, n
     assert "_clip(_sz(w, 'Sz_AtkSec" in rp
-    # docks: fixed cells in add_role_pages (chips 3 x (24+4), ore 70, kind 130+6 pad, del 40, edit 48)
-    assert _lua_px("dock") == [84, 70, 136, 40, 48]
-    assert "Sz_RlMDockKind_%d' % i, r, 130" in rp and "Sz_RlMDockOreTxt_%d' % i, r, 70" in rp and "'Del', 40, 20" in rp and "'Edit', 44, 20, pad=(4, 0, 0, 0)" in rp
+    # docks: fixed cells in add_role_pages (chips 3 x (24+4), ore 70, kind 130+6 pad, del 42, edit 56)
+    assert _lua_px("dock") == [84, 70, 136, 42, 56]
+    assert "Sz_RlMDockKind_%d' % i, r, 130" in rp and "Sz_RlMDockOreTxt_%d' % i, r, 70" in rp and "'Del', 42, 20" in rp and "'Edit', 52, 20, pad=(4, 0, 0, 0)" in rp
     # clipping: every cell box + the dock cells
     uic = open(os.path.join(ue, "uicomp.py"), encoding="utf-8").read()
     assert uic.count("_clip(") >= 4 and "CLIP_TO_BOUNDS" in uic and "_clip(_btn(w, 'Btn_RlMDockName_" in rp

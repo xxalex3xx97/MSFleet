@@ -39,6 +39,7 @@ function J.status_text(raw, target_key, role, assign, x)
   local function w(word, tag) tag = tag or t; return tag and (word .. " " .. tag) or word end
   local base = low:gsub(",%s*left:.*$", "")
   if base == "" or base == "-" or base == "idle" then
+    if det:find("no allowed ore", 1, true) then return "Idle: no allowed ore" end
     if det:find("pool rate", 1, true) then return "Idle: no rate/Auto" end
     if det:find("parked", 1, true) then return "Parked" end
     if det:find("no sector has the ore", 1, true) or det:find("no ore", 1, true) then return "Idle: no ore" end

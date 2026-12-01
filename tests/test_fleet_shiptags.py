@@ -49,29 +49,26 @@ local R; R = { pending = {}, confirm = function(id, nm) if R.pending[id] == nm t
 local realsave = T.save
 T.save = function(...) local ok = realsave(...); order[#order + 1] = "save:" .. (file() or ""):gsub("\n", ";"); return ok end
 local ships = { { id = "7", name = "Bob", role = "Mine", assign = { ore = "Titanium" } } }
-eq(T.run(ships, R), 1, "run 1 queued")
-eq(order[1], "save:7|titanium;", "entry written first")
-eq(order[2], "queue:7=Bob [TITANIUM]", "then rename queued")
-eq(file(), "7|titanium\n", "file content")
--- pending: no re-queue; confirm
-eq(T.run(ships, R), 0, "pending blocks")
+-- 2026-12-01: Fleet no longer writes ore tags; it only strips its own old ones
+eq(T.run(ships, R), 0, "Mine + ore: no tag written")
+eq(file(), nil, "no file written")
+-- own old tag is stripped, entry kept until the name is clean
+T.own["7"] = "titanium"; T.save()
 ships[1].name = "Bob [TITANIUM]"
-eq(T.run(ships, R), 0, "confirmed, idempotent")
--- ore changes
-ships[1].assign = { ore = "Nickel" }
-eq(T.run(ships, R), 1, "ore change queued")
-eq(file(), "7|nickel\n", "entry updated before rename")
-ships[1].name = "Bob [NICKEL]"; T.run(ships, R)
--- role None removes, then entry deleted once name is clean
-ships[1].role = "None"; ships[1].assign = nil
-eq(T.run(ships, R), 1, "remove queued")
+eq(T.run(ships, R), 1, "own old tag: strip queued")
 eq(q["7"], "Bob", "name restored")
-eq(file(), "7|nickel\n", "entry kept until name is clean")
+eq(file(), "7|titanium\n", "entry kept until name is clean")
+eq(T.run(ships, R), 0, "pending blocks")
 ships[1].name = "Bob"
 for _ = 1, 4 do T.run(ships, R) end
-eq(T.own["7"], "nickel", "4 runs gone: entry kept")
+eq(T.own["7"], "titanium", "4 runs gone: entry kept")
 T.run(ships, R)
 eq(file(), "", "5th run: entry deleted after removal")
+-- role None: own tag stripped too
+T.own["7"] = "nickel"; ships[1].name = "Bob [NICKEL]"; ships[1].role = "None"; ships[1].assign = nil
+eq(T.run(ships, R), 1, "role None: strip queued")
+eq(q["7"], "Bob", "name restored (None)")
+T.own["7"] = nil
 -- user tags untouched
 local u = { { id = "8", name = "Nick [NICKEL:100]", role = "Mine", assign = { ore = "Titanium" } },
   { id = "9", name = "Zed [COBALT]", role = "Mine", assign = { ore = "Titanium" } },
@@ -79,8 +76,8 @@ local u = { { id = "8", name = "Nick [NICKEL:100]", role = "Mine", assign = { or
   { id = "11", name = "Fine", role = "Mine", assign = nil },
   { id = "12", name = "Ice [Hot]", role = "Mine", assign = { ore = "Water ice" } } }
 order = {}
-eq(T.run(u, R), 1, "only the plain ship renamed")
-eq(q["12"], "Ice [Hot] [WATERICE]", "non-ore bracket preserved")
+eq(T.run(u, R), 0, "nothing renamed: no tags written, user tags kept")
+eq(q["12"], nil, "non-ore bracket not tagged")
 eq(q["8"], nil, "[NICKEL:100] untouched"); eq(q["9"], nil, "unowned [COBALT] untouched"); eq(q["10"], nil, "user tag with role None untouched")
 -- user-owned: entry differs from tag
 T.own["9"] = "iridium"
@@ -90,6 +87,7 @@ eq(T.run({ { id = "13", name = "Zed [COBALT] [NICKEL]", role = "Mine", assign = 
 T.own["14"] = "iridium"
 eq(T.run({ { id = "14", name = "Zed [COBALT:50]", role = "Mine", assign = { ore = "Titanium" } } }, R), 0, "amount tag with own entry: user-owned")
 -- reload from disk
+T.own["12"] = "waterice"; T.save(true)
 T.own = {}; T.loaded = false; T.run({}, R)
 eq(T.own["12"], "waterice", "FleetTags.txt reloaded")
 -- empty / unreadable name and Mine ship without assign never drop

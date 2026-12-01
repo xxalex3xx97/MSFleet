@@ -139,6 +139,35 @@ static std::vector<PlShip> mk(int n, int nrows, double y)
 static int count_on(const PlOut& o, int r) { int n = 0; for (const auto& kv : o.row) if (kv.second == r) ++n; return n; }
 static void feed(std::vector<PlShip>& v, const PlOut& o) { for (PlShip& s : v) s.prev = o.row.at(s.sid); }
 
+// per-ship allowed rows (PlShip::ok): only allowed rows are served; none allowed -> idle; no hang
+static void t_allow()
+{
+    std::vector<PlRow> rows = { row(1, 0, 180, 0, 1), row(1, 0, 180, 0, 1) };
+    std::vector<int> det(2, 1);
+    {
+        std::vector<PlShip> ships(3);
+        for (int i = 0; i < 3; ++i) { ships[i].sid = 10 + i; ships[i].y.assign(2, 100); }
+        ships[0].ok = {false, true}; ships[1].ok = {true, false}; ships[2].ok = {false, false};
+        const PlOut o = pl_plan(rows, det, ships, true);
+        CHECK(o.row.at(10) == 1 && o.row.at(11) == 0 && o.row.at(12) == -1);
+        // prev row now disallowed: dropped, ship moves to its allowed row
+        ships[0].prev = 0; ships[1].prev = 1;
+        const PlOut p = pl_plan(rows, det, ships, true);
+        CHECK(p.row.at(10) == 1 && p.row.at(11) == 0 && p.row.at(12) == -1);
+    }
+    {   // everyone disallowed everywhere: returns, all idle
+        std::vector<PlShip> ships(2);
+        for (int i = 0; i < 2; ++i) { ships[i].sid = 20 + i; ships[i].y.assign(2, 100); ships[i].ok = {false, false}; }
+        const PlOut o = pl_plan(rows, det, ships, true);
+        CHECK(o.row.at(20) == -1 && o.row.at(21) == -1);
+    }
+    {   // empty ok = all rows (default behaviour)
+        std::vector<PlShip> ships(1);
+        ships[0].sid = 30; ships[0].y.assign(2, 100);
+        CHECK(pl_plan(rows, det, ships, true).row.at(30) >= 0);
+    }
+}
+
 static void t_plan_priority()
 {
     // (a) 8 miners, row0 waterice 960 (rate), 5 Auto rows: every row >=1, row0 +1 per round until estimate >= 960 (y=300 -> 4 ships)
@@ -331,6 +360,7 @@ int main()
     t_rotate();
     t_plan();
     t_plan_priority();
+    t_allow();
     t_sticky();
     t_pins();
     t_pins_parse();

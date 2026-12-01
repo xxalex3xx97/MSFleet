@@ -12,7 +12,7 @@ end
 pcall(function() RegisterKeyBind(Key.F5, function() pcall(ExecuteInGameThread, W.toggle) end) end)
 pcall(function()
   RegisterKeyBind(Key.ESCAPE, function()
-    if W.isOpen() and not (W.popupActive and W.popupActive()) then pcall(ExecuteInGameThread, W.close) end
+    if W.isOpen() and not (W.popupActive and W.popupActive()) then pcall(ExecuteInGameThread, W.escape or W.close) end
   end)
 end)
 

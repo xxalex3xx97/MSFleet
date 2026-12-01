@@ -191,7 +191,7 @@ namespace
 
     // ---- load-time auto start (AUTOSTART) ----------------------------------------------------------------------------------
     // WHAT: once per load, while the world is ready (120 s window, retries inside it): a clean ship gets clean_on, a pool miner gets mine_cmd(start),
-    //       role ships (escort / attack / defend / haul) only log (they run on load already). Emergency stops in a session are not undone (done set stays).
+    //       escort / attack / defend ships get escort_cmd(start); haul groups only log (they run on load already). Emergency stops in a session are not undone (done set stays).
     std::set<int> g_as_seen;   // done: ship ids handled this load (haul leaders 1000000000+rid); seen: ids already counted for the window re-arm
     bool g_as_ready = false, g_as_first = true, g_as_lost = false;
     double g_as_win = 0;         // seconds left in the retry window (counts only after the docks are read)
@@ -202,6 +202,8 @@ namespace
     void autostart_tick(double dt)
     {
         const RegState wst = reg_state();
+        const bool as_load = ss_autostart_load(g_ss, g_cfg.auto_start_on_load != 0);
+        const bool as_any = as_load || ss_any_true(g_ss, "gen.autostart_load");   // some ship may opt in while the global is off
         g_as_nok = fl_as_lost_step(g_as_nok, wst.world_ok, dt); if (fl_as_lost(g_as_nok)) g_as_lost = true;   // world really lost (save load / menu): the next ready is a new load
         const bool rdy = mining_world_ready(wst.world_ok, wst.world_wait);
         if (rdy && !g_as_ready)
@@ -211,31 +213,36 @@ namespace
             g_as_first = false; g_as_lost = false;
         }
         g_as_ready = rdy;
-        g_dock_fast = fl_dock_fast(g_cfg.auto_start_on_load, rdy, g_as_dock_ok, g_as_secs);   // 2 s dock walks only while the autostart waits for docks: off when the world is lost, auto start is off, or 45 s passed
+        g_dock_fast = fl_dock_fast(as_any ? 1 : 0, rdy, g_as_dock_ok, g_as_secs);   // 2 s dock walks only while the autostart waits for docks: off when the world is lost, auto start is off, or 45 s passed
         if (!rdy) return;
         g_as_secs += dt;
         if (!g_as_dock_ok)
         {
             if (!fl_docks_ready(g_dock_walk_n - g_as_walk0, g_dock_seen_n, g_as_secs))
             {
-                if (!g_as_wait_logged && g_cfg.auto_start_on_load != 0) { g_as_wait_logged = true; log_line(STR("AUTOSTART waiting: docks not read yet")); }
+                if (!g_as_wait_logged && as_load) { g_as_wait_logged = true; log_line(STR("AUTOSTART waiting: docks not read yet")); }
                 return;
             }
             g_as_dock_ok = true;
             if (g_as_wait_logged) log_line(STR("AUTOSTART docks ready (") + std::to_wstring(g_dock_seen_n) + STR(" docks, ") + std::to_wstring(static_cast<int>(g_as_secs)) + STR(" s), starting"));
         }
-        if (g_cfg.auto_start_on_load == 0) return;
+        if (!as_any) return;
         std::set<int> cand(g_mine_ids.begin(), g_mine_ids.end());
         for (const auto& kv : g_esc_want) cand.insert(kv.first);
         for (const auto& kv : g_atk_want) cand.insert(kv.first);
         for (const auto& kv : g_def_want) cand.insert(kv.first);
+        for (const auto& kv : g_hlr) for (int id : kv.second.g.ids) cand.insert(id);
         for (int sid : cand) if (g_as_seen.insert(sid).second && g_as_win < 60) g_as_win = 60;   // a ship that shows up later gets at least 60 s
         if (g_as_win <= 0) return;
         g_as_win -= dt;
         for (int sid : cand)
         {
+            if (!ss_autostart_ship(g_ss, sid, ss_group_of(sid), ss_role_of(sid), as_load)) continue;   // per-ship autostart off: no start, not halted, not done
             if (g_as_done.count(sid)) continue;
-            const bool role = g_esc_want.count(sid) || g_atk_want.count(sid) || g_def_want.count(sid);
+            bool hl_in = false;
+            for (const auto& kv : g_hlr) for (int id : kv.second.g.ids) if (id == sid) hl_in = true;
+            const std::string rn = fl_autostart_role_name(g_esc_want.count(sid) > 0, g_atk_want.count(sid) > 0, g_def_want.count(sid) > 0, hl_in);
+            const bool role = !rn.empty();
             const int k = fl_autostart_kind(role, clean_listed(sid), g_clean_only.count(sid) > 0, is_piloted(sid));
             if (k == 0)
             {
@@ -245,7 +252,8 @@ namespace
             if (k == 3)
             {
                 g_as_done.insert(sid);
-                log_line(STR("AUTOSTART ship=") + std::to_wstring(sid) + STR(" role=") + (g_esc_want.count(sid) ? STR("escort") : g_atk_want.count(sid) ? STR("attack") : STR("defend")) + STR(" (runs on load)"));
+                const std::wstring rr = escort_cmd(sid, true);
+                log_line(STR("AUTOSTART ship=") + std::to_wstring(sid) + STR(" role=") + std::wstring(rn.begin(), rn.end()) + STR(" start result=") + rr);
                 continue;
             }
             if (esc_mining_busy(sid)) { g_as_done.insert(sid); continue; }
@@ -259,7 +267,7 @@ namespace
             const int key = 1000000000 + kv.first;
             if (kv.second.leader < 0 || g_as_done.count(key)) continue;
             g_as_done.insert(key);
-            log_line(STR("AUTOSTART ship=") + std::to_wstring(kv.second.leader) + STR(" role=haul (runs on load)"));
+            log_line(STR("AUTOSTART ship=") + std::to_wstring(kv.second.leader) + STR(" role=haul (started)"));
         }
     }
 }

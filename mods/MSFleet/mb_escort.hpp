@@ -400,7 +400,7 @@ namespace
         g_esc_lite.clear();
         // keyed by the escorted ship (group target): the flee gate protects the target, not the escorts
         for (const EscGroup& g : groups) if (!g.ids.empty() && fl_esc_is_int(g.target)) g_esc_flee.emplace(std::atoi(g.target.c_str()), g.flee);
-        for (const EscGroup& g : groups) if (!g.ids.empty() && fl_esc_is_int(g.target)) g_esc_lite[std::atoi(g.target.c_str())] = g.lite;
+        for (const EscGroup& g : groups) if (!g.ids.empty() && fl_esc_is_int(g.target)) { const int ts = std::atoi(g.target.c_str()); g_esc_lite[ts] = ss_int(g_ss, ts, "", "", "combat.esc.lite", g.lite, 0, 1000); }
         log_line(STR("ESCORT file: groups=") + std::to_wstring(groups.size()) + STR(" ships=") + std::to_wstring(g_esc_want.size()));
         std::vector<int> gone;
         for (const auto& kv : g_esc) if (!g_esc_want.count(kv.first)) gone.push_back(kv.first);
@@ -438,6 +438,7 @@ namespace
         EscSt& s = *c->s;
         const EscGroup& g = *c->g;
         const double dt = c->dt;
+        const int ret_hull = eff_cfg(sid).esc_retreat_hull_pct; const bool esc_fight_on = eff_cfg(sid).escort_fight != 0;
 
         // 1 aliveness
         MsFlight fe;
@@ -577,7 +578,7 @@ namespace
             fw = fw2; rt = R2;
         }
         double off[3];
-        fl_esc_slot(g.form, c->idx, c->n, fw, rt, radial, g.dist, off);
+        fl_esc_slot(g.form, c->idx, c->n, fw, rt, radial, ss_esc_dist(g_ss, sid, g.dist), off);
         // 9 point
         PtTarget pt;
         pt.sys = ft.sys;
@@ -601,9 +602,9 @@ namespace
             const bool thr = s.thr_calm < 0.5;
             const bool atk = grp_attacked(g) || att_ship(sid);
             const double cs = grp_calm_s(g, sid);
-            const EscRung nr = esc_ladder(hp, atk, cs, s.rung, sp, shm, g_cfg.esc_evade_hull_pct, g_cfg.esc_evade_shield_pct, g_cfg.esc_retreat_hull_pct, g_cfg.esc_retreat_hull_noshield_pct,
+            const EscRung nr = esc_ladder(hp, atk, cs, s.rung, sp, shm, g_cfg.esc_evade_hull_pct, g_cfg.esc_evade_shield_pct, ret_hull, g_cfg.esc_retreat_hull_noshield_pct,
                                           thr, s.thr_calm, s.rung_t, g_cfg.esc_evade_shield_hull_pct);
-            const EscRung want = esc_ladder(hp, atk, cs, s.rung, sp, shm, g_cfg.esc_evade_hull_pct, g_cfg.esc_evade_shield_pct, g_cfg.esc_retreat_hull_pct, g_cfg.esc_retreat_hull_noshield_pct,
+            const EscRung want = esc_ladder(hp, atk, cs, s.rung, sp, shm, g_cfg.esc_evade_hull_pct, g_cfg.esc_evade_shield_pct, ret_hull, g_cfg.esc_retreat_hull_noshield_pct,
                                             thr, s.thr_calm, 1e9, g_cfg.esc_evade_shield_hull_pct);
             const int dw = want != nr ? 1 : 0;
             if (dw != s.pld_why) { s.pld_why = dw; if (dw) log_line(STR("ESCORT ladder ship=") + std::to_wstring(sid) + STR(" hold rung ") + std::to_wstring(static_cast<int>(nr)) + STR(" why=dwell")); }
@@ -619,12 +620,12 @@ namespace
         }
         // RETREAT: the retreat block (dock once) runs AFTER the fight block below: the guns keep firing at a living threat in the gate while the ship flies off (rule: movement never suppresses fire)
         // 9a defend (S5): armed escort fights enemies near the followed ship. Any missing MSCore export = no fight (fail closed).
-        if (g_cfg.escort_fight != 0 && !defend && !far_real)
+        if (esc_fight_on && !defend && !far_real)
         {
             const double dslot0 = abs_dist_m(fe.ch, fe.loc_raw, pt.ch, pt.loc, g_raw_per_m, DOCK_CHUNK_M);
             MsEnemy fr[DF_MAX_ROWS], sr[DF_MAX_ROWS];
             // an escort detaches only when a group member is attacked; otherwise the threat list stays empty (df returns to INSLOT, fire stops below)
-            const bool engage_ok = esc_fight_allowed(g_cfg.escort_fight != 0, defend, far_real, grp_attacked(g)) ; // every rung: the rung decides the movement, not the guns (EVADE / RETREAT keep aim + fire; fight movement stays FIGHT-only inside ft_engage)
+            const bool engage_ok = esc_fight_allowed(esc_fight_on, defend, far_real, grp_attacked(g)) ; // every rung: the rung decides the movement, not the guns (EVADE / RETREAT keep aim + fire; fight movement stays FIGHT-only inside ft_engage)
             const double zone = static_cast<double>(g_cfg.esc_defend_zone_m);
             {   // HARD RECALL (wins over every fight state): too far from the escorted ship -> blacklist the target, everything off, the follow below flies back (warp rules unchanged)
                 const double rmult = g.recall > 0.0 ? g.recall : static_cast<double>(g_cfg.esc_recall_mult_x10) / 10.0;   // per-group FleetEscort.txt field, else INI
@@ -650,7 +651,7 @@ namespace
             DfIn di{};
             di.enabled = true;
             di.caps = ms_ship_caps(ship);
-            di.stance = g.stance == "break" ? DF_BREAK : DF_STAY;
+            di.stance = ss_str(g_ss, sid, "", "", "combat.esc.stance", g.stance) == "break" ? DF_BREAK : DF_STAY;
             di.state = s.df;
             di.cur_target = s.df_t;
             di.cur_oor_s = s.oor_s;
@@ -748,7 +749,7 @@ namespace
             if (brk) { o.why = "leash"; }
             std::vector<DfThreat> th_ft = di.th;       // ft_engage inputs (th_vis, th_all) + the station row when a station is picked
             std::vector<DfThreat> th_ft_all = th_all;
-            const bool st_ok = esc_fight_allowed(g_cfg.escort_fight != 0, defend, far_real, true);   // a station in reach is shot attacked or not: calm escorts do not detach (st_hold = no approach)
+            const bool st_ok = esc_fight_allowed(esc_fight_on, defend, far_real, true);   // a station in reach is shot attacked or not: calm escorts do not detach (st_hold = no approach)
             if (ft_rl(s, STR("st_gate"), 4000)) log_line(STR("PROBE station_gate ship=") + std::to_wstring(sid) + STR(" atk=") + std::to_wstring(g_cfg.atk_stations) + STR(" st_ok=") + std::to_wstring(st_ok ? 1 : 0) + STR(" away=") + std::to_wstring(away ? 1 : 0) + STR(" quiet=") + std::to_wstring(quiet ? 1 : 0) + STR(" cap_hot=") + std::to_wstring(cap_hot ? 1 : 0) + STR(" range=") + std::to_wstring(static_cast<int>(di.weapon_range_m)) + STR(" tgt=") + std::to_wstring(o.target) + STR(" defend=") + std::to_wstring(defend ? 1 : 0) + STR(" far=") + std::to_wstring(far_real ? 1 : 0));
             s.st_reach_t = 0;   // not registered unless the block below finds a station in reach this tick
             if (g_cfg.atk_stations != 0 && st_ok && !away && di.weapon_range_m > 0.0)
@@ -818,10 +819,10 @@ namespace
             if (fo.fmove && o.target >= 0) { esc_note(sid, s, STR("fighting")); return; }   // fight movement owns the ship (only with a live target): no follow job this tick
             }   // aim + fire block
         }
-        else if (g_cfg.escort_fight == 0 && s.pn_why != STR("fight_off")) { s.pn_why = STR("fight_off"); log_line(STR("PROBE fight_none ship=") + std::to_wstring(sid) + STR(" why=fight_off")); }
+        else if (!esc_fight_on && s.pn_why != STR("fight_off")) { s.pn_why = STR("fight_off"); log_line(STR("PROBE fight_none ship=") + std::to_wstring(sid) + STR(" why=fight_off")); }
         if (s.rung == RUNG_RETREAT)
         {   // hull < 30: cancel the move, dock once (dock_refuel); no slot follow until the ladder lets go. Fire is NOT stopped here: the fight block above keeps aim+fire (no fight movement outside FIGHT)
-            if (s.firing && (defend || far_real || g_cfg.escort_fight == 0) && ms_ship_fire(sid, false)) s.firing = false;   // the fight block did not run (docked / far / fight off): nothing to aim at, guns off
+            if (s.firing && (defend || far_real || !esc_fight_on) && ms_ship_fire(sid, false)) s.firing = false;   // the fight block did not run (docked / far / fight off): nothing to aim at, guns off
             const bool settled = esc_docked_at_refuel(sid, ship);
             const bool ret_due = fl_retreat_retry_due(s.ret_t, dt, static_cast<double>(g_cfg.dock_retry_seconds), job_running(sid), settled) && s.ret_wait;
             if (!s.ret_started || ret_due)
@@ -892,7 +893,7 @@ namespace
         // 9b follow (E3): target in another system / sector -> real warp to the slot point next to it
         if (far_real)
         {
-            const bool dg = s.tgt_sec != 0 && s.tgt_sec != s.own_sec && danger_avoid(3, s.tgt_sec);   // never pulled out of a dangerous sector we are already in
+            const bool dg = s.tgt_sec != 0 && s.tgt_sec != s.own_sec && danger_avoid(3, s.tgt_sec, sid);   // never pulled out of a dangerous sector we are already in
             if (dg != s.dg_skip)
             {
                 s.dg_skip = dg;

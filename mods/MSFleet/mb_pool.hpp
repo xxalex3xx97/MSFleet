@@ -13,7 +13,7 @@
 #include <vector>
 
 struct PlRow { std::string ore; int dock = 0, rate = 0, autom = 0, kind = 0, ports = 0, belt = 180; };
-struct PlShip { int sid = 0; std::vector<double> y; int trips = 0, prev = -1; bool pin = false; };   // y[r] = items/min on row r, y.size()==rows.size(); trips = learned trips (rotation); prev = row idx of the last plan, -1 none; pin = player pin (never stolen or released)
+struct PlShip { int sid = 0; std::vector<double> y; int trips = 0, prev = -1; bool pin = false; std::vector<bool> ok; };   // ok[r] = ship may serve row r (empty = all rows; per-ship allowed ores); y[r] = items/min on row r, y.size()==rows.size(); trips = learned trips (rotation); prev = row idx of the last plan, -1 none; pin = player pin (never stolen or released)
 struct PlOut { std::map<int,int> row; std::vector<double> sum; std::vector<int> active, unserved; bool rotation = false; std::map<int,const char*> why; };   // why: sid -> move reason (only moved ships)  // row: sid -> row idx, -1 idle
 
 // WHAT: kind after fallback: 1 or 2 kept, otherwise from the detected value (1 = kind 1, else kind 2).
@@ -117,13 +117,14 @@ inline PlOut pl_plan(const std::vector<PlRow>& rows, const std::vector<int>& det
     std::vector<int> asg(N, -1), cnt(R, 0);
     std::vector<bool> released(N, false);
     auto isact = [&](int r) { return r >= 0 && r < R && pl_active(rows[r]); };
+    auto okr = [&](int i, int r) { return ships[i].ok.empty() || (r >= 0 && r < static_cast<int>(ships[i].ok.size()) && ships[i].ok[r]); };
     std::vector<int> pool;
-    for (int i = 0; i < N; ++i) { if (isact(ships[i].prev)) { asg[i] = ships[i].prev; ++cnt[ships[i].prev]; } else pool.push_back(i); }
+    for (int i = 0; i < N; ++i) { if (isact(ships[i].prev) && okr(i, ships[i].prev)) { asg[i] = ships[i].prev; ++cnt[ships[i].prev]; } else pool.push_back(i); }
     auto sumof = [&](int r) { double s = 0; for (int i = 0; i < N; ++i) if (asg[i] == r) s += ships[i].y[r]; return s; };
     auto takepool = [&](int r) {
-        if (pool.empty()) return false;
-        size_t best = 0;
-        for (size_t j = 1; j < pool.size(); ++j) if (ships[pool[j]].y[r] > ships[pool[best]].y[r]) best = j;
+        int best = -1;   // best ship of the pool that may serve row r (highest y)
+        for (size_t j = 0; j < pool.size(); ++j) if (okr(pool[j], r) && (best < 0 || ships[pool[j]].y[r] > ships[pool[best]].y[r])) best = static_cast<int>(j);
+        if (best < 0) return false;
         const int i = pool[best];
         asg[i] = r; ++cnt[r]; pool.erase(pool.begin() + best);
         if (ships[i].prev != r) out.why[ships[i].sid] = released[i] ? "release" : ships[i].prev < 0 ? "new" : "inactive";
@@ -137,7 +138,7 @@ inline PlOut pl_plan(const std::vector<PlRow>& rows, const std::vector<int>& det
         if (d < 0 && allow_fixed) for (int f : fixed) if (cnt[f] > 1 && (d < 0 || cnt[f] > cnt[d])) d = f;
         if (d < 0 || d == r) return false;
         int bi = -1;
-        for (int i = 0; i < N; ++i) if (asg[i] == d && !ships[i].pin && (bi < 0 || ships[i].y[r] > ships[bi].y[r])) bi = i;
+        for (int i = 0; i < N; ++i) if (asg[i] == d && !ships[i].pin && okr(i, r) && (bi < 0 || ships[i].y[r] > ships[bi].y[r])) bi = i;
         if (bi < 0) return false;
         asg[bi] = r; --cnt[d]; ++cnt[r];
         out.why[ships[bi].sid] = why;
@@ -158,16 +159,18 @@ inline PlOut pl_plan(const std::vector<PlRow>& rows, const std::vector<int>& det
             if (sumof(r) < w && !takepool(r)) steal(r, false, "growth");
         }
     }
+    std::vector<bool> dead(R, false);   // Auto rows no pooled ship may serve (all disallowed)
     while (!pool.empty()) {
         int pick = -1;
         double best = 0;
         for (int a : autos) {
+            if (dead[a]) continue;
             if (sumof(a) >= pl_max(rows[a], det(a))) continue;
             const double fill = static_cast<double>(cnt[a]) / (std::max)(1, pl_max(rows[a], det(a)));
             if (pick < 0 || fill < best) { pick = a; best = fill; }
         }
         if (pick < 0) break;
-        takepool(pick);
+        if (!takepool(pick)) dead[pick] = true;
     }
     for (int r : out.active) if (cnt[r] == 0) out.unserved.push_back(r);
     for (int i = 0; i < N; ++i) {
