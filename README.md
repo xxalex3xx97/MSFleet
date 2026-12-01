@@ -87,9 +87,9 @@ Needs VS2022 BuildTools and a RE-UE4SS v4 tree (not in this repo). Set `MS_UE4SS
 
 ## License and ownership
 
-MIT, see `LICENSE`. It covers our own code only.
+PolyForm Noncommercial 1.0.0, see `LICENSE`. No commercial use. It covers our own code only.
 
-**Ownership notice.** All game assets, textures, names, code, binaries and data belong to the game's developer and publisher. This is an unofficial fan mod; no ownership is claimed. Game-derived files in this repo are included only to build the mod (see `docs/ASSETS.md`). They are not covered by the MIT license.
+**Ownership notice.** All game assets, textures, names, code, binaries and data belong to the game's developer and publisher. This is an unofficial fan mod; no ownership is claimed. Game-derived files in this repo are included only to build the mod (see `docs/ASSETS.md`). They are not covered by the PolyForm Noncommercial license.
 
 ## Status
 
