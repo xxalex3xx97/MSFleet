@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "mb_shipcfg.hpp"      // FleetShips.json model + parser (per-ship settings)
 #include "sc_logic_path.hpp"   // path/warp/hazard geometry (shared with ShipControl)
 #include "sc_logic_steer.hpp"  // approach Throttle, timeout, low-power cap and no-power rules (shared with ShipControl)
 #include "sc_logic_bubble.hpp" // bubble ladder rules (shared with ShipControl; moved in SC3-C)
@@ -34,6 +35,7 @@ namespace
     constexpr const char* FUEL_ITEM[N_FUEL] = {"ITEM_HydrogenFuel", "ITEM_WarpFuel", "ITEM_EnrichedFuel"};
     constexpr int FUEL_BIT[N_FUEL] = {1, 4, 2};   // tag mask bit per FUEL index: H=1 D=2 W=4
     constexpr const char* ORE_KEY[N_ORE] = {"titanium", "nickel", "cobalt", "iridium", "waterice", "silica", "graphite", "lonsdaleite", "strangematter"};
+    constexpr unsigned ORE_ALL = (1u << N_ORE) - 1;   // bitmask: every ore allowed
     constexpr const char* ORE_ITEM[N_ORE] = {"ITEM_TitaniumOre", "ITEM_NickelOre", "ITEM_CobaltOre", "ITEM_IridiumOre", "ITEM_WaterIce", "ITEM_Silica", "ITEM_Graphite", "ITEM_Lonsdaleite", "ITEM_StrangeMatterCrystal"};
 
     // WHAT: one refuel rule: on (1/0), threshold (refuel when fuel is below it), amount (wait-for-items and filter amount).
@@ -287,6 +289,8 @@ namespace
     std::vector<DockTag> g_dock_tags;   // docks that carry at least one tag; refreshed by dock_tags_refresh (mb_docktags.hpp)
     int g_dock_walk_n = 0;      // dock walks done (dock_tags_refresh)
     int g_dock_seen_n = 0;      // real docks (no NPC/abandoned/ship) in the last walk
+    std::set<int> g_dock_known;       // dock ids in docks.txt (live + stale), set by write_lists (mb_docks.hpp)
+    bool g_dock_known_valid = false;  // false until the first good dock scan: then lists are not filtered
     bool g_dock_fast = false;   // true: walk every 2 s (autostart waits for the first walk that sees docks)
     std::string tag_norm(const std::string& s) { std::string o; for (unsigned char ch : s) if (ch != ' ' && ch != '_' && ch != '-' && ch != '\t') o += static_cast<char>(std::toupper(ch)); return o; }
     DockTag dock_tag_parse(int id, const std::string& name) {
@@ -327,7 +331,7 @@ namespace
                 if (wn == tag_norm(ORE_KEY[i])) { bool dup = false; for (const auto& q : out) if (q.first == i) dup = true; if (!dup) out.push_back({i, amt}); break; }
             p = e + 1; }
         return out; }
-    // WHAT: ship display name per ship id (UTF-8), filled each scan by mine_set_ships; eff_cfg reads it for name tags.
+    // WHAT: ship display name per ship id (UTF-8), filled each scan by mine_set_ships. Display only: no routing or config reads it.
     std::map<int, std::string> g_ship_names;
     // WHAT: "ITEM_NickelOre:100,ITEM_TitaniumOre:50" for a tag list ("" when empty). Same format as the INI items= key.
     std::string ship_tags_items(const std::vector<std::pair<int, int>>& t) {
@@ -360,7 +364,12 @@ namespace
             for (int d : c.ore_docks[i]) if (std::find(out.begin(), out.end(), d) == out.end()) out.push_back(d);
             stripR(out); strip(out);
             if (out.empty()) out = misc;
-            c.ore_docks[i] = out; } }
+            c.ore_docks[i] = out; }
+        // removed docks: the INI lists keep ids forever; drop ids the game no longer has (INI untouched, id returns if the dock does)
+        if (g_dock_known_valid) {
+            auto gone = [&](std::vector<int>& v) { v.erase(std::remove_if(v.begin(), v.end(), [&](int d) { return g_dock_known.count(d) == 0; }), v.end()); };
+            gone(c.park_docks); gone(c.refuel_docks); gone(c.misc_docks);
+            for (int i = 0; i < N_ORE; ++i) gone(c.ore_docks[i]); } }
     // WHAT: {dock id, ore index} for every [AUTO-FILTER] dock (never [MISC]): one pair per ore tag (tag order), else the first ore (ore order) whose list in any of cfgs (RAW configs, no tags merged) holds the dock. No ore = no pair.
     std::vector<std::pair<int, int>> autofilter_pairs(const std::vector<DockTag>& tags, const std::vector<Config>& cfgs) {
         std::vector<std::pair<int, int>> out;
@@ -452,12 +461,19 @@ namespace
     }
     // WHAT: Mine-role Fleet miner assignment: ship id -> (ore index, dock id), filled by fleet_assign_tick (mod_mine.hpp). eff_cfg reads it.
     std::map<int, std::pair<int, int>> g_fleet_assign;
+    std::set<int> g_pool_noore;   // subset of g_pool_idle: ships whose allowed ores (role.ores) match no live pool row. Filled by fleet_assign_tick.
     std::set<int> g_pool_idle;   // Fleet Mine miners the pool keeps idle (no rate and no Auto, or leftover). Filled by fleet_assign_tick.
     // WHAT: gives sid its assigned ore (items {ore, 0 = unlimited}) unless tags or INI items already set a queue. true = applied (eff_cfg then puts the dock first).
     bool fleet_apply(Config& c, int sid) {
         const auto a = g_fleet_assign.find(sid);
         if (a == g_fleet_assign.end() || c.has_items || a->second.first < 0 || a->second.first >= N_ORE) return false;
         c.items.clear(); c.items.push_back({ORE_ITEM[a->second.first], 0}); c.has_items = true; return true; }
+    // WHAT: per-ship settings doc (FleetShips.json), loaded by ss_refresh (mod_mine.hpp). Empty = every setting inherits. ss_* role/group defined in mod_mine.hpp.
+    SsDoc g_ss;
+    unsigned g_ss_gen = 0;   // bumped on every g_ss change (atk_sync_file re-overlays)
+    std::string ss_group_of(int sid);
+    std::string ss_role_of(int sid);
+    void ss_apply(Config& c, const SsDoc& d, int sid, const std::string& g, const std::string& r);
     // WHAT: effective config for ship sid: g_cfg plus its [ship.<sid>] overrides.
     // WHY: every per-ship decision goes through this copy, so g_cfg is never changed for one ship. A copy is returned, so callers cannot write back.
     Config eff_cfg(int sid)
@@ -465,7 +481,6 @@ namespace
         Config c = g_cfg;
         auto it = g_ship_kv.find(sid);
         if (it != g_ship_kv.end()) apply_kv(c, it->second, true);
-        { const auto nm = g_ship_names.find(sid); if (nm != g_ship_names.end()) { const auto tg = ship_tags_parse(nm->second); if (!tg.empty()) { c.items.clear(); for (const auto& q : tg) c.items.push_back({ORE_ITEM[q.first], q.second}); c.has_items = true; } } }   // name tags replace the INI queue (INI untouched)
         const bool fl_on = fleet_apply(c, sid);
         if (c.has_items)
         {
@@ -481,6 +496,7 @@ namespace
         }
         apply_dock_tags(c);
         if (fl_on) { const auto& a = g_fleet_assign[sid]; auto& v = c.ore_docks[a.first]; auto d = std::find(v.begin(), v.end(), a.second); if (d != v.end()) std::rotate(v.begin(), d, d + 1); }   // own dock first, others stay as fallback
+        if (!ss_empty(g_ss)) ss_apply(c, g_ss, sid, ss_group_of(sid), ss_role_of(sid));   // FleetShips.json overlay (slice 4)
         return c;
     }
     // WHAT: parses "<seq>|<ship>|<cmd>". false when any part is malformed: seq and ship must be digits, cmd must not be empty.
@@ -583,8 +599,9 @@ namespace
             s += std::to_string(r.id) + "|" + std::to_string(r.count) + "|" + std::to_string(r.sys) + "," + std::to_string(r.ch[0]) + "," + std::to_string(r.ch[1]) + "," + std::to_string(r.ch[2]) + "\n";
         return s;
     }
-    // WHAT: FleetClean.txt line `id|area`. area "any" (default, also for anything unknown) or digits = one sector id (area "sector", sector = n).
-    struct CleanLine { int id = 0; std::string area = "any"; int sector = 0; };
+    // WHAT: FleetClean.txt line `id|area|kindsmask`. area "any" (default, also for anything unknown) or digits = one sector id (area "sector", sector = n). kindsmask = digits, bit0 ores, bit1 relic shards, bit2 relic cores (& 7); missing/invalid = 7.
+    constexpr const char* CLEAN_KIND[3] = {"ores", "shards", "cores"};
+    struct CleanLine { int id = 0; std::string area = "any"; int sector = 0; int kinds = 7; };
     std::vector<CleanLine> clean_parse(const std::string& text)
     {
         std::vector<CleanLine> out;
@@ -597,14 +614,17 @@ namespace
             p = e + 1;
             while (!ln.empty() && (ln.back() == '\r' || ln.back() == ' ')) ln.pop_back();
             if (ln.empty() || ln[0] == '#') continue;
-            const size_t bar = ln.find('|');
-            const std::string a = bar == std::string::npos ? ln : ln.substr(0, bar);
-            const std::string b = bar == std::string::npos ? std::string() : ln.substr(bar + 1);
+            const size_t b1 = ln.find('|');
+            const size_t b2 = b1 == std::string::npos ? std::string::npos : ln.find('|', b1 + 1);
+            const std::string a = b1 == std::string::npos ? ln : ln.substr(0, b1);
+            const std::string b = b1 == std::string::npos ? std::string() : (b2 == std::string::npos ? ln.substr(b1 + 1) : ln.substr(b1 + 1, b2 - b1 - 1));
+            const std::string k = b2 == std::string::npos ? std::string() : ln.substr(b2 + 1);
             if (a.empty() || a.find_first_not_of("0123456789") != std::string::npos) continue;
             CleanLine l;
             l.id = std::atoi(a.c_str());
             if (l.id <= 0) continue;
             if (!b.empty() && b.find_first_not_of("0123456789") == std::string::npos) { l.sector = std::atoi(b.c_str()); if (l.sector > 0) l.area = "sector"; }
+            if (!k.empty() && k.size() <= 3 && k.find_first_not_of("0123456789") == std::string::npos) l.kinds = std::atoi(k.c_str()) & 7;
             out.push_back(l);
         }
         return out;
@@ -629,6 +649,9 @@ namespace
         if (got && getter > 0) return getter;
         return std::max(items, got ? getter : -1LL);
     }
+
+    // WHAT: 1 = fuel read proves a warp drive (>0), else -1 unknown. 0 (no drive) is never returned: warp_drive_pick cannot tell a missing drive from an empty one.
+    inline int warp_has_drive_pick(long long drive) { return drive > 0 ? 1 : -1; }
 
     // WHAT: dock trip warps when it is longer than km kilometres. km <= 0 turns the trip warp off; dist_m <= 0 never warps (no divide by zero in the standoff).
     inline bool trip_warp_wanted(double dist_m, int km) { return km > 0 && dist_m > 0.0 && dist_m > km * 1000.0; }
@@ -733,6 +756,19 @@ namespace
             on |= FUEL_BIT[i];
             if (fuel_low(c.fuel[i], have[i])) low |= FUEL_BIT[i]; }
         return low ? low : on;
+    }
+
+    // WHAT: FUEL indexes to build filter rows for at refuel dock `dock`: a dock with >=1 fuel tag decides (tags only, cfg on/off ignored); no tag = cfg fuel[i].on. veto_mask (1<<i) = per-ship explicit off, always skipped.
+    // WHY: the user ticks one fuel on the dock; global fuel_*_on must not add the others.
+    inline std::vector<int> dock_fuel_idx(const Config& c, const std::vector<DockTag>& tags, int dock, int veto_mask = 0)
+    {
+        int mask = 0;
+        for (const DockTag& t : tags) if (t.id == dock && t.refuel) { mask = t.fuel; break; }
+        std::vector<int> r;
+        for (int i = 0; i < N_FUEL; ++i) {
+            if (veto_mask & (1 << i)) continue;
+            if (mask ? (mask & FUEL_BIT[i]) != 0 : c.fuel[i].on != 0) r.push_back(i); }
+        return r;
     }
 
     // WHAT: a refuel fuel still needs fuel: enabled and cargo below its amount (have < 0 = unreadable = needed). Same rule as hold_left.
@@ -2287,3 +2323,4 @@ namespace
         return RA_WRITE;
     }
 }
+#include "mb_shipcfg_apply.hpp"

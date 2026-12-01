@@ -1,5 +1,5 @@
 ﻿# Run every unit/static check (no game needed). Usage: .\tests\run.ps1
-# Steps: test_logic.exe, run_compat.ps1, test_asset_refs.py, test_standalone_clean.py, test_fleet_ui.py, test_deps.py, test_package.py, test_fleet_stale.py, Lua syntax (luac -p), test_fleet_registry.exe, test_fleet_actions.exe, test_combat.exe, test_defend.exe, test_pool.exe, test_poollearn.exe.
+# Steps: test_logic.exe, run_compat.ps1, test_asset_refs.py, test_standalone_clean.py, test_fleet_ui.py, test_deps.py, test_package.py, test_fleet_stale.py, test_fleet_subwin.py, test_fleet_devwin.py, Lua syntax (luac -p), test_fleet_registry.exe, test_fleet_actions.exe, test_combat.exe, test_defend.exe, test_pool.exe, test_poollearn.exe, test_shipcfg.exe.
 # Exit code 0 = no FAIL (SKIP is allowed), non-zero = at least one step FAILED.
 $ErrorActionPreference = 'Continue'
 Set-Location (Split-Path -Parent $PSScriptRoot)
@@ -67,8 +67,21 @@ Run-Py 'test_fleet_rgroups' 'tests\test_fleet_rgroups.py'
 Run-Py 'test_fleet_clean' 'tests\test_fleet_clean.py'
 Run-Py 'test_fleet_groups' 'tests\test_fleet_groups.py'
 Run-Py 'test_fleet_shiptags' 'tests\test_fleet_shiptags.py'
+Run-Py 'test_fleet_shipnames' 'tests\test_fleet_shipnames.py'
 Run-Py 'test_fleet_danger' 'tests\test_fleet_danger.py'
 Run-Py 'test_fleet_sscan' 'tests\test_fleet_sscan.py'
+Run-Py 'test_fleet_shipcfg' 'tests\test_fleet_shipcfg.py'
+Run-Py 'test_fleet_paintretry' 'tests\test_fleet_paintretry.py'
+Run-Py 'test_fleet_shipset_model' 'tests\test_fleet_shipset_model.py'
+Run-Py 'test_fleet_shipset_names' 'tests\test_fleet_shipset_names.py'
+Run-Py 'test_fleet_shipset_ui' 'tests\test_fleet_shipset_ui.py'
+Run-Py 'test_fleet_fuelbox' 'tests\test_fleet_fuelbox.py'
+Run-Py 'test_fleet_subwin' 'tests\test_fleet_subwin.py'
+# dev settings window: widget manifest, builder drift guard, dev_win.lua fake test, cog fallback source checks
+Run-Py 'test_fleet_devwin' 'tests\test_fleet_devwin.py'
+Run-Py 'test_fleet_shipwin' 'tests\test_fleet_shipwin.py'
+Run-Py 'test_fleet_badge' 'tests\test_fleet_badge.py'
+Run-Py 'test_fleet_btn_fit' 'tests\test_fleet_btn_fit.py'
 
 # ---- 4. Lua syntax (luac -p) ----
 Write-Host "== lua syntax" -ForegroundColor Cyan
@@ -199,6 +212,18 @@ if ($LASTEXITCODE -ne 0) {
     $out | ForEach-Object { Write-Host $_ }
     $line = ($out | Where-Object { $_ -match '^test_danger: ' } | Select-Object -Last 1)
     if ($LASTEXITCODE -eq 0) { Add-Row 'test_danger' 'PASS' $line } else { Add-Row 'test_danger' 'FAIL' $line }
+}
+
+# ---- 12b2b. test_shipcfg (mb_shipcfg.hpp JSON parse + resolve) ----
+Write-Host "== test_shipcfg" -ForegroundColor Cyan
+cl /nologo /EHsc /std:c++17 /W3 /I mods\MSFleet tests\test_shipcfg.cpp /Fe:tests\out\test_shipcfg.exe /Fo:tests\out\
+if ($LASTEXITCODE -ne 0) {
+    Add-Row 'test_shipcfg' 'FAIL' 'compile failed'
+} else {
+    $out = & .\tests\out\test_shipcfg.exe 2>&1
+    $out | ForEach-Object { Write-Host $_ }
+    $line = ($out | Where-Object { $_ -match '^test_shipcfg: ' } | Select-Object -Last 1)
+    if ($LASTEXITCODE -eq 0) { Add-Row 'test_shipcfg' 'PASS' $line } else { Add-Row 'test_shipcfg' 'FAIL' $line }
 }
 
 # ---- 12b3. test_sscan (mb_sscan.hpp manual sector scan state machine) ----

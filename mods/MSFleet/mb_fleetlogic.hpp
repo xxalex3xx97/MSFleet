@@ -134,6 +134,8 @@ inline std::set<int> fl_esc_blk_ids(const std::set<int>& esc, int target)
     return r;
 }
 inline bool fl_role_ok(int mask, int role_bit) { return (mask & role_bit) != 0; }
+// WHAT: warp allowed = setting allows and the ship is not confirmed drive-less. has_warp 1 yes, 0 no, -1 unknown -> allowed; only confirmed 0 or move.allow_warp=false blocks.
+inline bool fl_warp_allowed(int has_warp, bool ss_allow) { return ss_allow && has_warp != 0; }
 
 // WHAT: true on the scan where the laser gate drops a ship that was accepted last scan.
 inline bool laser_dropped(bool listed, bool accepted) { return listed && !accepted; }
@@ -403,7 +405,7 @@ inline bool fl_station_walk_due(unsigned long long now_ms, unsigned long long la
 }
 
 // WHAT: true when one dock may be written to docks.txt: it has a class (object not torn down) and its reads did not fault. Unreachable-but-readable docks stay listed (unchanged behaviour).
-inline bool fl_dock_row_ok(bool has_class, bool read_faulted) { return has_class && !read_faulted; }
+inline bool fl_dock_row_ok(bool has_class, bool read_faulted, bool alive = true) { return has_class && !read_faulted && alive; }   // alive=false: a removed dock object lingering until GC is dropped
 
 // WHAT: true when a faulted dock scan keeps the previous docks.txt content (the dock walk itself faulted: the list is unreliable).
 inline bool fl_dock_scan_keep_prev(bool walk_faulted) { return walk_faulted; }
@@ -411,6 +413,12 @@ inline bool fl_dock_scan_keep_prev(bool walk_faulted) { return walk_faulted; }
 // WHAT: true when a dock not seen in this scan is really gone: its station is loaded (in the station walk). Otherwise it is kept as stale.
 // WHY: an unloaded station takes its docks out of the dock walk too, so only a dock whose station is visible and still lacks it is removed.
 inline bool fl_dock_gone(bool station_loaded, bool seen) { return station_loaded && !seen; }
+
+// WHAT: ids of the docks Fleet knows = keys of the dock memory (live + stale rows). Consumers drop dock ids not in this set.
+template <class M> inline std::set<int> fl_dock_known(const M& rows) { std::set<int> o; for (const auto& kv : rows) o.insert(kv.first); return o; }
+
+// WHAT: true when the known-dock set may filter lists: once true stays true; becomes true after a good scan that saw docks, or a second consecutive empty scan (first empty scan = world still loading, keep everything).
+inline bool fl_dock_known_valid(bool prev_valid, bool seen_any, int consecutive_empties) { return prev_valid || seen_any || consecutive_empties >= 2; }
 
 // WHAT: player flag of a station from MSCore's pad field: bit1 = flag valid, bit0 = station class is the player station. Flag not valid -> -1 (unknown).
 inline int fl_station_player(int flags) { return (flags & 2) ? (flags & 1) : -1; }
@@ -706,6 +714,9 @@ inline int fl_autostart_kind(bool role_assigned, bool clean_listed, bool clean_o
     if (clean_only) return 0;
     return 1;
 }
+
+// WHAT: role name of a ship for the auto start log: haul wins, then escort, attack, defend; "" when no role.
+inline std::string fl_autostart_role_name(bool esc, bool atk, bool def, bool haul) { return haul ? "haul" : esc ? "escort" : atk ? "attack" : def ? "defend" : ""; }
 
 // WHAT: auto start result is "not yet": retry on the next tick (the ship or its self-test is not ready).
 inline bool fl_autostart_retry(const std::string& r)

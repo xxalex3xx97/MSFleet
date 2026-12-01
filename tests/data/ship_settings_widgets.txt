@@ -1,0 +1,7 @@
+Btn_FlSettings	button
+Chk_SsAutoLoad	control
+Chk_SsAutoRole	control
+Row_StAutoLoad	row
+Row_StAutoRole	row
+Txt_SsAutoLoadLbl	label
+Txt_SsAutoRoleLbl	label

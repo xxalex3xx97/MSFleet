@@ -8,6 +8,10 @@ local BOUND = setmetatable({}, { __mode = "k" })                 -- widget -> cl
 local HANDLER = setmetatable({}, { __mode = "k" })               -- widget -> latest click fn
 local WALK_NODES = 6000
 local FAILS = {}                                                     -- selector name -> modal failure count, or "off" after 2
+local KB = setmetatable({}, { __mode = "k" })    -- sub-window widgets: click bound once, NOT cleared by C.reset
+local KH = setmetatable({}, { __mode = "k" })
+local SUBF = setmetatable({}, { __mode = "k" })  -- find functions that belong to sub-windows
+function C.sub_find(find) SUBF[find] = true; return find end
 
 function C.init(a) api = a end
 -- nat(name, fn, ...): journal a risky native call (flushed first), then pcall it -> ok, result
@@ -77,10 +81,12 @@ end
 function C.bind_button(find, name, fn)
   local b = find(name)
   if not api.ok(b) then return nil end
-  HANDLER[b] = fn
-  if not BOUND[b] then
-    BOUND[b] = true
-    api.onClick(b, api.guard("click " .. tostring(name), function() local f = HANDLER[b]; if f then f() end end))
+  local keep = SUBF[find]
+  local B, H = keep and KB or BOUND, keep and KH or HANDLER
+  H[b] = fn
+  if not B[b] then
+    B[b] = true
+    api.onClick(b, api.guard("click " .. tostring(name), function() local f = H[b]; if f then f() end end))
   end
   return b
 end
@@ -149,9 +155,12 @@ function C.read_edit(find, name, isNumber)
 end
 
 -- Check field: Chk_<x> CheckBox
+-- returns true only when the widget was found and SetIsChecked ran (callers may retry on false)
 function C.check_field(find, name, on)
   local c = find(name)
-  if api.ok(c) then pcall(function() c:SetIsChecked(on and true or false) end) end
+  if not api.ok(c) then return false end
+  local s = pcall(function() c:SetIsChecked(on and true or false) end)
+  return s
 end
 
 function C.read_check(find, name)

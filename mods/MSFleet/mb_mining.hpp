@@ -881,7 +881,7 @@ namespace
     // WHAT: shared floating ore scan (all ships): class "floating_ore" actors with their positions (uu) at scan time.
     // WHY: FindAllOf plus one K2 read per actor is the expensive part (about 9000 actors). Done at most every ORE_SCAN_MS
     //      (or forced: sweep start and rescans), once for all ships, not per ship every 2 s.
-    struct OreEnt { UObject* a = nullptr; double p[3] = {0, 0, 0}; };
+    struct OreEnt { UObject* a = nullptr; double p[3] = {0, 0, 0}; uint8_t kind = 1; };   // kind: bit of CLEAN_KIND (1 ore, 2 shard, 4 core)
     struct OreScan { ULONGLONG ms = 0; int found = 0; std::vector<OreEnt> list; };
     OreScan g_ore_scan;
     constexpr ULONGLONG ORE_SCAN_MS = 60000;   // one scan per 60 s for the whole mod (forced: sweep start, rescans, sweep end)
@@ -893,20 +893,26 @@ namespace
     {
         auto* c = static_cast<OrePassCtx*>(p);
         c->v->clear();
+        std::vector<uint8_t> kd;   // kind bit per entry of c->v: 1 ore, 2 relic shard, 4 relic core (index in CLEAN_KIND)
+        int ki = 0;
         for (const char* lg : { "floating_ore", "relic_shard_drop", "relic_core_drop" })
         {   // every floating item the tractor pulls: ore + relic drops (MSCore contract names; an unknown name is skipped)
+            const unsigned kbit = 1u << ki++;
             const std::wstring fcls = ms_cls(lg);
             if (fcls.empty()) continue;
             std::vector<UObject*> part;
             UObjectGlobals::FindAllOf(fcls.c_str(), part);
             c->v->insert(c->v->end(), part.begin(), part.end());
+            kd.insert(kd.end(), part.size(), static_cast<uint8_t>(kbit));
         }
-        for (UObject* a : *c->v)
+        for (size_t i = 0; i < c->v->size(); ++i)
         {
+            UObject* a = (*c->v)[i];
             g_ore_gone.erase(a);           // the engine lists it now: a re-used address is live again
             if (!alive_seh(a)) continue;   // ore actors are not in the rock lists: actor_ok would always fail
             OreEnt e;
             e.a = a;
+            e.kind = kd[i];
             std::wstring why;
             if (!actor_vec_call(a, STR("K2_GetActorLocation"), e.p, why)) continue;
             c->list->push_back(e);
@@ -1231,7 +1237,7 @@ namespace
         if (mark_cur) { const int c0 = cur_sector_id(ship); if (c0 > 0) m.tried.insert(c0); belt_probe(sid, m, item, mine_radius_m(c), STR("leave")); }
         int cur = 0;
         std::wstring nm, why;
-        const int tg = belt_target(ship, c.belt, item, m.tried, cur, nm, why);
+        const int tg = belt_target(ship, c.belt, item, m.tried, cur, nm, why, sid);
         if (tg == -2) { m.fin = true; m.noore = true; go_home(ship, sid, m, why); return -1; }
         if (tg == -3) { m.st = MS_OFF; m.chk_t = 0.0; mset(sid, m, why); return -1; }   // danger: wait here, retry on the next check
         if (tg < 0) return 0;
@@ -1525,7 +1531,7 @@ namespace
     bool esc_flee_ok(UObject* ship, int sid)
     {
         const auto it = g_esc_flee.find(sid);
-        return fl_esc_flee_ok(it == g_esc_flee.end() ? -1 : it->second, fleet_hull_pct(ship));
+        return fl_esc_flee_ok(ss_flee_pct(g_ss, sid, it == g_esc_flee.end() ? -1 : it->second), fleet_hull_pct(ship));
     }
 
     // WHAT: lite flee constants: hold after arrival, max total, cooldown after a lite flee (s).
@@ -1542,7 +1548,7 @@ namespace
     bool tgt_flee(UObject* ship, int sid, MineSt& m)
     {
         if (!esc_flee_ok(ship, sid)) return false;
-        if (!target_flee_trigger(g_cfg.flee_on_target != 0, m.tgt_streak, m.tgt_latch)) return false;
+        if (!target_flee_trigger(eff_cfg(sid).flee_on_target != 0, m.tgt_streak, m.tgt_latch)) return false;
         m.tgt_latch = true;
         flee_now(ship, sid, m, STR("targeted by ") + std::to_wstring(m.tgt_n) + STR(", combat ") + (m.combat_now ? STR("1") : STR("0")));
         return true;
@@ -1612,7 +1618,7 @@ namespace
                 if (k == DMG_SHIELD && esc_flee_ok(ship, sid)) { flee_now(ship, sid, m, STR("shield hit ") + std::to_wstring(m.sh) + STR(" -> ") + std::to_wstring(s), m.sh - s); return true; }
                 if (tgt_flee(ship, sid, m)) return true;
                 // lite flee: a hit or hostile targeter the real flee did not take (esc_flee_ok false / hull above Flee %)
-                const bool lhit = (k == DMG_HULL || k == DMG_SHIELD) || target_flee_trigger(g_cfg.flee_on_target != 0, m.tgt_streak, m.tgt_latch);
+                const bool lhit = (k == DMG_HULL || k == DMG_SHIELD) || target_flee_trigger(eff_cfg(sid).flee_on_target != 0, m.tgt_streak, m.tgt_latch);
                 if (lhit && (m.st == MS_SEEK || m.st == MS_MINE || m.st == MS_SWEEP) && lite_try(ship, sid))
                 {
                     if (m.st == MS_MINE) mine_fire(sid, false);
@@ -1700,7 +1706,12 @@ namespace
         std::wstring w;
         if (auto_rule(sid, ship, w) == "dock_refuel") { trip_begin(ship, sid, m, STR("fuel low")); return; }
         // WHY: pool idle gate after the fuel check: a ship the pool keeps idle still refuels at low fuel
-        if (g_pool_idle.count(sid) && g_ships_extra.count(sid)) { mset(sid, m, STR("idle: no pool rate or Auto"), STR("Idle: no pool rate")); return; }
+        if (g_pool_idle.count(sid) && g_ships_extra.count(sid))
+        {
+            if (g_pool_noore.count(sid)) mset(sid, m, STR("idle: no allowed ore"), STR("No allowed ore"));
+            else mset(sid, m, STR("idle: no pool rate or Auto"), STR("Idle: no pool rate"));
+            return;
+        }
         if (m.fin) { trip_begin(ship, sid, m, STR("queue done, unloading")); return; }
         if (cargo_full(ship, item) || m.cargo_pct >= CARGO_STOP_PCT)   // same stop rule as MS_MINE; HasSpaceForItems still catches a full cargo
         {
@@ -1744,7 +1755,7 @@ namespace
             if (fl_belt_tried_reset(here > 0 && m.tried.count(here) > 0, here > 0 && rock_exists_ignoring_soft(sid, m.anchor, item, 0.0, &m.noy_skip))) m.tried.erase(here);
             int cur = 0;
             std::wstring nm, why2;
-            const int t = belt_target(ship, c.belt, item, m.tried, cur, nm, why2);
+            const int t = belt_target(ship, c.belt, item, m.tried, cur, nm, why2, sid);
             if (t == -2) { m.fin = true; m.noore = true; go_home(ship, sid, m, why2); return; }
             if (t == -3) { m.st = MS_OFF; m.chk_t = 0.0; mset(sid, m, why2); return; }   // danger: wait, retry on the next check
             if (t == 0) { m.st = MS_HALT; m.err = true; mset(sid, m, STR("ERROR: ") + why2, STR("ERROR: ") + why2); return; }
@@ -2300,8 +2311,10 @@ namespace
         const OreScan& sc = ore_scan(true);   // the sweep always takes a fresh scan (start, rescans)
         m.sw_list.clear();
         m.sw_prev_ok = false;
+        const unsigned km = clean_kinds_of(sid);   // allowed kinds of this cleaner (FleetClean mask / role.clean_kinds)
         for (const OreEnt& e : sc.list)
         {
+            if (!(km & e.kind)) continue;
             SwOre o;
             o.a = e.a;
             std::copy(e.p, e.p + 3, o.p);
@@ -2390,7 +2403,7 @@ namespace
         if (m.cl_area > 0)
         {
             if (m.cl_cur == m.cl_area) { dg_log(0); return 0; }
-            if (danger_avoid(2, m.cl_area)) { dg_log(1); return -1; }
+            if (danger_avoid(2, m.cl_area, sid)) { dg_log(1); return -1; }
             dg_log(0);
             for (const SecInfo& e : sectors_read())
                 if (e.id == m.cl_area)
@@ -2411,7 +2424,7 @@ namespace
         for (int k : clean_order(g_clutter, sys, ch, m.cl_tried))
         {
             const ClutterRow& r = g_clutter[static_cast<size_t>(k)];
-            if (r.id != c0 && danger_avoid(2, r.id)) { ++dg_skipped; continue; }
+            if (r.id != c0 && danger_avoid(2, r.id, sid)) { ++dg_skipped; continue; }
             const SecInfo* s = nullptr;
             for (const SecInfo& e : secs) if (e.id == r.id) { s = &e; break; }
             std::wstring fw;
@@ -3093,7 +3106,7 @@ namespace
             if (!m.hold_fly_only)
             {
                 bool fuel_ok = false;
-                const int32_t drive = warp_drive(ship);
+                const int32_t drive = ship_warp_allowed(sid, ship) ? warp_drive(ship) : -1;
                 if (drive >= 0)
                 {
                     if (same) fuel_ok = warp_fuel_ok(true, dist / DOCK_CHUNK_M, 0, drive);
@@ -3219,7 +3232,7 @@ namespace
         if (!trip_warp_wanted(dist, c.warp_trip_km)) return false;
         if (sys != dp.sys) { skip(STR("other system")); return false; }
         if (ship_docked(ship)) { skip(STR("ship docked")); return false; }
-        const int32_t drive = warp_drive(ship);
+        const int32_t drive = ship_warp_allowed(sid, ship) ? warp_drive(ship) : -1;
         if (drive < 0 || !warp_fuel_ok(true, dist / DOCK_CHUNK_M, 0, drive))
         {
             skip(STR("no warp fuel, flying drive=") + std::to_wstring(drive) + STR(" need=") + std::to_wstring(warp_fuel_need(dist / DOCK_CHUNK_M)));
@@ -4781,7 +4794,7 @@ namespace
             mset(sid, m, STR("ERROR: clean sector not found"), STR("ERROR: clean sector not found"));
             return STR("error: sector not found");
         }
-        if (tg && cl.sector > 0 && tg->id != here && danger_avoid(2, tg->id))
+        if (tg && cl.sector > 0 && tg->id != here && danger_avoid(2, tg->id, sid))
         {
             mset(sid, m, STR("avoiding danger"), STR("Avoiding danger"));   // sweep here first; clean_advance goes there when the level drops
             log_line(STR("DANGER skip ship=") + std::to_wstring(sid) + STR(" sec=") + std::to_wstring(here) + STR(" n=1 role=clean"));
@@ -4858,7 +4871,7 @@ namespace
         UObject* item = c.resource.empty() ? nullptr : item_c(c.resource, why);
         const std::set<int> none;
         int cur = 0;
-        const int t = belt_target(ship, c.belt, item, none, cur, nm, why);
+        const int t = belt_target(ship, c.belt, item, none, cur, nm, why, sid);
         if (t == -2) return STR("error: ") + why;
         if (t == -3) return STR("error: ") + why;
         if (t < 0) return STR("error: sector data unreadable");

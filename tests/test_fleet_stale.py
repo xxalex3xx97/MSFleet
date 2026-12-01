@@ -38,7 +38,7 @@ checks = [
     ("popupFlow gen mismatch", "g ~= S.gen" in between(win, "local function popupFlow", "-- ===== api")),
     ("FindAllOf popup only in popupUp", "for _, cls in ipairs(POPUP_CLASSES)" in pu and "FindAllOf(cls)" in pu and "POPUP_CLASSES = {" in win
         and not any(s in win_no_pu for s in popup_find)),
-    ("win click stale guard", "BTN[key] ~= fn" in win and "click stale" in win),
+    ("win click stale guard", "(BTN[key] or SBTN[key]) ~= fn" in win and "click stale" in win),
     ("tick markers", all(m in tick for m in ("tick start", "poll start", "poll end", "fleets start", "fleets end", "tick end"))),
     ("poll markers", "poll haul amt" in poll and "poll haul chk" in poll and "poll cond" in poll),
     ("edit_field holdReads", "holdReads" in between(core, "function C.edit_field", "function C.focused")),

@@ -24,7 +24,7 @@ def main():
     py = "\n".join(read(p) for p in PY_FILES)
     quoted = set(re.findall(r"['\"]([A-Za-z_]\w*)['\"]", py))
     # field rows are built by add_role_pages.py from GP_FIELDS (letter, key, label, kind) + field('GpTgt', ...)
-    fields = re.findall(r"\('([ADH])', '(\w+)', '[^']*', '(\w+)'\)", py)
+    fields = re.findall(r"\('([ACDH])', '(\w+)', '[^']*', '(\w+)'\)", py)
     field_ids = {"GpTgt"} | {"Gp%s_%s" % (L, k) for L, k, _ in fields}
     field_kind = {"Gp%s_%s" % (L, k): kind for L, k, kind in fields}
     missing = []

@@ -1,0 +1,1 @@
+{"v":1,"global":{"gen.autostart_load":true,"fuel.thruster":"best"},"role":{"mine":{"fuel.h2.below":100}},"group":{"Convoy A":{"fuel.h2.below":200}},"ship":{"1234":{"fuel.h2.below":300,"move.allow_warp":false,"gen.note":"a\"b\\c"}}}

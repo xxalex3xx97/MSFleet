@@ -1095,6 +1095,12 @@ def check_mine_cfg():  # S4: mine_cfg.lua (INI, dock lists), Mine card bindings
     if 'applyMine(ids);' not in ui or 'S.msg = "Role Miner sent"' not in ui: pr.append("applyRole does not start Mine")
     report("s4_mine_start_model", pr)
 
+    # autostart on role change: applyRole starts Clean/Escort/Haul via shipcfg role_start
+    pr = []
+    ar = lua_body(ui, "local function applyRole(")
+    if "UI.SC.role_start(" not in ar or "FS.clean_go(cgo)" not in ar or "FS.escort_set(rsm)" not in ar or "tostring(id)" not in ar: pr.append("applyRole lacks role_start autostart")
+    report("s4_role_autostart", pr)
+
     # bindings and names
     pr = []
     for pat in ('UI.bind_button(pg, "Btn_RlMAddDock", mineAddDock)', 'UI.bind_button(pg, "Btn_RlMDockStation", function() M.pickDockStation() end)', 'DK.by_station(docks, S.dockStation, stns)','tostring(S.dockStation)','pcall(FS.dock_stations)','"Other docks"','"No station found."','UI.bind_button(pg, "Btn_RlMDockDel_" .. i', 'if role == "Mine" then if not FS.mine_blocked() then mineDefault() end; return end',
@@ -2128,7 +2134,8 @@ def check_r4_haul_ui():
     for pat in ("for i = 1, HR.MAXC do", "HR.cond_set_subject", "HR.SUBJECTS", "HR.OPS", "HR.MODES", "HR.subjNeedsItem(c.subj)", "HR.unit(c.subj)", "Img_CdItemImg_", "optItems(false)",
                 '"Max 20"', "No conditions: the ship leaves this step right away.", "HR.sentence(st, itemName, dockText)", "Edt_CdMin", "Edt_CdVal_", "Txt_CdUnit_", "Row_CdRow_", "Txt_CdConn_"):
         if pat not in pcd: pr.append("paintCond lacks " + pat)
-    if "closeAll" in ui or "closeAll" in read(FLEET_WIN): pr.append("closeAll must not exist (modals stack, Pnl_Cond stays open under pickers)")
+    if "closeAll" in ui or "closeAll" in read(FLEET_WIN).replace("SW.closeAll", ""):  # SW.closeAll = sub-window loader, not a modal closeAll
+        pr.append("closeAll must not exist (modals stack, Pnl_Cond stays open under pickers)")
     for n in ("Pnl_Cond", "Btn_CdOutside", "Txt_CdTitle", "Btn_CdClose", "Txt_CdHelp", "Txt_CdSummary", "Txt_CdEmpty", "Btn_CdAdd", "Txt_CdCount", "Sel_CdMode", "Edt_CdMin", "Btn_CdCancel",
               "Btn_CdSave", "Row_CdRow_1", "Btn_CdConn_1", "Sel_CdSubj_1", "Sel_CdItem_1", "Img_CdItemImg_1", "Sel_CdOp_1", "Edt_CdVal_1", "Txt_CdUnit_1", "Btn_CdDel_1",
               "Btn_RlHPgUp", "Btn_RlHPgDn", "Txt_RlHPage"):
@@ -2781,6 +2788,28 @@ def check_s7_pool():
     report("s7_pool_rows", pr)
 
 
+DOCKSTALE_DRIVER = r"""local MC = dofile(arg[1] .. "mine_cfg.lua")
+local glob = { unload_docks_nickel = "5,7", unload_docks_cobalt = "9" }
+local tags = { nickel = { "3" } }
+local function ids(r) local t = {} for _, x in ipairs(r) do t[#t + 1] = x.target .. ":" .. x.dock end return table.concat(t, ",") end
+print(ids(MC.rows(glob, tags, {}, { ["5"] = true, ["9"] = true })))   -- 7 removed, tagged 3 kept
+print(ids(MC.rows(glob, tags, {}, nil)))                             -- no docks.txt: nothing hidden
+local pr = { { ore = "nickel", dock = 5 }, { ore = "nickel", dock = 7 } }
+print(#MC.pool_known(pr, { ["5"] = true }) .. "," .. #MC.pool_known(pr, nil))
+"""
+
+
+def check_docks_stale():
+    pr = []
+    got, err = run_lua(DOCKSTALE_DRIVER, os.path.join(SCR, ""))
+    want = ["nickel:3,nickel:5,cobalt:9", "nickel:3,nickel:5,nickel:7,cobalt:9", "1,2"]
+    if got is None: print("info docks_stale: lua.exe not found, skipped")
+    elif got != want: pr.append("rows/pool filter: %r != %r (%s)" % (got, want, err))
+    ui = read(FLEET)
+    if "K.knownDocks()" not in ui or "MC.pool_known(" not in ui: pr.append("fleet_ui not wired to knownDocks/pool_known")
+    report("docks_stale", pr)
+
+
 def check_s6_jobs():  # S6: Mining jobs panel (read-only) + role-group header checkbox
     ui, ap = read(FLEET), read(os.path.join(UE, "add_fleet_window.py"))
     pr = []
@@ -2931,7 +2960,7 @@ def check_top_locals():  # 2026-11-26: Lua main chunk limit is 200 locals (fleet
 
 
 if __name__ == "__main__":
-    for chk in (check_loader_overlay, check_role_pending_and_ui_fixes, check_dock_paint_calls, check_painting_guard, check_s7_pool, check_s6_jobs,check_escort_stance, check_escort_stance_ui, check_modal_guards, check_window_persist, check_holo_prewarm, check_mining_owned_role, check_mine_blocked_ui, check_role_files, check_slice_t, check_escort_s3, check_escort_r2,check_holo_host, check_slice_l, check_role_opts, check_a1, check_g1b, check_g1a, check_f2, check_details, check_select_all, check_pool, check_demo_flag, check_no_game_paths, check_stub_calls, check_stub_log,
+    for chk in (check_loader_overlay, check_role_pending_and_ui_fixes, check_dock_paint_calls, check_painting_guard, check_s7_pool, check_docks_stale, check_s6_jobs,check_escort_stance, check_escort_stance_ui, check_modal_guards, check_window_persist, check_holo_prewarm, check_mining_owned_role, check_mine_blocked_ui, check_role_files, check_slice_t, check_escort_s3, check_escort_r2,check_holo_host, check_slice_l, check_role_opts, check_a1, check_g1b, check_g1a, check_f2, check_details, check_select_all, check_pool, check_demo_flag, check_no_game_paths, check_stub_calls, check_stub_log,
                 check_fleet_main, check_close_name, check_fleet_win, check_dock_filter, check_gt_loops, check_tex_lifetime,
                 check_img_guard, check_img_icons, check_details_fit, check_names_in_py, check_no_secrets, check_engine_hooks, check_fleets, check_role_tab, check_r3a, check_r3b, check_mine_cfg, check_mine_fix, check_assign_doing, check_r4_sectors, check_r4_route, check_r4_roles, check_r4_stubs, check_s2_role_avail, check_actions, check_r4_clamp, check_r4_sector_modal, check_r4_warp, check_r4_haul_ui, check_r4_removed_names, check_r4_roles_ui, check_d1_session_pager_items, check_d2_pill_menu, check_popup_detect, check_crash_guard, check_defend_picker, check_sector_selector, check_sector_overflow_and_defend_ids, check_top_locals):
         try:

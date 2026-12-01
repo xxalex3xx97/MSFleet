@@ -99,14 +99,14 @@ if True:  # rebuilt every run
     list_row_wbp('WBP_FleetEscortRow', 'Fe_Root', 'Row_FeRow', [
         ('Img_FeHolo', 'img', 0, (36, 24), 40), ('Txt_FeName', 'text', 1.1, FONTS[0] + 1, None, None, None, 60), ('Bdr_FeChip', 'chip', 0, (None, 'Txt_FeRole'), 76),
         ('Row_FeDoing', 'icontext', 1.7, ('Txt_FeState', 'Txt_FeDoing'), None, None, None, 80), ('PB_FeHull', 'hull', 0, 'Txt_FeHullPct', 140),
-        ('Txt_FeDist', 'text', 0, None, 60), ('Btn_FeLog', 'btn', 0, 'Txt_FeLog', 40, (36, 20)), ('Btn_FePin', 'btn', 0, 'Txt_FePin', 50, (44, 20)), ('Btn_FeAction', 'btn', 0, 'Txt_FeAction', 70, (64, 20))],  # fixed px = 476 (= LU.LISTS.esc in listutil.lua; tests/test_fleet_columns.py compares)
+        ('Txt_FeDist', 'text', 0, None, 60), ('Btn_FeLog', 'btn', 0, 'Txt_FeLog', 46, (40, 20)), ('Btn_FePin', 'btn', 0, 'Txt_FePin', 92, (86, 20)), ('Btn_FeAction', 'btn', 0, 'Txt_FeAction', 90, (84, 20))],  # fixed px = 544 (= LU.LISTS.esc in listutil.lua; tests/test_fleet_columns.py compares)
         root_kind='border', root_pad=(0, 0, 8, 0))  # right margin 8: '- Remove' no longer touches the scroll edge
 if True:  # rebuilt every run: miners tab row (620 px fixed cells + fills; header = add_role_pages MN_HEAD)
     list_row_wbp('WBP_FleetMinerRow', 'Fm_Root', 'Row_FmRow', [
         ('Img_FmHolo', 'img', 0, (44, 28), 44), ('Txt_FmName', 'text', 1.0, FONTS[0] + 1), ('Btn_FmOre', 'btn', 0, 'Txt_FmOre', 72, (68, 20)),
         ('Row_FmDoing', 'icontext', 1.2, ('Txt_FmState', 'Txt_FmDoing')), ('PB_FmCargo', 'hull', 0, 'Txt_FmCargoPct', 80), ('Txt_FmFuel', 'text', 0, None, 80),
-        ('PB_FmHull', 'hull', 0, 'Txt_FmHullPct', 84), ('Txt_FmDist', 'text', 0, None, 56), ('Btn_FmLog', 'btn', 0, 'Txt_FmLog', 44, (38, 20)), ('Btn_FmRestart', 'btn', 0, 'Txt_FmRestart', 56, (50, 20)),
-        ('Btn_FmPin', 'btn', 0, 'Txt_FmPin', 38, (30, 20)), ('Btn_FmAction', 'btn', 0, 'Txt_FmAction', 66, (58, 20))],
+        ('PB_FmHull', 'hull', 0, 'Txt_FmHullPct', 84), ('Txt_FmDist', 'text', 0, None, 56), ('Btn_FmLog', 'btn', 0, 'Txt_FmLog', 48, (42, 20)), ('Btn_FmRestart', 'btn', 0, 'Txt_FmRestart', 80, (74, 20)),
+        ('Btn_FmPin', 'btn', 0, 'Txt_FmPin', 44, (38, 20)), ('Btn_FmAction', 'btn', 0, 'Txt_FmAction', 80, (74, 20))],
         root_kind='border', root_pad=(0, 0, 8, 0))
 if True:  # rebuilt every run: escort group list row (30 high): Bdr_EgRoot > Row_EgRow { Btn_EgPick (fill) > Txt_EgName ; Btn_EgDel 24x22 > Txt_EgDel 'X' }
     w = new_wbp('WBP_FleetEscGroupRow')
@@ -122,7 +122,7 @@ if not exists('WBP_FleetCargoRow'):
     list_row_wbp('WBP_FleetCargoRow', 'Fc_Root', 'Row_FcRow', [('Img_FcIcon', 'img', 0, (24, 24), 24), ('Txt_FcName', 'text', 1.0), ('Txt_FcAmt', 'text', 0, None, 80)], root_kind='border')
 if True:  # rebuilt every run
     list_row_wbp('WBP_FleetTargetRow', 'Ft_Root', 'Row_FtRow', [
-        ('Img_FtHolo', 'img', 0, (44, 28), 44), ('Txt_FtName', 'text', 1.0), ('Btn_FtPick', 'btn', 0, 'Txt_FtPick', 60, (52, 20))], root_kind='border')
+        ('Img_FtHolo', 'img', 0, (44, 28), 44), ('Txt_FtName', 'text', 1.0), ('Btn_FtPick', 'btn', 0, 'Txt_FtPick', 70, (62, 20))], root_kind='border')
 
 WIN_W, WIN_H = 1400, 750   # FIXED window px at 1920x1080 for ALL tabs (= LU.DESIGN_W/DESIGN_H in listutil.lua; test_fleet_window compares)
 main = new_wbp('WBP_FleetWindow')  # rebuilt from scratch every run (new_wbp deletes the old asset): layout changes apply; add_role_pages re-adds its parts
@@ -232,9 +232,9 @@ if not _find(main, 'Bx_FlMain'):
     _btn(main, 'Btn_FlBarOk', 'Row_FlBar', GOLD, pad=(0, 0, 4, 0), v='Center')  # no SizeBox: Lua toggles the button itself (~40x24 from the label padding)
     _t(main, 'Txt_FlBarOk', 'Btn_FlBarOk', FONTS[1], DARKTXT, label='OK', pad=(12, 4, 12, 4), h='Center', v='Center')
     _collapse(_find(main, 'Btn_FlBarOk'))
-    sized_button(main, 'Btn_FlBarDelete', 'Row_FlBar', 'Txt_FlBarDelete', 'Delete', 60, 24, DANGER, FONTS[1], pad=(0, 0, 4, 0), v='Center')
-    sized_button(main, 'Btn_FlBarAdd', 'Row_FlBar', 'Txt_FlBarAdd', 'Add selected ships', 130, 24, BUTTON, FONTS[1], pad=(0, 0, 4, 0), v='Center')
-    sized_button(main, 'Btn_FlBarRemove', 'Row_FlBar', 'Txt_FlBarRemove', 'Remove selected from fleet', 170, 24, BUTTON, FONTS[1], v='Center')
+    sized_button(main, 'Btn_FlBarDelete', 'Row_FlBar', 'Txt_FlBarDelete', 'Delete', 70, 24, DANGER, FONTS[1], pad=(0, 0, 4, 0), v='Center')
+    sized_button(main, 'Btn_FlBarAdd', 'Row_FlBar', 'Txt_FlBarAdd', 'Add selected ships', 182, 24, BUTTON, FONTS[1], pad=(0, 0, 4, 0), v='Center')
+    sized_button(main, 'Btn_FlBarRemove', 'Row_FlBar', 'Txt_FlBarRemove', 'Remove selected from fleet', 256, 24, BUTTON, FONTS[1], v='Center')
     _collapse(_find(main, 'Sz_FlBar'))
     _collapse(txt(main, 'Txt_FlBarNote', P, "Manage fleets in the game's fleet menu.", FONTS[1], DIM, var=True, pad=(0, 0, 0, 4)))
     col_head(main, P, FLEET_COLS, FLEET_LABELS, row='Row_FlColHead')
@@ -478,7 +478,7 @@ if not _find(main, 'Pnl_Cond'):
         icon_only(main, 'Sz_CdDel_%d' % i, 'Btn_CdDel_%d' % i, 'Img_CdDelImg_%d' % i, r_, 'T_IconTrash', pad=(0, 0, 0, 0))
         _collapse(_find(main, r_))
     _hb(main, 'Row_CdAddBar', 'Col_CdBody', var=True, h='Fill', pad=(0, 4, 0, 4))
-    sized_button(main, 'Btn_CdAdd', 'Row_CdAddBar', 'Txt_CdAdd', '+ Add condition', 150, 28, GOLD, FONTS[0], DARKTXT, v='Center')
+    sized_button(main, 'Btn_CdAdd', 'Row_CdAddBar', 'Txt_CdAdd', '+ Add condition', 168, 28, GOLD, FONTS[0], DARKTXT, v='Center')
     txt(main, 'Txt_CdCount', 'Row_CdAddBar', '0 / %d' % CD_N, FONTS[1], DIM, var=True, pad=(10, 0, 0, 0), v='Center')
     _hb(main, 'Row_CdFalse', 'Col_CdBody', var=True, h='Fill', pad=(0, 4, 0, 2))
     txt(main, 'Txt_CdFalseLbl', 'Row_CdFalse', 'When the conditions are false:', FONTS[0], TEXT, var=True, pad=(0, 0, 8, 0), v='Center')
@@ -505,7 +505,7 @@ if not _find(main, 'Pnl_Detail'):
     _find(main, 'Bx_Detail').slot.set_editor_property('layout_data', U.AnchorData(offsets=U.Margin(0, 0, 720, 460), anchors=U.Anchors(minimum=U.Vector2D(0.5, 0.5), maximum=U.Vector2D(0.5, 0.5)), alignment=U.Vector2D(0.5, 0.5)))  # centred 720x460
     _find(main, 'Bx_Detail_Body').set_editor_property('padding', U.Margin(16, 12, 16, 12))
     D = 'Bx_Detail_In'
-    sized_button(main, 'Btn_DetClose', D, 'Txt_DetClose', 'Close', 56, 24, DANGER, FONTS[0], pad=(0, 0, 0, 4), h='Right')
+    sized_button(main, 'Btn_DetClose', D, 'Txt_DetClose', 'Close', 66, 24, DANGER, FONTS[0], pad=(0, 0, 0, 4), h='Right')
     _hb(main, 'Row_DetTop', D, var=True, h='Fill', pad=(0, 0, 0, 6))
     _sz(main, 'Sz_DetHolo', 'Row_DetTop', 96, 130, pad=(0, 0, 12, 0), v='Center')  # fixed hologram box 96x130: 1 px #555 rim, #262626 fill, ship centred
     _bdr(main, 'Bdr_DetHoloRim', 'Sz_DetHolo', '555555', (1, 1, 1, 1), h='Fill', v='Fill')
@@ -762,17 +762,17 @@ if not _find(main, 'Pnl_RlMDockEdit'):
     _sz(main, 'Sz_DePorts', 'Row_DePorts', 40, 22, pad=(0, 0, 14, 0), v='Center')
     _edit(main, 'Edt_DePorts', 'Sz_DePorts')
     _t(main, 'Txt_DeBeltLbl', 'Row_DePorts', FONTS[1], DIM, label='Belt', pad=(0, 0, 6, 0), v='Center')
-    sized_button(main, 'Btn_DeBelt', 'Row_DePorts', 'Txt_DeBelt', 'mk3 180/min', 110, 22, BUTTON, FONTS[1], v='Center')
+    sized_button(main, 'Btn_DeBelt', 'Row_DePorts', 'Txt_DeBelt', 'mk3 180/min', 118, 22, BUTTON, FONTS[1], v='Center')
     _t(main, 'Txt_DeNew', 'Col_DeBody', FONTS[1], TEXT, label='', pad=(0, 2, 0, 6))
     _find(main, 'Txt_DeNew').set_editor_property('auto_wrap_text', True)
-    sized_button(main, 'Btn_DeAdv', 'Col_DeBody', 'Txt_DeAdv', 'Advanced >', 100, 22, BUTTON, FONTS[1], pad=(0, 0, 0, 4), h='Left')
+    sized_button(main, 'Btn_DeAdv', 'Col_DeBody', 'Txt_DeAdv', 'Advanced >', 108, 22, BUTTON, FONTS[1], pad=(0, 0, 0, 4), h='Left')
     _hb(main, 'Row_DeAdvBody', 'Col_DeBody', var=True, pad=(0, 0, 0, 4))
     _t(main, 'Txt_DeKindLbl', 'Row_DeAdvBody', FONTS[1], DIM, var=False, label='Kind override', pad=(0, 0, 8, 0), v='Center')
     sized_button(main, 'Btn_DeKind', 'Row_DeAdvBody', 'Txt_DeKind', 'Auto', 150, 22, BUTTON, FONTS[1], v='Center')
     _hb(main, 'Row_DeBtns', 'Col_DeBody', pad=(0, 6, 0, 0), h='Fill')
     sized_button(main, 'Btn_DeApply', 'Row_DeBtns', 'Txt_DeApply', 'Apply', 70, 28, GOLD, FONTS[1], pad=(0, 0, 6, 0), v='Center')
     sized_button(main, 'Btn_DeCancel', 'Row_DeBtns', 'Txt_DeCancel', 'Cancel', 70, 28, BUTTON, FONTS[1], pad=(0, 0, 6, 0), v='Center')
-    sized_button(main, 'Btn_DeRepick', 'Row_DeBtns', 'Txt_DeRepick', 'Re-pick dock', 100, 28, BUTTON, FONTS[1], pad=(0, 0, 6, 0), v='Center')
+    sized_button(main, 'Btn_DeRepick', 'Row_DeBtns', 'Txt_DeRepick', 'Re-pick dock', 126, 28, BUTTON, FONTS[1], pad=(0, 0, 6, 0), v='Center')
     _sz(main, 'Sz_DeSpacer', 'Row_DeBtns', None, None, fill=1.0, h='Fill')
     sized_button(main, 'Btn_DeDelete', 'Row_DeBtns', 'Txt_DeDelete', 'Delete', 110, 28, DANGER, FONTS[1], v='Center')
     _collapse(_find(main, 'Row_DeAdvBody'))
@@ -803,12 +803,12 @@ _vb(main, 'Col_StList', 'Sz_StW', var=True, h='Fill')
 # Text size row (80-150 %, step 5): label + [-] value [+] (stepper buttons: the builder has no Slider factory); Lua binds Btn_StTsMinus/Plus, writes Txt_StTsVal
 _hb(main, 'Row_StTextSize', 'Col_StList', var=True, h='Fill', pad=(0, 2, 0, 2))
 _t(main, 'Txt_StTsLbl', 'Row_StTextSize', FONTS[0], TEXT, label='Text size', fill=1.0, v='Center', pad=(6, 0, 6, 0))
-sized_button(main, 'Btn_StTsMinus', 'Row_StTextSize', 'Txt_StTsMinus', '-', 24, 22, BUTTON, FONTS[0], v='Center')
+sized_button(main, 'Btn_StTsMinus', 'Row_StTextSize', 'Txt_StTsMinus', '-', 26, 22, BUTTON, FONTS[0], v='Center')
 _t(main, 'Txt_StTsVal', 'Row_StTextSize', FONTS[0], TEXT, label='100%', v='Center', h='Center', pad=(8, 0, 8, 0))
-sized_button(main, 'Btn_StTsPlus', 'Row_StTextSize', 'Txt_StTsPlus', '+', 24, 22, BUTTON, FONTS[0], v='Center', pad=(0, 0, 6, 0))
+sized_button(main, 'Btn_StTsPlus', 'Row_StTextSize', 'Txt_StTsPlus', '+', 26, 22, BUTTON, FONTS[0], v='Center', pad=(0, 0, 6, 0))
 # the cog used to open the Combat page directly: keep that reachable from the settings modal
 _hb(main, 'Row_StCombat', 'Col_StList', var=True, h='Fill', pad=(0, 2, 0, 2))
-sized_button(main, 'Btn_StCombat', 'Row_StCombat', 'Txt_StCombat', 'Combat settings', 150, 22, BUTTON, FONTS[0], v='Center', pad=(6, 0, 6, 0))
+sized_button(main, 'Btn_StCombat', 'Row_StCombat', 'Txt_StCombat', 'Combat settings', 168, 22, BUTTON, FONTS[0], v='Center', pad=(6, 0, 6, 0))
 _collapse(sm)
 
 for _pn, _z in (('Pnl_Cond', 5), ('Pnl_PillMenu', 10), ('Pnl_Modal', 10), ('Pnl_Sector', 10), ('Pnl_Reason', 10), ('Pnl_Log', 10), ('Pnl_RlMDockEdit', 10), ('Pnl_Settings', 20)):  # item pickers opened from the cond modal draw above it; Settings above all
@@ -830,6 +830,9 @@ for c in FLEET_COLS:
 _ld = _find(main, 'Bx_Detail').slot.get_editor_property('layout_data')
 print('DETAIL anchors min=%s max=%s offsets=%s' % (_ld.anchors.minimum, _ld.anchors.maximum, _ld.offsets))
 import add_role_pages  # role cards + escort page into the same WBP (loads it, saves it)
+import add_ship_settings  # per-ship settings button, hub modal, cog checks (idempotent; loads and saves the WBP)
+import add_dev_settings  # own WBP WBP_FleetDevSettings (independent asset)
+import add_ship_win  # own WBP WBP_FleetShipSettings
 _m = U.load_asset(uew.OUT + '/WBP_FleetWindow')
 print('RB detail body padding', _find(_m, 'Bx_Detail_Body').get_editor_property('padding'))
 for n in ('Txt_DetPowerPct', 'Txt_DetHullPct', 'Txt_DetShieldPct', 'Txt_DetCargoPct'):

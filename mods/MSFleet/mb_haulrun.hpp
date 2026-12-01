@@ -167,7 +167,7 @@ namespace
             const int dk = std::atoi(s.dock.c_str());
             if (dk > 0 && (s.act == "park" || s.act == "refuel" || s.act == "unload" || s.act == "wait")) {
                 const int sec = hl_dock_sector(dk);
-                if (sec > 0 && danger_avoid(1, sec)) {
+                if (sec > 0 && danger_avoid(1, sec, sid)) {
                     if (g_hl_dg[sid] != sec) { g_hl_dg[sid] = sec; log_line(STR("DANGER skip ship=") + std::to_wstring(sid) + STR(" sec=") + std::to_wstring(sec) + STR(" n=") + std::to_wstring(g_dg[sec].count) + STR(" role=haul")); }
                     r.note = "avoiding danger";
                     return;

@@ -57,10 +57,10 @@ CLASSES = ['All', 'Miner', 'Hauler', 'Fighter', 'Frigate', 'Capital']
 # icon textures that exist in Content/MiningUnitUI (no triangle texture exists: art uses rotated squares + thin lines); i_call/i_home/i_sel have no texture yet -> nearest existing
 # escort list header cells: (key, label, px or None, fill)
 ESC_HEAD = [('Holo', '', 40, None), ('Name', 'Ship', None, 1.1), ('Role', 'Role', 76, None), ('Doing', 'Doing now', None, 1.7),
-            ('Hull', 'Hull', 140, None), ('Dist', 'Distance', 60, None), ('Log', '', 40, None), ('Pin', '', 50, None), ('Act', '', 70, None)]  # must equal the WBP_FleetEscortRow px (add_fleet_window.py)
+            ('Hull', 'Hull', 140, None), ('Dist', 'Distance', 60, None), ('Log', '', 46, None), ('Pin', '', 92, None), ('Act', '', 90, None)]  # must equal the WBP_FleetEscortRow px (add_fleet_window.py)
 # miners tab header cells (Row_MnMHead, same cell rule as ESC_HEAD); row = WBP_FleetMinerRow
 MN_HEAD = [('Holo', '', 44, None), ('Name', 'Ship', None, 1.0), ('Ore', 'Ore', 72, None), ('Doing', 'Doing now', None, 1.2), ('Cargo', 'Cargo', 80, None),
-           ('Fuel', 'Fuel/Warp', 80, None), ('Hull', 'Hull', 84, None), ('Dist', 'Dist', 56, None), ('Log', '', 44, None), ('Act', '', 160, None)]
+           ('Fuel', 'Fuel/Warp', 80, None), ('Hull', 'Hull', 84, None), ('Dist', 'Dist', 56, None), ('Log', '', 48, None), ('Act', '', 204, None)]
 MN_JOB_N = 9  # pooled mining job rows (= MN_JOB_N in miners_tab.lua)
 
 
@@ -249,7 +249,7 @@ def route_editor(w, R, steps_h=520):
     o = 'Row_RlHStepOpt'
     _hb(w, o, R, var=True, h='Fill', pad=(0, 6, 0, 0))
     sized_button(w, 'Btn_RlHAddStep', o, 'Txt_RlHAddStep', 'Add step', 110, 28, GOLD, FONTS[0], DARKTXT, v='Center')
-    sized_button(w, 'Btn_RlHClear', o, 'Txt_RlHClear', 'Remove all steps', 170, 28, DANGER, FONTS[0], 'FFFFFF', pad=(8, 0, 0, 0), v='Center')
+    sized_button(w, 'Btn_RlHClear', o, 'Txt_RlHClear', 'Remove all steps', 178, 28, DANGER, FONTS[0], 'FFFFFF', pad=(8, 0, 0, 0), v='Center')
     _t(w, 'Txt_RlHStepCount', o, FONTS[1], DIM, label='0 / %d' % STEP_N, pad=(10, 0, 0, 0), v='Center')
     for k_, icon_ in (('Up', 'T_IconUp'), ('Dn', 'T_IconDown')):  # step pages (Lua pages the pooled rows)
         _sz(w, 'Sz_RlHPg%s' % k_, o, 24, 28, pad=(10 if k_ == 'Up' else 2, 0, 0, 0), v='Center')
@@ -389,8 +389,8 @@ def general_card(w, parent):
         _plain(_find(w, 'Btn_RlMDockName_%d' % i))  # the name is plain text now (the Edit button opens the edit panel)
         _clip(_sz(w, 'Sz_RlMDockKind_%d' % i, r, 130, None, pad=(0, 0, 6, 0), v='Center'))   # kind label: fixed 130 px cell, clipped (was auto width, overlapped the name)
         _ell(_t(w, 'Txt_RlMDockKindLbl_%d' % i, 'Sz_RlMDockKind_%d' % i, FONTS[1], DIM, label='', v='Center'))
-        sized_button(w, 'Btn_RlMDockDel_%d' % i, r, 'Txt_RlMDockDelTxt_%d' % i, 'Del', 40, 20, v='Center')
-        sized_button(w, 'Btn_RlMDockEdit_%d' % i, r, 'Txt_RlMDockEditTxt_%d' % i, 'Edit', 44, 20, pad=(4, 0, 0, 0), v='Center')
+        sized_button(w, 'Btn_RlMDockDel_%d' % i, r, 'Txt_RlMDockDelTxt_%d' % i, 'Del', 42, 20, v='Center')
+        sized_button(w, 'Btn_RlMDockEdit_%d' % i, r, 'Txt_RlMDockEditTxt_%d' % i, 'Edit', 52, 20, pad=(4, 0, 0, 0), v='Center')
         r2 = 'Row_RlMDockCfg_%d' % i  # line 2 (ore docks): MAX / REAL text only
         _hb(w, r2, 'Col_RlMDockBox_%d' % i, var=True, h='Fill')
         _t(w, 'Txt_RlMDockMax_%d' % i, r2, FONTS[1], DIM, fill=1.0, h='Fill', v='Center', pad=(0, 0, 0, 0))
@@ -398,11 +398,11 @@ def general_card(w, parent):
         _bdr(w, 'Bdr_RlMDockSep_%d' % i, 'Sz_RlMDockSep_%d' % i, '7A7F88', (0, 0, 0, 0))
         _collapse(_find(w, bg))
     _hb(w, 'Row_RlMDockPager', D, h='Fill', pad=(0, 6, 0, 0))
-    sized_button(w, 'Btn_RlMDockPrev', 'Row_RlMDockPager', 'Txt_RlMDockPrev', '< Prev', 60, 28, v='Center')
+    sized_button(w, 'Btn_RlMDockPrev', 'Row_RlMDockPager', 'Txt_RlMDockPrev', '< Prev', 70, 28, v='Center')
     _t(w, 'Txt_RlMDockPage', 'Row_RlMDockPager', FONTS[1], DIM, label='', pad=(8, 0, 8, 0), v='Center')
-    sized_button(w, 'Btn_RlMDockNext', 'Row_RlMDockPager', 'Txt_RlMDockNext', 'Next >', 60, 28, v='Center')
-    sized_button(w, 'Btn_RlMAddDock', 'Row_RlMDockPager', 'Txt_RlMAddDock', '+ Add dock', 110, 28, GOLD, FONTS[0], DARKTXT, pad=(16, 0, 0, 0), v='Center')
-    sized_button(w, 'Btn_RlMDockStation', 'Row_RlMDockPager', 'Txt_RlMDockStation', 'All stations', 120, 22, pad=(16, 0, 0, 0), v='Center')   # station selector (end of row: append-only, see main_build)
+    sized_button(w, 'Btn_RlMDockNext', 'Row_RlMDockPager', 'Txt_RlMDockNext', 'Next >', 70, 28, v='Center')
+    sized_button(w, 'Btn_RlMAddDock', 'Row_RlMDockPager', 'Txt_RlMAddDock', '+ Add dock', 118, 28, GOLD, FONTS[0], DARKTXT, pad=(16, 0, 0, 0), v='Center')
+    sized_button(w, 'Btn_RlMDockStation', 'Row_RlMDockPager', 'Txt_RlMDockStation', 'All stations', 126, 22, pad=(16, 0, 0, 0), v='Center')   # station selector (end of row: append-only, see main_build)
     # right: Docking (wait/hold/idle/trip) + Fuel
     G = section(w, 'Sec_RlMDock', 'Col_RlGenRight', 'Docking', pad=(0, 0, 0, 8), h='Fill')
     for key, label, unit in GEN_DOCK_OPS:
@@ -507,9 +507,9 @@ def footer(w, pre, parent, extra=None, msg=None, role_btns=False, start_all=Fals
         for key, label, icon in (('Recall', 'Recall to me', 'T_IconUp'), ('Hold', 'Stop all', 'T_IconPause')):
             icon_button(w, 'Btn_%s%s' % (pre, key), row, icon, 'Img_%s%s' % (pre, key), 'Txt_%s%s' % (pre, key), label, 12, '333333', h_px=32, pad=(0, 0, 6, 0), v='Center')
         if start_all:
-            sized_button(w, 'Btn_%sStartAll' % pre, row, 'Txt_%sStartAll' % pre, 'Start all', 96, 32, '333333', FONTS[0], v='Center', pad=(0, 0, 6, 0))
+            sized_button(w, 'Btn_%sStartAll' % pre, row, 'Txt_%sStartAll' % pre, 'Start all', 108, 32, '333333', FONTS[0], v='Center', pad=(0, 0, 6, 0))
         _sz(w, '%s_Sp' % row, row, None, None, fill=1.0)
-        sized_button(w, 'Btn_%sDefault' % pre, row, 'Txt_%sDefault' % pre, 'Set as default', 110, 32, GOLD, FONTS[0], DARKTXT, v='Center')
+        sized_button(w, 'Btn_%sDefault' % pre, row, 'Txt_%sDefault' % pre, 'Set as default', 158, 32, GOLD, FONTS[0], DARKTXT, v='Center')
     if extra:
         _sz(w, '%s_Sp' % row, row, None, None, fill=1.0)
         if msg:
@@ -533,11 +533,11 @@ def combat_page(w):
         tab(w, 'Btn_CbSec_%d' % s, 'Txt_CbSec_%d' % s, nm, parent='Row_CbSecs', clone=None, hex=GOLD if s == 1 else BUTTON, txt_hex=DARKTXT if s == 1 else TEXT)
         slot(_find(w, 'Btn_CbSec_%d' % s), pad=(0, 0, 4, 0), v='Fill')
         slot(_find(w, 'Txt_CbSec_%d' % s), pad=(14, 3, 14, 3), h='Center', v='Center')
-    sized_button(w, 'Btn_CbSecReset', 'Row_CbSecs', 'Txt_CbSecReset', 'Reset section', 110, 22, pad=(16, 0, 0, 0), v='Center')
+    sized_button(w, 'Btn_CbSecReset', 'Row_CbSecs', 'Txt_CbSecReset', 'Reset section', 136, 22, pad=(16, 0, 0, 0), v='Center')
     _t(w, 'Txt_CbMsg', 'Pnl_PageCombat', FONTS[1], 'E0A040', label='', pad=(0, 0, 0, 4))
     _hb(w, 'Row_CbChunks', 'Pnl_PageCombat', var=True, h='Fill', pad=(0, 0, 0, 6))
     _t(w, 'Txt_CbChunks', 'Row_CbChunks', FONTS[1], DIM, label='', fill=1.0, h='Left', v='Center')
-    sized_button(w, 'Btn_CbChunkRefresh', 'Row_CbChunks', 'Txt_CbChunkRefresh', 'Refresh chunks', 120, 22, v='Center')
+    sized_button(w, 'Btn_CbChunkRefresh', 'Row_CbChunks', 'Txt_CbChunkRefresh', 'Refresh chunks', 146, 22, v='Center')
     _sz(w, 'Sz_CbPool', 'Pnl_PageCombat', None, CB_N * CB_ROW_H, h='Fill')
     _vb(w, 'Col_CbRows', 'Sz_CbPool', var=True, h='Fill')
     for i in range(1, CB_N + 1):
@@ -549,7 +549,7 @@ def combat_page(w):
         slot(add(w, U.CheckBox, 'Chk_CbVal_%d' % i, r, True), v='Center')
         _t(w, 'Txt_CbUnit_%d' % i, r, FONTS[1], DIM, label='', pad=(6, 0, 0, 0), v='Center')
         _t(w, 'Txt_CbRange_%d' % i, r, FONTS[1], DIM, label='', pad=(10, 0, 8, 0), v='Center')
-        sized_button(w, 'Btn_CbReset_%d' % i, r, 'Txt_CbReset_%d' % i, 'Reset', 50, 20, v='Center')
+        sized_button(w, 'Btn_CbReset_%d' % i, r, 'Txt_CbReset_%d' % i, 'Reset', 62, 20, v='Center')
 
 
 SEC_N = 5  # pooled Sectors rows on the Attackers tab (= SEC_N in group_tabs.lua)
@@ -561,7 +561,8 @@ GP_FIELDS = [('A', 'km', 'Search km', 'number'), ('A', 'pick', 'Pick target', 's
              ('D', 'flee', 'Flee at hull %', 'number'), ('D', 'pick', 'Pick target', 'select'), ('D', 'ret', 'Return to anchor', 'check'),
              ('H', 'sp', 'Spacing m', 'number'),
              ('A', 'warp', 'Warp to enemies', 'check'), ('D', 'loiter', 'When idle at anchor', 'select'), ('D', 'lkm', 'Loiter radius km (0 = auto)', 'number'),
-             ('A', 'coop', 'Teammates', 'select'), ('A', 'emer', 'Emergency response', 'select'), ('A', 'warpkm', 'Warp trip km', 'select'), ('D', 'warpkm', 'Warp trip km', 'select')]
+             ('A', 'coop', 'Teammates', 'select'), ('A', 'emer', 'Emergency response', 'select'), ('A', 'warpkm', 'Warp trip km', 'select'), ('D', 'warpkm', 'Warp trip km', 'select'),
+             ('C', 'ores', 'Collect ores', 'check'), ('C', 'shards', 'Collect relic shards', 'check'), ('C', 'cores', 'Collect relic cores', 'check')]
 
 
 def _gp_dyn(w, dn, parent, row):
@@ -587,11 +588,11 @@ def sec_box(w):
             _clip(_sz(w, 'Sz_AtkSec%s_%d' % (k, i), r, px, None, v='Center'))
             _t(w, 'Txt_AtkSec%s_%d' % (k, i), 'Sz_AtkSec%s_%d' % (k, i), FONTS[0] if k != 'Age' else FONTS[1], hexc, label='', h='Left', v='Center')
         _clip(_sz(w, 'Sz_AtkSecScan_%d' % i, r, 52, None, v='Center'))
-        sized_button(w, 'Btn_AtkSecScan_%d' % i, 'Sz_AtkSecScan_%d' % i, 'Txt_AtkSecScan_%d' % i, 'Scan', 48, 24, v='Center')
+        sized_button(w, 'Btn_AtkSecScan_%d' % i, 'Sz_AtkSecScan_%d' % i, 'Txt_AtkSecScan_%d' % i, 'Scan', 52, 24, v='Center')
     _hb(w, 'Row_AtkSecPager', c, var=True, h='Fill', pad=(0, 6, 0, 0))
-    sized_button(w, 'Btn_AtkSecPrev', 'Row_AtkSecPager', 'Txt_AtkSecPrev', '< Prev', 60, 28, v='Center')
+    sized_button(w, 'Btn_AtkSecPrev', 'Row_AtkSecPager', 'Txt_AtkSecPrev', '< Prev', 70, 28, v='Center')
     _t(w, 'Txt_AtkSecPage', 'Row_AtkSecPager', FONTS[1], DIM, label='1 / 1', pad=(8, 0, 8, 0), v='Center')
-    sized_button(w, 'Btn_AtkSecNext', 'Row_AtkSecPager', 'Txt_AtkSecNext', 'Next >', 60, 28, v='Center')
+    sized_button(w, 'Btn_AtkSecNext', 'Row_AtkSecPager', 'Txt_AtkSecNext', 'Next >', 70, 28, v='Center')
 
 
 # avoid-danger rows (Lua: danger_ui.lua): role -> parent box; Haul + Clean share Pnl_PageGroups (Lua shows the current tab's pair), rows are appended at the end of the box (after 'after' widgets)
@@ -668,11 +669,11 @@ def group_page(w):
         _t(w, 'Txt_GpCCnt_%d' % n, 'Sz_GpCCnt_%d' % n, FONTS[0], TEXT, label='', h='Left', v='Center')
         _sz(w, 'Sz_GpCDist_%d' % n, r, 80, None, v='Center')
         _t(w, 'Txt_GpCDist_%d' % n, 'Sz_GpCDist_%d' % n, FONTS[1], DIM, label='', h='Left', v='Center')
-        sized_button(w, 'Btn_GpCGo_%d' % n, r, 'Txt_GpCGo_%d' % n, 'Clean here', 90, 22, v='Center')
+        sized_button(w, 'Btn_GpCGo_%d' % n, r, 'Txt_GpCGo_%d' % n, 'Clean here', 108, 22, v='Center')
     _hb(w, 'Row_GpCPager', c, var=True, h='Fill', pad=(0, 6, 0, 0))
-    sized_button(w, 'Btn_GpCPrev', 'Row_GpCPager', 'Txt_GpCPrev', '< Prev', 60, 28, v='Center')
+    sized_button(w, 'Btn_GpCPrev', 'Row_GpCPager', 'Txt_GpCPrev', '< Prev', 70, 28, v='Center')
     _t(w, 'Txt_GpCPage', 'Row_GpCPager', FONTS[1], DIM, label='1 / 1', pad=(8, 0, 8, 0), v='Center')
-    sized_button(w, 'Btn_GpCNext', 'Row_GpCPager', 'Txt_GpCNext', 'Next >', 60, 28, v='Center')
+    sized_button(w, 'Btn_GpCNext', 'Row_GpCPager', 'Txt_GpCNext', 'Next >', 70, 28, v='Center')
     sized_button(w, 'Btn_GpCRefresh', 'Row_GpCPager', 'Txt_GpCRefresh', 'Refresh', 80, 28, pad=(12, 0, 0, 0), v='Center')
     _t(w, 'Txt_GpCEmpty', c, FONTS[1], 'E0A040', label='', pad=(0, 6, 0, 0))
     sec_box(w)
@@ -741,9 +742,9 @@ def main_build():
     if _find(main, 'Pnl_PageCombat') and _find(main, 'Row_CbSecs') and not _find(main, 'Row_CbChunks'):   # page built before the chunk counter: append the row (bottom of the page)
         _hb(main, 'Row_CbChunks', 'Pnl_PageCombat', var=True, h='Fill', pad=(0, 6, 0, 0))
         _t(main, 'Txt_CbChunks', 'Row_CbChunks', FONTS[1], DIM, label='', fill=1.0, h='Left', v='Center')
-        sized_button(main, 'Btn_CbChunkRefresh', 'Row_CbChunks', 'Txt_CbChunkRefresh', 'Refresh chunks', 120, 22, v='Center')
+        sized_button(main, 'Btn_CbChunkRefresh', 'Row_CbChunks', 'Txt_CbChunkRefresh', 'Refresh chunks', 146, 22, v='Center')
     if _find(main, 'Row_RlMDockPager') and not _find(main, 'Btn_RlMDockStation'):   # page built before the station selector: append it at the end of the dock pager row
-        sized_button(main, 'Btn_RlMDockStation', 'Row_RlMDockPager', 'Txt_RlMDockStation', 'All stations', 120, 22, pad=(16, 0, 0, 0), v='Center')
+        sized_button(main, 'Btn_RlMDockStation', 'Row_RlMDockPager', 'Txt_RlMDockStation', 'All stations', 126, 22, pad=(16, 0, 0, 0), v='Center')
 
     if pe and not _find(main, 'Row_FlEscBody'):
         _hb(main, 'Row_FlEscStrip', 'Pnl_PageEscort', var=True, h='Fill')
@@ -795,8 +796,8 @@ def main_build():
         t.set_editor_property('justification', U.TextJustify.CENTER)
         _collapse(t)  # Lua shows it when the escorting list is empty
         footer(main, 'Es', 'Pnl_PageEscort', ('Btn_EsUnselectTarget', 'Txt_EsUnselectTarget', 'Unselect target'), msg='Txt_EsMsg')
-        sized_button(main, 'Btn_EsStart', 'Row_EsFooter', 'Txt_EsStart', 'Start group', 110, 32, '333333', FONTS[0], v='Center', pad=(6, 0, 0, 0))
-        sized_button(main, 'Btn_EsStop', 'Row_EsFooter', 'Txt_EsStop', 'Stop group', 110, 32, '333333', FONTS[0], v='Center', pad=(6, 0, 0, 0))
+        sized_button(main, 'Btn_EsStart', 'Row_EsFooter', 'Txt_EsStart', 'Start group', 128, 32, '333333', FONTS[0], v='Center', pad=(6, 0, 0, 0))
+        sized_button(main, 'Btn_EsStop', 'Row_EsFooter', 'Txt_EsStop', 'Stop group', 118, 32, '333333', FONTS[0], v='Center', pad=(6, 0, 0, 0))
     if pe and not _find(main, 'Edt_FlTgtSearch'):  # Other targets: search box above the list, pager below (list = fixed rows per page, Lua)
         _hb(main, 'Row_FlTgtSearch', 'Bx_FlOtherTargets_In', var=True, h='Fill', pad=(0, 0, 0, 4))
         _t(main, 'Txt_FlTgtSearchLbl', 'Row_FlTgtSearch', FONTS[0], TEXT, label='Search', pad=(0, 0, 8, 0), v='Center')
@@ -804,9 +805,9 @@ def main_build():
         _edit(main, 'Edt_FlTgtSearch', 'Sz_FlTgtSearch')
         uew.move_last('Bx_FlOtherTargets_In', main, 'Dyn_FlTargets')
         _hb(main, 'Row_FlTgtPager', 'Bx_FlOtherTargets_In', var=True, h='Fill', pad=(0, 4, 0, 0))
-        sized_button(main, 'Btn_FlTgtPrev', 'Row_FlTgtPager', 'Txt_FlTgtPrev', '< Prev', 60, 28, v='Center')
+        sized_button(main, 'Btn_FlTgtPrev', 'Row_FlTgtPager', 'Txt_FlTgtPrev', '< Prev', 70, 28, v='Center')
         _t(main, 'Txt_FlTgtPage', 'Row_FlTgtPager', FONTS[1], 'AAAAAA', label='', pad=(8, 0, 8, 0), v='Center')
-        sized_button(main, 'Btn_FlTgtNext', 'Row_FlTgtPager', 'Txt_FlTgtNext', 'Next >', 60, 28, v='Center')
+        sized_button(main, 'Btn_FlTgtNext', 'Row_FlTgtPager', 'Txt_FlTgtNext', 'Next >', 70, 28, v='Center')
     if _find(main, 'Pnl_PageGroups') and not _find(main, 'Row_GpBody'):
         group_page(main)
     if _find(main, 'Row_GpBody'):   # page built before a field/status line existed: add what is missing (rows go before the status/buttons, the emergency line first in the left column)
@@ -820,7 +821,7 @@ def main_build():
             _t(main, 'Txt_AtkSecHdScan', 'Sz_AtkSecHdScan', FONTS[1], 'AAAAAA', var=False, label='Scan')
             for i in range(1, SEC_N + 1):
                 _clip(_sz(main, 'Sz_AtkSecScan_%d' % i, 'Row_AtkSec_%d' % i, 52, None, v='Center'))
-                sized_button(main, 'Btn_AtkSecScan_%d' % i, 'Sz_AtkSecScan_%d' % i, 'Txt_AtkSecScan_%d' % i, 'Scan', 48, 24, v='Center')
+                sized_button(main, 'Btn_AtkSecScan_%d' % i, 'Sz_AtkSecScan_%d' % i, 'Txt_AtkSecScan_%d' % i, 'Scan', 52, 24, v='Center')
         if not _find(main, 'Bx_GpSectors'):   # page built before the Sectors list: append it at the end of the left column
             sec_box(main)
         if not _find(main, 'Txt_AtkEmergency'):

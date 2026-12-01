@@ -118,6 +118,7 @@ namespace
     {
         int32_t cost = 0, drive = 0;
         std::wstring err;
+        if (!ship_warp_allowed(obj_id(ship), ship)) { why = STR("warp not allowed for this ship"); return false; }
         if (!jump_cost(ship, s.sys, s.ch, cost, err)) { why = err; return false; }
         drive = warp_drive(ship);
         if (drive < 0) { why = STR("GetAvailableJumpFuel unreadable"); return false; }
@@ -142,8 +143,8 @@ namespace
     //       cur gets the ship's current sector id (0 = unknown). tname gets the chosen sector name.
     //       Candidates: same system as the ship, not in tried, has the ore. Score: the belt-setting sector (digits) wins, then the current sector, then squared chunk distance.
     // WHY: AUTO = closest sector with the needed ore. tried lets the caller skip sectors that already failed.
-    bool danger_avoid(int role, int sector_id);   // defined below
-    int belt_target(UObject* ship, const std::string& belt, UObject* item, const std::set<int>& tried, int& cur, std::wstring& tname, std::wstring& why)
+    bool danger_avoid(int role, int sector_id, int sid = 0);   // defined below
+    int belt_target(UObject* ship, const std::string& belt, UObject* item, const std::set<int>& tried, int& cur, std::wstring& tname, std::wstring& why, int sid = 0)
     {
         cur = 0;
         int sys = 0;
@@ -162,7 +163,7 @@ namespace
         for (const SecInfo& s : secs)
         {
             if (s.sys != sys || tried.count(s.id) || (item && !sec_has_ore(s, item))) continue;
-            if (s.id != cur && danger_avoid(0, s.id)) { ++dg_skipped; continue; }
+            if (s.id != cur && danger_avoid(0, s.id, sid)) { ++dg_skipped; continue; }
             cands.push_back({&s, belt_score(s.id, want, cur, csq(s.ch, ch))});
         }
         static std::map<UObject*, int> dg_last;   // ship -> last logged skip count (log on change only)
@@ -252,10 +253,19 @@ namespace
     }
 
     // WHAT: true when a role (0 miner, 1 haul, 2 clean, 3 escort) must skip sector sector_id now. Never-scanned sector = false.
-    bool danger_avoid(int role, int sector_id)
+    bool danger_avoid(int role, int sector_id, int sid)
     {
         const auto it = g_dg.find(sector_id);
-        return it != g_dg.end() && dg_avoid(g_dg_cfg, role, it->second.count);
+        if (it == g_dg.end()) return false;
+        DgCfg c = g_dg_cfg;
+        if (sid > 0 && !ss_empty(g_ss))
+        {   // per-ship overrides (FleetShips.json): role flag of this call + level
+            const bool on = ss_bool(g_ss, sid, "", "", "combat.dg_avoid", role == 0 ? c.miner : role == 1 ? c.haul : role == 2 ? c.clean : c.escort);
+            (role == 0 ? c.miner : role == 1 ? c.haul : role == 2 ? c.clean : c.escort) = on;
+            const std::string lv = ss_str(g_ss, sid, "", "", "combat.dg_level", "");
+            if (lv == "1" || lv == "2" || lv == "3") c.level = lv[0] - '0';
+        }
+        return dg_avoid(c, role, it->second.count);
     }
 
     // WHAT: reads the enemies around ship sid (flight pose fe, system sys) and counts alive non-station ones per sector id into counts. Returns the raw row count n (negative = scan unavailable); trunc = n > 512.
@@ -480,4 +490,10 @@ namespace
         return CleanLine();
     }
     bool clean_listed(int sid) { return clean_line_of(sid).id == sid; }
+    // WHAT: kinds bitmask a cleaner may collect (1 ores, 2 shards, 4 cores): role.clean_kinds in FleetShips.json, else the FleetClean mask, else 7.
+    unsigned clean_kinds_of(int sid)
+    {
+        const CleanLine l = clean_line_of(sid);
+        return ss_set_mask(g_ss, sid, "", "", "role.clean_kinds", CLEAN_KIND, 3, l.id == sid ? static_cast<unsigned>(l.kinds) : 7u);
+    }
 }

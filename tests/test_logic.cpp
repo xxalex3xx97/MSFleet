@@ -24,6 +24,8 @@
 #include "mb_pool.hpp"
 #include "mb_poollearn.hpp"
 
+namespace { std::string ss_group_of(int) { return ""; } std::string ss_role_of(int) { return ""; } }
+
 static int g_pass = 0;
 static int g_fail = 0;
 static const char* g_cur = "";
@@ -40,6 +42,7 @@ static void reset_globals()
     g_dock_tags.clear();
     g_ship_names.clear();
     g_fleet_assign.clear();
+    g_ss = SsDoc();
 }
 
 // ---------- mb_math.hpp ----------
@@ -371,6 +374,7 @@ static void t_warp_fuel()
     CHECK(warp_drive_pick(false, -1, 300) == 300);  // getter failed -> cargo count
     CHECK(warp_drive_pick(true, 0, 0) == 0);        // both empty -> 0
     CHECK(warp_drive_pick(false, -1, -1) == -1);    // both unreadable -> -1
+    CHECK(warp_has_drive_pick(100) == 1); CHECK(warp_has_drive_pick(0) == -1); CHECK(warp_has_drive_pick(-1) == -1);   // 0 never returned (ambiguous)
 }
 
 // ---------- mb_logic.hpp: rules ----------
@@ -1864,7 +1868,7 @@ static void t_fleet_assign()
     CHECK(!eff_cfg(6).has_items);
     g_ship_names[5] = "Miner [TITANIUM]";
     c = eff_cfg(5);
-    CHECK(c.items.size() == 1 && c.items[0].first == std::string(ORE_ITEM[0]) && c.ore_docks[1][0] == 30);   // tags win
+    CHECK(c.items.size() == 1 && c.items[0].first == std::string(ORE_ITEM[1]) && c.ore_docks[1][0] == 31);   // ship name is display only: pool ore kept
     g_ship_names.clear(); g_ship_kv[5]["items"] = "ITEM_Silica:9";
     c = eff_cfg(5);
     CHECK(c.items[0].first == "ITEM_Silica" && c.ore_docks[1][0] == 30);   // INI items win
@@ -1893,13 +1897,13 @@ static void t_ship_tags()
     g_ship_kv[7]["items"] = "ITEM_Silica:9";
     g_ship_names[7] = "[NICKEL:100] [TITANIUM:50]";
     Config c = eff_cfg(7);
-    CHECK(c.items.size() == 2);
-    CHECK(c.resource == ORE_ITEM[1]);
-    CHECK(c.amount == 100);
+    CHECK(c.items.size() == 1);   // name tags have no effect: INI items kept
+    CHECK(c.resource == "ITEM_Silica");
+    CHECK(c.amount == 9);
     g_item_idx[7] = 1;
     c = eff_cfg(7);
-    CHECK(c.resource == ORE_ITEM[0]);
-    CHECK(c.amount == 50);
+    CHECK(c.resource == "ITEM_Silica");
+    CHECK(c.amount == 9);
     g_item_idx.clear();
     g_ship_names[7] = "plain";
     c = eff_cfg(7);
@@ -1975,6 +1979,16 @@ static void t_dock_tags()
     Config fc; fc.fuel[0] = {1, 300, 300}; fc.fuel[1] = {0, 300, 300}; fc.fuel[2] = {1, 300, 300};
     int64_t h1[N_FUEL] = {500, 0, 100}, h2[N_FUEL] = {500, 0, 500};
     CHECK(fuel_need_mask(fc, h1) == 2 && fuel_need_mask(fc, h2) == 3);
+    using IV = std::vector<int>;
+    std::vector<DockTag> ft = {dock_tag_parse(50, "[REFUEL] [DEUTERIUM]"), dock_tag_parse(51, "[REFUEL]"),
+                               dock_tag_parse(52, "[REFUEL] [HYDROGEN] [DEUTERIUM]"), dock_tag_parse(53, "[REFUEL] [WARP]")};
+    Config uc; uc.fuel[0] = {1, 300, 300}; uc.fuel[1] = {1, 300, 300}; uc.fuel[2] = {0, 300, 300};
+    CHECK(dock_fuel_idx(uc, ft, 50) == IV{2});
+    CHECK(dock_fuel_idx(uc, ft, 51) == (IV{0, 1}));
+    CHECK(dock_fuel_idx(uc, ft, 99) == (IV{0, 1}));
+    CHECK(dock_fuel_idx(uc, ft, 52) == (IV{0, 2}));
+    CHECK(dock_fuel_idx(uc, ft, 50, 4).empty());
+    CHECK(dock_fuel_idx(fc, ft, 53) == IV{1});
     reset_globals();
 }
 
@@ -2310,6 +2324,34 @@ static void t_repair()
     CHECK(!c.fleet_repair_on_refuel);
     const SettingBound* b = find_setting_bound("fleet_repair_on_refuel");
     CHECK(b && b->min == 0 && b->max == 1);
+}
+
+// removed docks: dock memory rules + apply_dock_tags known-dock filter
+static void t_dock_known()
+{
+    CHECK(fl_dock_gone(true, false));      // unseen + station loaded = gone
+    CHECK(!fl_dock_gone(false, false));    // unseen + station unloaded = kept (stale)
+    CHECK(!fl_dock_row_ok(true, false, false)); CHECK(fl_dock_row_ok(true, false, true));   // dead object = dropped
+    CHECK(!fl_dock_known_valid(false, false, 1));   // first empty scan = keep everything
+    CHECK(fl_dock_known_valid(false, false, 2));    // second empty scan = valid (all docks removed)
+    CHECK(fl_dock_known_valid(false, true, 0)); CHECK(fl_dock_known_valid(true, false, 0));
+    std::map<int, std::string> rows{{1, "a"}, {2, "b"}};
+    CHECK(fl_dock_known(rows) == (std::set<int>{1, 2}));
+    g_dock_tags.clear();
+    g_dock_known = {1, 2}; g_dock_known_valid = true;
+    Config c; c.park_docks = {1, 2, 3}; c.refuel_docks = {9}; c.misc_docks = {3}; c.ore_docks[0] = {4};
+    c.ore_docks[1] = {2, 4};
+    apply_dock_tags(c);
+    CHECK((c.park_docks == std::vector<int>{1, 2}));
+    CHECK(c.refuel_docks.empty() && c.misc_docks.empty() && c.ore_docks[0].empty());   // 9, 3, 4 removed
+    CHECK((c.ore_docks[1].empty()));   // 2 is parking, 4 removed
+    g_dock_known_valid = false;
+    Config d; d.park_docks = {1, 2, 3}; apply_dock_tags(d);
+    CHECK((d.park_docks == std::vector<int>{1, 2, 3}));   // invalid: unchanged
+    g_dock_known = {}; g_dock_known_valid = true;
+    Config e; e.park_docks = {1, 2, 3}; apply_dock_tags(e);
+    CHECK(e.park_docks.empty());                           // all removed
+    g_dock_known_valid = false; g_dock_known.clear();
 }
 
 // station names: 60 s walk throttle, busy tick skip, and the fleet_station_names kill-switch bound/clamp
@@ -2656,6 +2698,11 @@ static void t_clean()
     CHECK(cl[2].id == 9 && cl[2].area == "any");
     CHECK(cl[3].id == 11 && cl[3].area == "any");
     CHECK(clean_parse("").empty());
+    for (const CleanLine& l : cl) CHECK(l.kinds == 7);   // old 1/2-field rows: all kinds
+    const std::vector<CleanLine> c3 = clean_parse("5|any|2\n7|12|5\n9|any|x\n11|3|0\n13|any|15\n15|any|\n");
+    CHECK(c3.size() == 6);
+    CHECK(c3[0].kinds == 2 && c3[1].sector == 12 && c3[1].kinds == 5 && c3[2].kinds == 7);
+    CHECK(c3[3].sector == 3 && c3[3].kinds == 0 && c3[4].kinds == 7 && c3[5].kinds == 7);
     CHECK((fl_action_plan("clean_on", true) == Plan{FS_STOP_ALL, FS_CLEAN}));
     CHECK((fl_action_plan("clean_on", false) == Plan{FS_STOP_ALL, FS_CLEAN}));
     CHECK(fl_role_mask(3) == (1 | 2 | 4 | 32) && fl_role_mask(7) == 63 && fl_role_mask(1) == 7 && fl_role_mask(2) == (2 | 4 | 32) && fl_role_mask(-1) == 7 && fl_role_mask(6) == 62);
@@ -2678,6 +2725,114 @@ static void t_belt_idle_tried()
 }
 
 // ---------- log_pass (log_line filter, B5) ----------
+
+static bool cfg_same(const Config& a, const Config& b)
+{
+    for (int i = 0; i < N_FUEL; ++i) if (a.fuel[i].on != b.fuel[i].on || a.fuel[i].threshold != b.fuel[i].threshold || a.fuel[i].amount != b.fuel[i].amount) return false;
+    return a.dock_hold_limit == b.dock_hold_limit && a.wait_seconds == b.wait_seconds && a.fleet_repair_on_refuel == b.fleet_repair_on_refuel && a.resource == b.resource && a.amount == b.amount
+        && a.warp_trip_km == b.warp_trip_km && a.esc_retreat_hull_pct == b.esc_retreat_hull_pct && a.escort_fight == b.escort_fight && a.flee_on_target == b.flee_on_target && a.atk_big_enable == b.atk_big_enable;
+}
+static void t_ship_overlay()
+{
+    reset_globals();
+    const Config base = eff_cfg(5);
+    CHECK(ss_parse("{\"ship\":{\"5\":{\"gen.note\":\"x\"}}}", g_ss));
+    CHECK(cfg_same(eff_cfg(5), base));
+    g_ss = SsDoc();
+    CHECK(cfg_same(eff_cfg(5), base));
+    CHECK(ss_parse("{\"ship\":{\"5\":{\"fuel.h2.on\":false}}}", g_ss));
+    { const Config c = eff_cfg(5); CHECK(c.fuel[0].on == 0); CHECK(c.fuel[1].on == 1); CHECK(c.fuel[2].on == 0); }
+    CHECK(eff_cfg(6).fuel[0].on == 1);
+    CHECK(g_cfg.fuel[0].on == 1);
+    CHECK(ss_parse("{\"ship\":{\"5\":{\"fuel.d2.on\":true,\"fuel.warp.below\":99999,\"fuel.h2.below\":400,\"fuel.h2.upto\":10,\"dock.hold_limit\":5,\"dock.wait\":999,\"dock.repair\":true}}}", g_ss));
+    { const Config c = eff_cfg(5); CHECK(c.fuel[2].on == 1); CHECK(c.fuel[1].threshold == 5000); CHECK(c.fuel[0].threshold == 400); CHECK(c.fuel[0].amount == 400); CHECK(c.dock_hold_limit == 30); CHECK(c.wait_seconds == 300); CHECK(c.fleet_repair_on_refuel); }
+    CHECK(ss_parse("{\"ship\":{\"5\":{\"dock.hold_limit\":0,\"fuel.h2.on\":1}}}", g_ss));
+    { const Config c = eff_cfg(5); CHECK(c.dock_hold_limit == 0); CHECK(c.fuel[0].on == 1); }
+    g_ss = SsDoc();
+}
+
+static void t_thruster()
+{
+    reset_globals();
+    SsDoc d;
+    CHECK(ss_parse("{\"v\":1,\"ship\":{\"7\":{\"fuel.thruster\":\"d2\"},\"8\":{\"fuel.thruster\":\"h2\"},\"9\":{\"fuel.thruster\":\"best\"},\"10\":{\"fuel.thruster\":\"d2\",\"fuel.d2.on\":false}}}", d));
+    const Config base;
+    Config c7 = base; ss_apply(c7, d, 7, "", "");
+    CHECK(c7.fuel[2].on == 1); CHECK(c7.fuel[0].on == 0); CHECK(c7.fuel[1].on == base.fuel[1].on);
+    Config c8 = base; ss_apply(c8, d, 8, "", "");
+    CHECK(c8.fuel[0].on == 1); CHECK(c8.fuel[2].on == 0);
+    Config c9 = base; ss_apply(c9, d, 9, "", "");
+    CHECK(cfg_same(c9, base));
+    Config c10 = base; ss_apply(c10, d, 10, "", "");
+    CHECK(c10.fuel[2].on == 0);
+    CHECK(ss_fuel_veto(d, 7, "", "") == (1 << 0)); CHECK(ss_fuel_veto(d, 8, "", "") == (1 << 2));
+    CHECK(ss_fuel_veto(d, 9, "", "") == 0); CHECK(ss_fuel_veto(d, 99, "", "") == 0);
+}
+
+static void t_dock_override()
+{
+    reset_globals();
+    SsDoc d;
+    CHECK(ss_parse("{\"v\":1,\"ship\":{\"1\":{\"dock.refuel\":\"11\",\"dock.park\":\"22\"},\"2\":{\"dock.refuel\":\"99\",\"dock.park\":\"zz\"},\"3\":{\"dock.refuel\":\"\",\"dock.park\":\"\"},\"4\":{\"dock.refuel\":\"33\",\"dock.park\":\"44\"}}}", d));
+    Config base; base.refuel_docks = { 10, 11 }; base.park_docks = { 22, 23 }; base.ore_docks[0] = { 33 }; base.misc_docks = { 44 };
+    Config c1 = base; ss_apply(c1, d, 1, "", "");
+    CHECK(c1.refuel_docks == std::vector<int>({ 11 })); CHECK(c1.refuel_dock_id == 11); CHECK(c1.park_docks == std::vector<int>({ 22 }));
+    Config c2 = base; ss_apply(c2, d, 2, "", "");
+    CHECK(c2.refuel_docks == base.refuel_docks); CHECK(c2.park_docks == base.park_docks); CHECK(c2.refuel_dock_id == base.refuel_dock_id);
+    Config c3 = base; ss_apply(c3, d, 3, "", "");
+    CHECK(c3.refuel_docks == base.refuel_docks); CHECK(c3.park_docks == base.park_docks);
+    Config c4 = base; ss_apply(c4, d, 4, "", "");   // ore / misc ids count as known
+    CHECK(c4.refuel_docks == std::vector<int>({ 33 })); CHECK(c4.park_docks == std::vector<int>({ 44 }));
+}
+
+static void t_move_combat()
+{
+    reset_globals();
+    SsDoc d;
+    CHECK(ss_parse("{\"v\":1,\"ship\":{\"3\":{\"move.warp_trip_km\":500,\"combat.retreat_hull\":0,\"combat.fight\":false,\"combat.flee\":false,\"combat.big_avoid\":false}}}", d));
+    const Config base;
+    Config c = base; ss_apply(c, d, 3, "", "");
+    CHECK(c.warp_trip_km == 100); CHECK(c.esc_retreat_hull_pct == 1); CHECK(c.escort_fight == 0); CHECK(c.flee_on_target == 0); CHECK(c.atk_big_enable == 0);
+    Config c2 = base; ss_apply(c2, d, 4, "", "");
+    CHECK(cfg_same(c2, base));
+}
+
+static void t_mine_overlay()
+{
+    reset_globals();
+    SsDoc d;
+    CHECK(ss_parse("{\"v\":1,\"ship\":{\"1\":{\"mine.radius\":5,\"mine.mdist\":200,\"mine.wrange\":80,\"mine.belt\":\"12\"},\"2\":{\"mine.radius\":0,\"mine.belt\":\"none\"},\"3\":{\"mine.radius\":999999,\"mine.mdist\":0,\"mine.wrange\":0,\"mine.belt\":\"x1\"}}}", d));
+    const Config base;
+    Config c1 = base; ss_apply(c1, d, 1, "", "");
+    CHECK(c1.radius == "5km"); CHECK(c1.mining_distance == "200m"); CHECK(c1.warp_range == "80km"); CHECK(c1.belt == "12");
+    Config c2 = base; ss_apply(c2, d, 2, "", "");
+    CHECK(c2.radius == "0"); CHECK(c2.belt == "none");
+    Config c3 = base; ss_apply(c3, d, 3, "", "");
+    CHECK(c3.radius == "100000km"); CHECK(c3.mining_distance == "1m"); CHECK(c3.warp_range == "1km"); CHECK(c3.belt == base.belt);
+    Config c4 = base; ss_apply(c4, d, 4, "", "");
+    CHECK(cfg_same(c4, base)); CHECK(c4.radius == base.radius);
+}
+
+static void t_autostart()
+{
+    reset_globals();
+    SsDoc e;
+    CHECK(ss_autostart_load(e, true)); CHECK(!ss_autostart_load(e, false));
+    SsDoc d;
+    CHECK(ss_parse("{\"v\":1,\"global\":{\"gen.autostart_load\":false}}", d));
+    CHECK(!ss_autostart_load(d, true));
+    SsDoc w;
+    CHECK(ss_parse("{\"v\":1,\"global\":{\"gen.autostart_load\":\"no\"}}", w));
+    CHECK(ss_autostart_load(w, true)); CHECK(!ss_autostart_load(w, false));
+    // per ship: ship layer first, then global, else cfg default
+    CHECK(ss_autostart_ship(e, 7, "", "", true)); CHECK(!ss_autostart_ship(e, 7, "", "", false));
+    SsDoc p;
+    CHECK(ss_parse("{\"v\":1,\"ship\":{\"7\":{\"gen.autostart_load\":false},\"9\":{\"gen.autostart_load\":true}}}", p));
+    CHECK(!ss_autostart_ship(p, 7, "", "", true));
+    CHECK(ss_autostart_ship(p, 8, "", "", true)); CHECK(!ss_autostart_ship(p, 8, "", "", false));
+    CHECK(ss_autostart_ship(p, 9, "", "", false));
+    CHECK(!ss_autostart_ship(d, 7, "", "", true)); CHECK(ss_autostart_ship(p, 9, "", "", true));
+}
 
 static void t_home_box()
 {
@@ -2773,6 +2928,11 @@ int main()
 {
     const Case cases[] = {
         {"ini_splice", t_ini_splice},
+        {"thruster", t_thruster},
+        {"move_combat", t_move_combat},
+        {"mine_overlay", t_mine_overlay},
+        {"dock_override", t_dock_override},
+        {"autostart", t_autostart},
         {"fast_cfg", t_fast_cfg},
         {"fmt", t_fmt}, {"migrate", t_migrate},
         {"pool_real_rows", t_pool_real_rows},
@@ -2803,7 +2963,7 @@ int main()
         {"combat_flee", t_combat_flee}, {"combat_log", t_combat_log},
         {"hazard_flee", t_hazard_flee}, {"targett_entry", t_targett_entry},
         {"path_block", t_path_block}, {"path_perf", t_path_perf}, {"path_waypoint", t_path_waypoint}, {"shield_drop", t_shield_drop}, {"safety_net", t_safety_net}, {"flee_guard_shield_units", t_flee_guard_shield_units}, {"flee_fallback_docks", t_flee_fallback_docks}, {"attack_dist_and_flee_class", t_attack_dist_and_flee_class}, {"flee_idle_move", t_flee_idle_move}, {"flee_real_warp_hold", t_flee_real_warp_hold},{"fast_sample", t_fast_sample},
-        {"dock_tags", t_dock_tags},
+        {"dock_tags", t_dock_tags}, {"dock_known", t_dock_known},
         {"ship_tags", t_ship_tags}, {"fleet_assign", t_fleet_assign},
         {"parking", t_parking},
         {"rock_depleted", t_rock_depleted},
@@ -2811,7 +2971,7 @@ int main()
         {"approach_throttle", t_approach_throttle}, {"bubble", t_bubble}, {"bubble_ladder", t_bubble_ladder}, {"bubble_scope", t_bubble_scope}, {"tune_geom", t_tune_geom}, {"flight_warp", t_flight_warp}, {"sweep_return_flee", t_sweep_return_flee}, {"path2_rules", t_path2_rules},
         {"reg_abs_m", t_reg_abs_m}, {"reg_helpers", t_reg_helpers},
         {"box_probe_parse", t_box_probe_parse}, {"box_probe_uu_fwd", t_box_probe_uu_fwd},
-        {"lowpower", t_lowpower}, {"power_probe_fmt", t_power_probe_fmt}, {"power_grid_auto", t_power_grid_auto}, {"repair", t_repair}, {"fleet_nonmining", t_fleet_nonmining}, {"act_stop_hold", t_act_stop_hold}, {"act_dock_group", t_act_dock_group}, {"act_undock_park_collect", t_act_undock_park_collect}, {"act_unknown_idem", t_act_unknown_idem}, {"station_names", t_station_names}, {"stations_stale", t_stations_stale}, {"escort", t_escort}, {"fire_compact", t_fire_compact}, {"clean", t_clean}, {"belt_idle_tried", t_belt_idle_tried}, {"log_pass", t_log_pass}, {"home_box", t_home_box},
+        {"lowpower", t_lowpower}, {"power_probe_fmt", t_power_probe_fmt}, {"power_grid_auto", t_power_grid_auto}, {"repair", t_repair}, {"fleet_nonmining", t_fleet_nonmining}, {"act_stop_hold", t_act_stop_hold}, {"act_dock_group", t_act_dock_group}, {"act_undock_park_collect", t_act_undock_park_collect}, {"act_unknown_idem", t_act_unknown_idem}, {"station_names", t_station_names}, {"stations_stale", t_stations_stale}, {"escort", t_escort}, {"fire_compact", t_fire_compact}, {"clean", t_clean}, {"belt_idle_tried", t_belt_idle_tried}, {"log_pass", t_log_pass}, {"home_box", t_home_box}, {"ship_overlay", t_ship_overlay},
     };
     for (const Case& c : cases)
     {

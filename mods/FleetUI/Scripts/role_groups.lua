@@ -3,7 +3,7 @@ local RG = {}
 local DEF = {
   Attack = { target = "current", set = { km = 30, pick = "closest", fight = 0, flee = 30, idle = "hold", warp = 0, coop = 0, emer = 0 } },
   Defend = { target = "none",  set = { R = 15, giveup = 25, fight = 0, flee = 30, pick = "closest", ret = 0, loiter = "hold", lkm = 0 } },
-  Clean  = { target = "any",   set = {} },
+  Clean  = { target = "any",   set = { ores = 1, shards = 1, cores = 1 } },
   Haul   = { target = "route", set = { sp = 150, rid = 0 } },
 }
 RG.ROLES = { "Attack", "Defend", "Clean", "Haul" }
@@ -115,7 +115,7 @@ function RG.vals(g)
   end
   if g.role == "Defend" then return { anchor = g.target, R = s.R, giveup = s.giveup, flee = flee, pick = s.pick, ["return"] = s.ret, loiter = s.loiter, lkm = s.lkm } end
   if g.role == "Haul" then return { route = s.rid, spacing = s.sp } end
-  return { area = g.target }
+  return { area = g.target, kinds = ((s.ores == 0) and 0 or 1) + ((s.shards == 0) and 0 or 2) + ((s.cores == 0) and 0 or 4) }
 end
 
 return RG

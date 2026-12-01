@@ -8,6 +8,18 @@ UI.DK = dofile(SRC .. "dock_model.lua")   -- field, not a local: the main chunk 
 UI.ST = dofile(SRC .. "ship_tags.lua")   -- ore tag at the end of Mine ship names (field, not a local)
 UI.JM = dofile(SRC .. "jobs_model.lua")   -- Mining jobs rows + role select-all rule (pure)
 UI.SS = dofile(SRC .. "sscan_cfg.lua")   -- field (200-local limit): sector scan signature for the tick repaint
+UI.SC = dofile(SRC .. "shipcfg.lua")   -- per-ship settings file codec (field, not a local: 200-local limit)
+-- custom badge: ship has ANY key on its own layer (mine.* too, which SC.count/PAGES miss). One SC.read per 0.5 s, not per row.
+do
+  local doc, at
+  function UI.custom(id)
+    local now = os.clock()
+    if not doc or now - at > 0.5 or now < at then doc, at = UI.SC.read(), now end
+    local L = doc.ship and doc.ship[tostring(id)]
+    return L ~= nil and next(L) ~= nil
+  end
+  function UI.cname(name, id) return UI.custom(id) and (tostring(name) .. "  (custom)") or name end
+end
 UI.CBP = dofile(SRC .. "combat_page.lua")   -- Combat settings tab (field, not a local: main chunk is at the 200-local limit); CBP.TAB must equal TAB_CMB
 local HR = dofile(SRC .. "haul_route.lua")
 local SEC = dofile(SRC .. "sectors.lua")
@@ -453,7 +465,7 @@ local function paintRow(r, f, i, entry)
   end
   local s = r.item
   st("text")
-  UI.text(f("Txt_FrName"), s.name)
+  UI.text(f("Txt_FrName"), UI.cname(s.name, s.id))
   local names = {}
   for _, fi in ipairs(S.fleetMap[s.id] or {}) do names[#names + 1] = S.fleets[fi].name end
   local text1, more = FC.pills(names)
@@ -740,7 +752,7 @@ function K.paintEsc(r, f, assigned)
   tip(f("Btn_FeAction"), assigned and "Remove from escort" or "Add to escort")
   local RL = LU.rowLimits()
   for k, cell in pairs({ hull = "PB_FeHull_Cell", dist = "Txt_FeDist_Cell" }) do pcall(api.setVis, f(cell), RL.hidden[k] and 1 or 0) end
-  UI.text(f("Txt_FeName"), LU.ell(s.name, RL.name))
+  UI.text(f("Txt_FeName"), LU.ell(UI.cname(s.name, s.id), RL.name))
   UI.chip(f, "Bdr_FeChip", "Txt_FeRole", LU.ell(rname(s.role), RL.role), K.ROLE_COL[s.role] or "A0A0A0")
   UI.text(f("Txt_FeDoing"), LU.ell(og and ("In Group " .. og) or doingText(s), RL.doing))
   UI.text(f("Txt_FeDist"), distText(s))
@@ -871,6 +883,7 @@ local function fleetBar(ships)
   local pbar = UI.index("Bdr_FlActionBar")
   for _, n in ipairs({ "Btn_FlStart", "Btn_FlUndock", "Btn_FlRefuel", "Btn_FlRecall", "Btn_FlHold2", "Btn_FlDockBtn", "Btn_FlSend" }) do dim(pbar(n), nSel > 0) end
   api.setVis(pf("Bdr_FlSelBar"), 0)   -- always visible bottom bar
+  UI.SHW.bar(nSel)   -- Settings button: dim unless a ship is selected and the ship window is available
   UI.text(pbar("Txt_FlSelect"), (S.cur and S.sel[S.cur]) and "Unselect ship" or "Select ship")
   return nSel
 end
@@ -1122,6 +1135,11 @@ function K.optDocks()
   for _, d in ipairs(okd and ds or {}) do o[#o + 1] = d end
   return o
 end
+function K.knownDocks()   -- set of docks.txt ids (stale rows included); nil while the list is empty
+  local k, any = {}, false
+  for _, d in ipairs(K.optDocks()) do k[tostring(d.id)] = true; any = true end
+  return any and k or nil
+end
 -- player stations (docks.txt cols 6/7, fleet.dock_stations), cached 5 s: Docks tab station selector
 local function stationsNow()
   if not S.dkSt or os.clock() - (S.dkStAt or 0) > 5 then
@@ -1229,7 +1247,7 @@ for _, f in ipairs(MC.FIELDS) do K.MF[f.w] = f end
 -- ===== Combat tab (Pnl_PageCombat): logic in combat_page.lua; widgets may not exist yet (pak older than the Lua): every dep is a no-op then =====
 function UI.cbp()
   if not S.cbp then
-    local function find() return UI.index("Pnl_PageCombat") end
+    local function find() return (UI.dev and UI.dev.find()) or UI.index("Pnl_PageCombat") end
     S.cbp = UI.CBP.new({
       find = find, read = function() return MC.get(MC.read(), nil) end, save = function(v) return MC.save_general(v) end, clock = os.clock,
       text = function(o, s) UI.text(o, s) end, tip = tip, vis = function(o, v) api.setVis(o, v) end, bg = function(o, hex) bgOf(o, hex) end, tint = function(o, hex) UI.tint(o, hex) end,
@@ -1243,9 +1261,10 @@ function UI.cbp()
   return S.cbp
 end
 function UI.paintCombat() UI.CBP.paint(UI.cbp()) end
-function UI.bindCombat()
-  local pc = UI.index("Pnl_PageCombat")
-  for s = 1, 8 do UI.bind_button(pc, "Btn_CbSec_" .. s, function() UI.CBP.setSec(UI.cbp(), s); M.repaint() end) end
+function UI.bindCombat(find, rp)   -- find = sub-window finder (nil = main window's Combat page); rp = repaint fn
+  local pc = find or UI.index("Pnl_PageCombat")
+  rp = rp or function() M.repaint() end
+  for s = 1, 8 do UI.bind_button(pc, "Btn_CbSec_" .. s, function() UI.CBP.setSec(UI.cbp(), s); rp() end) end
   for i = 1, UI.CBP.N do UI.bind_button(pc, "Btn_CbReset_" .. i, function() UI.CBP.resetRow(UI.cbp(), i) end); UI.text(pc("Txt_CbReset_" .. i), "Reset") end
   UI.bind_button(pc, "Btn_CbSecReset", function() UI.CBP.resetSection(UI.cbp()) end)
   UI.bind_button(pc, "Btn_CbChunkRefresh", function() FS.chunk_refresh() end); UI.text(pc("Txt_CbChunkRefresh"), "Refresh chunks")
@@ -1262,7 +1281,7 @@ local function mineRows()
   if not m.rows then
     local names, kinds, stn = {}, {}, {}
     for _, d in ipairs(K.optDocks()) do names[d.id] = d.text; kinds[d.id] = d.kind; stn[d.id] = { sid = d.sid, station = d.station } end
-    m.rows = MC.rows(MC.get(lines, nil), FS.dock_tags(), names)
+    m.rows = MC.rows(MC.get(lines, nil), FS.dock_tags(), names, K.knownDocks())
     m.kinds = kinds   -- detected dock kind (docks.txt col 8): -1 unknown, 0 Normal, 1 Industrial
     m.dstn = stn      -- dock id -> { sid, station name } (docks.txt cols 6/7), carried to mineDocks
   end
@@ -1270,7 +1289,7 @@ local function mineRows()
 end
 -- pool rows (General tab, one row per pooled dock): stored row or the defaults pool_set would create
 function K.poolRow(rows, r) return MC.pool_row(rows, r.target, r.dock) end
-function K.poolNow() return MC.pool_parse(MC.get(K.mineLines(), nil).pool_rows or "") end
+function K.poolNow() return MC.pool_known(MC.pool_parse(MC.get(K.mineLines(), nil).pool_rows or ""), K.knownDocks()) end
 function K.poolReal()   -- PoolReal.txt "ore:dock" -> { rate, ships }, re-read at most every 2 s
   local m = S.mine
   if not m.real or os.clock() - (m.realAt or 0) > 2 then m.real = FS.pool_real(); m.realAt = os.clock() end
@@ -1528,7 +1547,10 @@ local function paintMine(pr, pg)
     elseif f.kind == "sel" then
       -- Belt: painted by UI.sel_field below (no edit box)
     elseif f.kind == "chk" then
-      if S.painted[key] ~= v then UI.check_field(fd, "Chk_RlM" .. f.w, v == "1"); S.painted[key] = v end
+      S.pw = S.pw or {}; local w = fd("Chk_RlM" .. f.w)   -- widget replaced: forget the marker so it is painted again
+      if w and S.pw[key] ~= w then S.pw[key] = w; S.painted[key] = nil end
+      if S.painted[key] ~= v and UI.check_field(fd, "Chk_RlM" .. f.w, v == "1") then S.painted[key] = v end
+      if S.painted[key] ~= v then S.sig = nil end   -- widget not found yet: tick repaints again
     else
       if not UI.focused(fd, "Edt_RlM" .. f.w) and S.painted[key] ~= v then
         UI.edit_field(fd, "Edt_RlM" .. f.w, v)
@@ -1704,7 +1726,10 @@ local function applyMine(ids)
   local m = S.mine
   local set = {}
   for w in pairs(m.store) do set[w] = true end   -- only edits typed with nothing selected; queued ones go to their own ships
-  FS.mine_apply(MC.start_plan(ids, 400), function()
+  local plan = MC.start_plan(ids, 400)
+  local okd, sdoc = pcall(UI.SC.read)
+  if okd and sdoc then plan = UI.SC.drop_start(sdoc, plan) end   -- gen.autostart_role=false: no start step
+  FS.mine_apply(plan, function()
     local global, ship, gen = {}, {}, {}
     for w in pairs(set) do
       local o = m.ov[w]
@@ -2195,6 +2220,16 @@ local function applyRole(ids, role, vals)
     for _, id in ipairs(ids) do escAssign(tostring(id)) end
   end
   rolesCommit(); probe(string.format("rolesCommit done dt=%.2f", os.clock() - tPick))
+  do   -- autostart on role change (gen.autostart_role, default on): same start as the Start button
+    local okd, sdoc = pcall(UI.SC.read)
+    local d, cgo, rsm = (okd and sdoc) or UI.SC.empty(), {}, {}
+    for _, id in ipairs(ids) do
+      local act = UI.SC.role_start(d, role, tostring(id))
+      if act == "clean" then cgo[#cgo + 1] = id elseif act == "resume" then rsm[#rsm + 1] = id end
+    end
+    if #cgo > 0 then FS.clean_go(cgo) end
+    if #rsm > 0 then FS.escort_set(rsm) end
+  end
   S.msg = "Role " .. rname(tostring(role)) .. " sent" .. ((role ~= "Escort" and left > 0) and (", removed from escort group" .. (left > 1 and "s" or "")) or "")
   M.repaint()
   return true
@@ -2397,15 +2432,60 @@ function M.bind()
   for _, n in ipairs({ "Btn_PmClose", "Btn_PmOutside" }) do UI.bind_button(pp, n, pmClose) end
   for i = 1, K.PM_N do UI.bind_button(pp, "Btn_PmDel_" .. i, function() pmDelete(i) end) end
   -- header cog: opens the settings modal Pnl_Settings (Text size [-]/[+] + a button to the Combat settings page)
-  local function stClose() api.setVis(api.w("Pnl_Settings"), 1) end
+  local function stClose() UI.SSU.cogClose(); api.setVis(api.w("Pnl_Settings"), 1) end
   api.setVis(api.w("Pnl_Settings"), 1)
-  UI.bind_button(api.w, "Btn_Cog", function() M.applyTextSize(true); api.setVis(api.w("Pnl_Settings"), 0) end)
+  UI.bind_button(api.w, "Btn_Cog", function()
+    if UI.dev and UI.dev.open() then return end   -- own window opened
+    M.applyTextSize(true); api.setVis(api.w("Pnl_Settings"), 0); UI.SSU.cog()   -- fallback: old in-window panel
+  end)
   for _, n in ipairs({ "Btn_StClose", "Btn_StOutside" }) do UI.bind_button(api.w, n, stClose) end
   UI.bind_button(api.w, "Btn_StCombat", function() stClose(); api.setTab(K.TAB_CMB) end)
   UI.bind_button(api.w, "Btn_StTsMinus", function() M.stepTextSize(-1) end)
   UI.bind_button(api.w, "Btn_StTsPlus", function() M.stepTextSize(1) end)
   api.setVis(api.w("Btn_TabCombat"), 1); api.setVis(api.w("Sp_Tab8"), 1)   -- Sp_Tab8 is never built in the pak: nil is skipped
   UI.DGU = dofile(SRC .. "danger_ui.lua")({ UI = UI, SRC = SRC, M = M, getS = function() return S end })
+  UI.SSU = dofile(SRC .. "shipset_ui.lua")({ UI = UI, api = api, SRC = SRC, hint = hint })   -- cog autostart boxes only (shipset_ui.lua)
+  UI.dev = dofile(SRC .. "dev_win.lua")({ UI = UI, api = api, M = M })
+  UI.dev.reg()
+  local RGm, DGm = dofile(SRC .. "role_groups.lua"), dofile(SRC .. "danger_cfg.lua")
+  local DG_ROLE = { mine = "miner", haul = "haul", clean = "clean", escort = "escort" }
+  UI.SHW = dofile(SRC .. "ship_win.lua")({ UI = UI, api = api, SRC = SRC, dim = dim, hint = hint, fuelItems = MC.FUEL_ITEMS,
+    opts = { ores = (function() local o = {}; for _, t in ipairs(MC.TARGETS) do if t.item and t.id ~= "refuel" then o[#o + 1] = { id = t.id, text = t.label, item = t.item } end end return o end)(), pick = K.PICK_OPTS, idle = K.IDLE_OPTS, loiter = { { id = "hold", text = "Hold position (idle)" }, { id = "circle", text = "Circle the anchor" }, { id = "drift", text = "Drift around the anchor" } } },   -- per-ship settings window (ship_win.lua, loader id "ship")
+    dockOpts = function()   -- ship window Refuel/Park dock selectors: every dock as "station / name"
+      local o = {}
+      for _, d in ipairs(K.optDocks()) do o[#o + 1] = { id = tostring(d.id), text = (d.station or "No station") .. " / " .. (d.text or tostring(d.id)) } end
+      return o
+    end,
+    selShips = function() local o = {}; for _, s in ipairs(shipsNow()) do if s.sel then o[#o + 1] = s end end return o end,
+    ctxOf = function(id)
+      local role; for _, s in ipairs(shipsNow()) do if tostring(s.id) == tostring(id) then role = s.role end end
+      local gs = escEnsure(); local gi = EG.groupOf(gs, tostring(id))
+      local rk = UI.SSU.model.ROLEKEY[role] or ""
+      local c = K.gsetsC   -- group values (inherit base of the per-ship combat rows), cached 2 s
+      if not c or os.clock() - c.at > 2 then
+        local okg, rg = pcall(FS.rgroups_load)
+        c = { at = os.clock(), rg = okg and rg or {}, dg = DGm.read() }; K.gsetsC = c
+      end
+      local gsets, LET = {}, { Attack = "A", Defend = "D", Haul = "H" }
+      for r, L in pairs(LET) do gsets[L] = RGm.new(r).set end
+      local ri = RGm.groupOf(c.rg, id)
+      if ri and LET[c.rg[ri].role] then gsets[LET[c.rg[ri].role]] = c.rg[ri].set end
+      gsets.E = { flee = gi and gs[gi].flee or 30, dist = gi and gs[gi].dist or M.ESC_DIST_DEF, stance = gi and gs[gi].stance or "stay", lite = gi and gs[gi].lite or 2 }
+      gsets.G = { avoid = DG_ROLE[rk] == nil or c.dg[DG_ROLE[rk]] ~= 0, level = c.dg.level }
+      return { sid = tostring(id), group = gi and tostring(gs[gi].target) or nil, role = rk, gsets = gsets }
+    end,
+    iniBase = function(id)
+      local c = K.iniBaseC
+      if not c or os.clock() - c.at > 2 then local lines = MC.read(); c = { at = os.clock(), lines = lines, top = MC.get(lines, nil) }; K.iniBaseC = c end
+      local b = {}; for k, v in pairs(c.top) do b[k] = v end
+      for k, v in pairs(MC.get(c.lines, "ship." .. tostring(id))) do b[k] = v end
+      return b
+    end,
+    groupKey = function(id) local gs = escEnsure(); local gi = EG.groupOf(gs, tostring(id)); return gi and tostring(gs[gi].target) or nil end,
+    roleOpts = roleOpts, rname = rname, applyRole = applyRole, msg = function() return S.msg end, tip = tip,
+    groups = function() local o = {}; for i, g in ipairs(escEnsure()) do o[#o + 1] = { i = i, target = tostring(g.target), text = EG.label(i, g, function(id) return S.escName and S.escName[id] end) } end return o end,
+    withEscSel = function(i, fn) local old = S.escSel; S.escSel = i; local ok, r = pcall(fn); S.escSel = old; if not ok then error(r) end return r end })
+  UI.SHW.reg()
   UI.GP = dofile(SRC .. "group_tabs.lua")({ UI = UI, api = api, FS = FS, S = S, SEC = SEC, LU = LU, SRC = SRC, M = M, applyRole = applyRole, shipsNow = shipsNow, ownedRefuse = ownedRefuse,
     secs = secs, meChunk = meChunk, openSectors = openSectors, anchorOpts = function() return fieldOpts({ src = "anchor" }) end, syncBox = syncBox, enable = enable, dim = dim, tip = tip,
     setBrush = setBrush, holo = holo, doingText = doingText, distText = distText, hsPct = hsPct, hullColour = K.hullColour, rname = rname, ROLE_COL = K.ROLE_COL,
@@ -2504,6 +2584,10 @@ end
 local PREF = MC.DATA .. "FleetUiPrefs.txt"
 pcall(function() local fh = io.open(PREF, "r"); if fh then LU.setPct(LU.parsePref("\n" .. (fh:read("*a") or ""))); fh:close() end end)
 function M.applyTextSize(force)
+  pcall(function()   -- own windows: scale + value text
+    if api.subScale then api.subScale(LU.pct() / 100) end
+    local f = api.subFind and api.subFind("dev"); if f then UI.text(f("Txt_StTsVal"), LU.pct() .. "%") end
+  end)
   local sc = api.w("Sc_TextSize")
   if not sc then return end   -- old pak without the ScaleBox: nothing happens
   local p = LU.pct()
@@ -2792,6 +2876,9 @@ end
 function M.pollChecks()
   local n, edits = 0, 0
   n = n + M.dePoll()   -- fgPoll runs every tick (M.tick), not here
+  n = n + UI.SHW.poll()   -- ship settings window (only while open)
+  n = n + UI.SSU.cogPoll()   -- cog autostart boxes (only while the cog panel is open)
+  if UI.dev then n = n + UI.dev.tick() end
   if S.page == K.TAB_GEN then   -- General tab: Mine fields (gen ones live here), typed values stored/flushed like the Role Mine card
     local ng = pollMine(UI.index("Pnl_PageRole"), UI.index("Pnl_PageGeneral"))
     if ng > 0 then n = n + ng; M.repaint() end
@@ -2841,6 +2928,7 @@ end
 -- called from the refresh loop: repaints only when the ship list text changed (window open)
 function M.tick()
   pcall(UI.ST.tick, shipsNow, UI.R)   -- own 3 s throttle, runs with the window closed too
+  pcall(function() UI.SN = UI.SN or dofile(SRC .. "ship_numbers.lua"); UI.SN.tick(shipsNow, UI.R) end)   -- duplicate names -> 'Name 1/2/3' (own throttle)
   if not S.page then return end
   if S.page == K.TAB_FLEET and not S.fleetPainted and not S.loadFail then   -- loader dots, 250 ms
     S.ld = ((S.ld or 0) % 3) + 1

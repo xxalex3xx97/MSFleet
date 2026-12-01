@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0
+
+- **Per-ship settings.** Each ship has its own settings. Select one or more ships and press **Settings** in the Fleet window. The settings window has one category page at a time, and a dot marks each value that differs from its group or role default. Several selected ships with different values show "Mixed".
+- **Per-ship role options.** Every role option can be set per ship: miner ores, cleaner kinds, movement, combat, attack and defend, haul, escort flee, sector danger, refuel and park docks, and thruster fuel choice. A value left unset keeps the group or INI value.
+- **Auto start per ship.** Each ship can override the auto-start checks on the settings cog (on, off or inherit). All roles start on load; Cleaner, Escort and Hauler also start when the role is set.
+- Miners say "No allowed ore" when a ship has no ore it may mine.
+- Fleet no longer writes ore tags into ship names.
+
 ## 0.7.0
 
 - **Sector danger.** The Attackers tab has a new Sectors list: estimated enemy ships per sector, a danger level (None, Low, Medium, High) and how old the estimate is. Estimates come from fleet scans (every 10 s per system that holds a fleet ship); a sector nobody scanned shows "?".

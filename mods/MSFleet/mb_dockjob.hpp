@@ -182,6 +182,11 @@ namespace
         return static_cast<int32_t>(warp_drive_pick(got, d, alive(it) ? inv_total(ship, it) : -1));
     }
 
+    // WHAT: 1 = the existing warp fuel read proves a warp drive, -1 = unknown. 0 is never returned (a missing drive and an empty one both read 0, see warp_has_drive_pick).
+    int ship_has_warp_drive(UObject* ship) { return ship ? warp_has_drive_pick(warp_drive(ship)) : -1; }
+    // WHAT: warp allowed for this ship: move.allow_warp setting and not confirmed drive-less (unknown = allowed).
+    bool ship_warp_allowed(int sid, UObject* ship) { return fl_warp_allowed(ship_has_warp_drive(ship), ss_warp_on(sid)); }
+
     // WHAT: AUTO RULE. "dock_refuel" when any ENABLED fuel has ship cargo below its threshold, else "dock_mining". why = reason text.
     // WHY: one decision point for the Test button and the mining loop. Unreadable fuel item or cargo (-1) is skipped.
     std::string auto_rule(int sid, UObject* ship, std::wstring& why)
@@ -426,8 +431,16 @@ namespace
             if (refuel)
             {
                 std::vector<std::pair<std::string, int>> fuels;
-                for (int i = 0; i < N_FUEL; ++i) if (c.fuel[i].on) fuels.push_back({FUEL_ITEM[i], c.fuel[i].amount});
-                if (fuels.empty()) return STR("error: no fuel enabled");
+                int veto = 0;
+                if (!ss_empty(g_ss)) veto = ss_fuel_veto(g_ss, sid, ss_group_of(sid), ss_role_of(sid));
+                const std::vector<int> idx = dock_fuel_idx(c, g_dock_tags, dk, veto);
+                for (int i : idx) fuels.push_back({FUEL_ITEM[i], c.fuel[i].amount});
+                { int tmask = 0; for (const DockTag& t : g_dock_tags) if (t.id == dk && t.refuel) { tmask = t.fuel; break; }
+                  std::wstring on_s, ch_s;
+                  for (int i = 0; i < N_FUEL; ++i) { if (i) on_s += STR("/"); on_s += std::to_wstring(c.fuel[i].on); }
+                  for (const auto& f : fuels) { if (!ch_s.empty()) ch_s += STR(","); ch_s += widen(f.first); }
+                  tlog(STR("refuel fuels ship=") + std::to_wstring(sid) + STR(" dock=") + std::to_wstring(dk) + STR(" tags=") + std::to_wstring(tmask) +
+                       STR(" cfgon=") + on_s + STR(" chosen=") + (ch_s.empty() ? std::wstring(STR("none (wipe)")) : ch_s) + STR(" n=") + std::to_wstring(fuels.size())); }
                 std::wstring ferr;
                 if (!pf_start(sid, fuels, ferr)) return STR("error: ") + ferr;
                 st = ob_plan_refuel(dk, fuels, c.wait_seconds);

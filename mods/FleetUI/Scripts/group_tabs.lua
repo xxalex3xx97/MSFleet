@@ -10,7 +10,7 @@ return function(X)
   local enable, dim = X.enable, X.dim
   local GP = {}
   local ROLE_OF = { [6] = "Haul", [7] = "Attack", [8] = "Defend", [9] = "Clean" }
-  local LETTER = { Attack = "A", Defend = "D", Haul = "H" }
+  local LETTER = { Attack = "A", Defend = "D", Clean = "C", Haul = "H" }
   local SEC_N = 5   -- pooled Sectors rows on the Attackers tab (= SEC_N in add_role_pages.py)
   local DG = dofile(X.SRC .. "danger_cfg.lua")
   local SS = dofile(X.SRC .. "sscan_cfg.lua")
@@ -36,6 +36,7 @@ return function(X)
           { k = "loiter", kind = "sel", opts = "loiter", t = "When idle at anchor" },
           { k = "lkm", kind = "edit", t = "Loiter radius km (0 = auto)", min = 0, max = 100 },
           { k = "warpkm", kind = "sel", opts = "warp", t = "Warp trip km" } },
+    C = { { k = "ores", kind = "check" }, { k = "shards", kind = "check" }, { k = "cores", kind = "check" } },
     H = { { k = "sp", kind = "edit", t = "Spacing m", min = 0, max = 9999 } },
   }
   -- every widget name this file touches by literal (field rows are built from FIELDS: Row_Gp<L>_<k> etc.)
@@ -48,7 +49,7 @@ return function(X)
     "Row_GpH_sp", "Edt_GpH_sp", "Btn_GpRoute", "Txt_SelGpTgt", "Txt_SelGpA_pick", "Txt_SelGpA_idle", "Txt_SelGpD_pick",
     "Row_GpCRow_1", "Row_GpCRow_5", "Txt_GpCName_1", "Txt_GpCName_5", "Txt_GpCCnt_1", "Txt_GpCCnt_5", "Txt_GpCDist_1", "Txt_GpCDist_5",
     "Btn_GpCGo_1", "Btn_GpCGo_5", "Row_GpA_warp", "Chk_GpA_warp", "Row_GpD_loiter", "Sel_GpD_loiter", "Txt_SelGpD_loiter",
-    "Row_GpD_lkm", "Edt_GpD_lkm",
+    "Row_GpD_lkm", "Edt_GpD_lkm", "Row_GpC_ores", "Chk_GpC_ores", "Row_GpC_shards", "Chk_GpC_shards", "Row_GpC_cores", "Chk_GpC_cores",
     "Row_GpA_coop", "Sel_GpA_coop", "Txt_SelGpA_coop", "Row_GpA_emer", "Sel_GpA_emer", "Txt_SelGpA_emer", "Row_GpA_warpkm", "Sel_GpA_warpkm", "Txt_SelGpA_warpkm", "Row_GpD_warpkm", "Sel_GpD_warpkm", "Txt_SelGpD_warpkm",
     "Bx_GpSectors", "Btn_AtkSecPrev", "Btn_AtkSecNext", "Txt_AtkSecPage", "Sz_AtkSecHdAge", "Txt_AtkSecHdAge", "Sz_AtkSecHdScan", "Txt_AtkSecHdScan" }
   for _, r in ipairs({ "Miner", "Haul", "Clean", "Escort" }) do   -- avoid-danger rows (danger_ui.lua); Miner/Escort live on their own pages but are listed with the group names
@@ -292,7 +293,7 @@ return function(X)
     X.tip(f("Btn_FeAction"), assigned and "Remove from group" or "Add to group")
     local RL = LU.rowLimits()
     for k, cell in pairs({ hull = "PB_FeHull_Cell", dist = "Txt_FeDist_Cell" }) do pcall(api.setVis, f(cell), RL.hidden[k] and 1 or 0) end
-    UI.text(f("Txt_FeName"), LU.ell(s.name, RL.name))
+    UI.text(f("Txt_FeName"), LU.ell(UI.cname(s.name, s.id), RL.name))
     UI.chip(f, "Bdr_FeChip", "Txt_FeRole", LU.ell(X.rname(s.role), RL.role), X.ROLE_COL[s.role] or "A0A0A0")
     UI.text(f("Txt_FeDoing"), LU.ell(og or X.doingText(s), RL.doing))
     UI.text(f("Txt_FeDist"), LU.ell(X.distText(s), RL.dist))
