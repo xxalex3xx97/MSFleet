@@ -58,12 +58,13 @@ namespace
             const auto p = get_dll_dir() / "FleetPoolPins.txt";
             std::error_code ec;
             const auto mt = std::filesystem::last_write_time(p, ec);
-            if (ec) { if (seen) { g_pool_pins.clear(); seen = false; } return; }
+            if (ec) { if (seen) { g_pool_pins.clear(); seen = false; } g_pin_primed = true; return; }   // no file = nothing loaded: later pins are new
             if (seen && mt == last) return;
             seen = true; last = mt;
             std::ifstream f(p, std::ios::binary);
             std::stringstream ss; ss << f.rdbuf();
             pl_pins_parse(ss.str(), g_pool_pins);
+            if (!g_pin_primed) { for (const auto& kv : g_pool_pins) g_pin_seq[kv.first] = kv.second.seq; g_pin_primed = true; }   // first read after game load: pins already there are recorded, not switched
         }
         catch (...) {}
     }
@@ -136,7 +137,7 @@ namespace
             std::vector<PlShip> ps;
             for (int sid : ships)
             {
-                PlShip s; s.sid = sid; s.trips = g_pl_trips_done[sid];
+                PlShip s; s.sid = sid; s.trips = g_pl_trips_done[sid]; s.jolly = eff_cfg(sid).jolly;
                 for (const PlRow& r : live) s.y.push_back(pl_ship_estimate(g_pl_stats, sid, r.ore, r.dock, 0.0));
                 const unsigned am = ss_ores_of(sid);   // allowed ores: ok[r] = this ship may serve row r (empty = all)
                 if (am != ORE_ALL) { s.ok.assign(live.size(), false); for (size_t r = 0; r < live.size(); ++r) { const int oi = pl_ore_index(live[r].ore, ORE_KEY, N_ORE); if (oi >= 0 && ((am >> oi) & 1u)) s.ok[r] = true; } }
@@ -155,14 +156,56 @@ namespace
                     int best = -1;
                     for (int r = 0; r < static_cast<int>(live.size()); ++r)
                         if (live[r].ore == pit->second.ore && pl_active(live[r]) && (s.ok.empty() || s.ok[r]) && (best < 0 || cnt[r] < cnt[best])) best = r;
-                    if (best < 0) { if (s.prev >= 0) ++cnt[s.prev]; continue; }   // no active row of that ore: pin ignored
+                    if (best < 0) { if (pit->second.seq > 0) g_pin_seq[s.sid] = pit->second.seq; if (s.prev >= 0) ++cnt[s.prev]; continue; }   // no active row of that ore: pin ignored; its seq is recorded (no switch) so it does not fire late
                     s.pin = true;
-                    if (s.prev != best && g_pl_trip.count(s.sid) == 0)
+                    bool sw = false;   // instant switch: a new seq on another ore (g_ore_switch, applied by mine_step) also applies mid-trip
+                    if (pit->second.seq > 0)
+                    {
+                        const auto gs = g_pin_seq.find(s.sid);
+                        const bool changed = gs == g_pin_seq.end() || gs->second != pit->second.seq;
+                        if (changed) g_pin_seq[s.sid] = pit->second.seq;
+                        sw = changed && g_pin_primed && (s.prev < 0 || live[s.prev].ore != pit->second.ore);   // same ore (dock only): no unload, the old rule applies
+                        if (sw) { g_ore_switch.insert(s.sid); g_ore_switch_ft[s.sid] = { s.prev >= 0 ? live[s.prev].ore : std::string("?"), pit->second.ore }; }
+                    }
+                    if (s.prev != best && (sw || g_pl_trip.count(s.sid) == 0))
                     {
                         log_line(STR("[FLEET] pool pin ship=") + std::to_wstring(s.sid) + STR(" ore=") + widen(live[best].ore) + STR(" dock=") + std::to_wstring(live[best].dock));
                         s.prev = best;
                     }
                     if (s.prev >= 0) ++cnt[s.prev];
+                }
+            }
+            {   // dock turn (dock_mode): a ship whose last unload leg ended picks its next dock of the same ore. Pinned, mid-trip and rate-row ships keep theirs (pl_next_row).
+                for (auto it = g_dock_turn.begin(); it != g_dock_turn.end();)   // stale ids (ship not in the planned list this tick) are dropped
+                {
+                    bool here = false;
+                    for (const PlShip& s : ps) if (s.sid == *it) { here = true; break; }
+                    if (here) ++it; else it = g_dock_turn.erase(it);
+                }
+                for (PlShip& s : ps)
+                {
+                    if (g_dock_turn.erase(s.sid) == 0) continue;
+                    if (s.prev < 0 || s.pin || g_pl_trip.count(s.sid) != 0) continue;
+                    if (s.jolly)   // wildcard: best dock across all ores (pl_jolly_row); pool never moves it otherwise
+                    {
+                        const int next = pl_jolly_row(live, det, ps, s);
+                        if (next < 0 || next == s.prev) continue;
+                        double sup = 0;
+                        for (const PlShip& o : ps) if (o.sid != s.sid && o.prev == next && next < static_cast<int>(o.y.size())) sup += o.y[next];
+                        const int short_n = static_cast<int>((std::max)(0.0, pl_wanted(live[next], det[next]) - sup));
+                        log_line(STR("[FLEET] pool jolly ship=") + std::to_wstring(s.sid) + STR(" from=") + widen(live[s.prev].ore) + STR(":") + std::to_wstring(live[s.prev].dock) + STR(" to=") + widen(live[next].ore) + STR(":") + std::to_wstring(live[next].dock) + STR(" short=") + std::to_wstring(short_n));
+                        s.prev = next;
+                        continue;
+                    }
+                    const int oi = pl_ore_index(live[s.prev].ore, ORE_KEY, N_ORE);
+                    if (oi < 0) continue;
+                    const Config ec = eff_cfg(s.sid);
+                    const int mode = dock_mode_of(ec, oi);
+                    int& cur = g_dock_cursor.emplace(ORE_KEY[oi], -1).first->second;
+                    const int next = pl_next_row(mode, live, ps, s, cur, ec.manual_docks);
+                    if (next < 0 || next == s.prev) continue;
+                    log_line(STR("[FLEET] pool dock turn ship=") + std::to_wstring(s.sid) + STR(" from=") + std::to_wstring(live[s.prev].dock) + STR(" to=") + std::to_wstring(live[next].dock) + STR(" mode=") + std::to_wstring(mode));
+                    s.prev = next;
                 }
             }
             static long s_round = -1;   // rate-row grow/shrink moves one ship per finished trip (or on the very first plan)

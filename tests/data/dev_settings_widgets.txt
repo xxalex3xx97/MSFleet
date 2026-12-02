@@ -15,6 +15,9 @@ Txt_SsAutoLoadLbl	label
 Row_StAutoRole	row
 Chk_SsAutoRole	control
 Txt_SsAutoRoleLbl	label
+Row_StTags	row
+Chk_SsTags	control
+Txt_SsTagsLbl	label
 Pnl_PageCombat	page
 Txt_CbTitle	label
 Txt_CbNote	label

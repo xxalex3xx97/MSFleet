@@ -59,10 +59,10 @@ P.WIN_PAD, P.AVG_CHAR_PX, P.MIN_CHARS = 12, 8, 3   -- Bdr_CentreBody padding 6+6
 P.LISTS = {
   esc = { frac = 0.6, pad = 34, cols = {   -- WBP_FleetEscortRow in Row_GpRight (0.6 of the group pages) and the Miners/Escort free lists
     { k = "holo", px = 40 }, { k = "name", fill = 1.1, min = 40 }, { k = "role", px = 76 }, { k = "doing", fill = 1.7, min = 60, icon = 24 },
-    { k = "hull", px = 140, opt = 2 }, { k = "dist", px = 60, opt = 1 }, { k = "log", px = 46 }, { k = "pin", px = 92 }, { k = "act", px = 90 } } },
+    { k = "hull", px = 140, opt = 2 }, { k = "dist", px = 60, opt = 1 }, { k = "log", px = 46 }, { k = "act", px = 90 }, { k = "cog", px = 30 } } },
   miner = { frac = 0.68, pad = 24, cols = {   -- WBP_FleetMinerRow in Row_MnBody right column (0.68)
     { k = "holo", px = 44 }, { k = "name", fill = 1.0, min = 60 }, { k = "ore", px = 72 }, { k = "doing", fill = 1.2, min = 60, icon = 24 }, { k = "cargo", px = 80, opt = 3 },
-    { k = "fuel", px = 80, opt = 2 }, { k = "hull", px = 84, opt = 4 }, { k = "dist", px = 56, opt = 1 }, { k = "log", px = 48 }, { k = "restart", px = 80 }, { k = "pin", px = 44 }, { k = "act", px = 80 } } },
+    { k = "fuel", px = 80, opt = 2 }, { k = "hull", px = 84, opt = 4 }, { k = "dist", px = 56, opt = 1 }, { k = "log", px = 48 }, { k = "restart", px = 80 }, { k = "docks", px = 56 }, { k = "act", px = 80 }, { k = "cog", px = 30 } } },
   dock = { frac = 0.46, pad = 20, cols = {   -- Row_RlMDock_i in the Docks tab list (General page left column)
     { k = "chips", px = 84 }, { k = "ore", px = 70, opt = 2 }, { k = "name", fill = 1.0, min = 40 }, { k = "kind", px = 136, opt = 1 }, { k = "del", px = 42 }, { k = "edit", px = 56 } } },
   sec = { frac = 0.4, pad = 58, cols = {   -- Sectors list (Bx_GpSectors) in Row_GpLeft of the Attackers tab (0.4 of the group pages, same left column as the Attack settings)
@@ -73,7 +73,7 @@ P.LISTS = {
 function P.colPx(list, w, S)   -- -> px by column key (virtual px), hidden set, inner width
   S = S or P.pct() / 100
   local L = P.LISTS[list]
-  local inner = L.fixed and (math.floor(L.fixed / S) - L.pad) or math.floor((P.winWidth(w) / S - P.WIN_PAD) * L.frac) - L.pad   -- fixed modal: real px / S so bigger text = fewer chars (1.0 = 576)
+  local inner = L.fixed and (math.floor(L.fixed / S) - L.pad) or math.floor((P.layout(w, nil, S).virtW - P.WIN_PAD) * L.frac) - L.pad   -- fixed modal: real px / S so bigger text = fewer chars (1.0 = 576)
   local hidden, px = {}, {}
   while true do
     local fixed, sw = 0, 0
@@ -97,6 +97,20 @@ function P.colChars(list, w, S)   -- -> chars by column key (0 = hidden); never 
   end
   return ch, hidden, px, inner
 end
+-- header cells of the optional columns (OPT_HEAD in ue/MiningUnitUI/scripts/add_role_pages.py, var=True): list key -> header SizeBox name
+P.HEADS = {
+  miner = { cargo = "Sz_MnHCargo", fuel = "Sz_MnHFuel", hull = "Sz_MnHHull", dist = "Sz_MnHDist" },
+  minerFree = { hull = "Sz_MnFreeHHull", dist = "Sz_MnFreeHDist" },
+  groupAsg = { hull = "Sz_GpAsgHHull", dist = "Sz_GpAsgHDist" },
+  groupFree = { hull = "Sz_GpFreeHHull", dist = "Sz_GpFreeHDist" },
+  sec = { age = "Sz_AtkSecHdAge" },
+  escAsg = { hull = "Sz_FlAsgHHull", dist = "Sz_FlAsgHDist" },
+  escFree = { hull = "Sz_FlFreeHHull", dist = "Sz_FlFreeHDist" },
+}
+-- collapse each header cell of map like its row cell: hidden[k] -> api.setVis 1 (Collapsed), else 0 (Visible)
+function P.applyHidden(setVis, find, hidden, map)
+  for k, name in pairs(map) do pcall(setVis, find(name), hidden[k] and 1 or 0) end
+end
 -- window: min(DESIGN, 0.9 x min(1920x1080, configured)) per axis
 P.BASE_W, P.BASE_H, P.DESIGN_W, P.DESIGN_H, P.MAX_FRAC = 1920, 1080, 1400, 750, 0.9
 function P.effW(w)
@@ -111,8 +125,15 @@ function P.effH(h)
 end
 function P.winWidth(w) return math.floor(math.min(P.DESIGN_W, P.MAX_FRAC * P.effW(w))) end
 function P.winHeight(h) return math.floor(math.min(P.DESIGN_H, P.MAX_FRAC * P.effH(h))) end
--- virtual (pre-scale) size of the Sz_WinVirt box for text scale S: scaled back it is exactly the window size
-function P.virtSize(w, h, S) S = S or P.pct() / 100; return math.floor(P.winWidth(w) / S), math.floor(P.winHeight(h) / S) end
+-- ONE layout for text scale S (placeholders): real window (Box_WinW) grows with S so the virtual box (Sz_WinVirt = real / S) never drops below MINV_W x MINV_H, capped at 95 % of the screen
+P.MINV_W, P.MINV_H = 1000, 560
+function P.layout(w, h, S)
+  S = S or P.pct() / 100
+  local realW = math.floor(math.max(P.winWidth(w), math.min(P.MINV_W * S, 0.95 * P.effW(w))))
+  local realH = math.floor(math.max(P.winHeight(h), math.min(P.MINV_H * S, 0.95 * P.effH(h))))
+  return { realW = realW, realH = realH, virtW = math.floor(realW / S), virtH = math.floor(realH / S) }
+end
+function P.virtSize(w, h, S) local L = P.layout(w, h, S); return L.virtW, L.virtH end
 -- Text size (user 2026-11-30): pct 80..150 step 5, default 100; the pak ScaleBox Sc_TextSize scales the whole window content by S = pct/100 inside Box_WinW,
 -- so the content is laid out in winWidth/S "virtual" px (fixed columns stay 430 virtual px) and the char limits come from that virtual width. S = 1 = exactly the old limits.
 P.PCT_MIN, P.PCT_MAX, P.PCT_STEP, P.PCT_DEF, P.PREF_KEY = 80, 150, 5, 100, "text_size_pct"
@@ -141,7 +162,7 @@ local cache, at
 local curW, curH
 function P.invalidate() cache = nil end
 function P.curWinWidth() P.rowLimits(); return P.winWidth(curW) end   -- px for Box_WinW from the cached configured resolution
-function P.curWinSize() P.rowLimits(); return P.winWidth(curW), P.winHeight(curH) end
+function P.curWinSize() P.rowLimits(); local L = P.layout(curW, curH); return L.realW, L.realH, L.virtW, L.virtH end   -- real (Box_WinW) + virtual (Sz_WinVirt) px
 function P.rowLimits()   -- re-read at most every 5 s (picks up a changed setting on the next window open)
   local clock = os.clock()
   if cache and at and clock - at < 5 then return cache end

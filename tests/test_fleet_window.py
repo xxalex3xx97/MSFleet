@@ -10,14 +10,19 @@ for _, r in ipairs({ {1366, 768}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3440
   local tag = r[1] .. "x" .. r[2]
   eq(w <= LU.MAX_FRAC * r[1] and h <= LU.MAX_FRAC * r[2], true, "within 90% " .. tag)
   if r[1] >= 1920 and r[2] >= 1080 then eq(w, 1400, "= 1920 layout w " .. tag); eq(h, 750, "= 1920 layout h " .. tag) end
-  for _, S in ipairs({ 0.8, 1.0, 1.5 }) do
-    local vw, vh = LU.virtSize(r[1], r[2], S)
-    eq(math.abs(vw * S - w) <= 1 and math.abs(vh * S - h) <= 1, true, "scaled virt box == window " .. tag .. "@" .. S)
+  for _, S in ipairs({ 0.8, 1.0, 1.25, 1.5 }) do
+    local L = LU.layout(r[1], r[2], S)
+    eq(L.realW >= w and L.realH >= h, true, "real window >= config " .. tag .. "@" .. S)
+    eq(L.realW <= 0.95 * r[1] and L.realH <= 0.95 * r[2], true, "real window <= 95% " .. tag .. "@" .. S)
+    eq(math.floor(L.realW / S) == L.virtW and math.floor(L.realH / S) == L.virtH, true, "layout consistent " .. tag .. "@" .. S)
+    eq(math.abs(L.virtW * S - L.realW) < S and math.abs(L.virtH * S - L.realH) < S, true, "scaled virt box == real window " .. tag .. "@" .. S)
+    eq(LU.virtSize(r[1], r[2], S) == L.virtW, true, "virtSize = layout " .. tag .. "@" .. S)
   end
 end
 eq(LU.winWidth(nil), 1400, "fallback w"); eq(LU.winHeight(nil), 750, "fallback h")
-LU.setPct(150); local a, b = LU.curWinSize(); LU.setPct(80); local c, d = LU.curWinSize(); LU.setPct(100)
-eq(a, c, "text size never changes w"); eq(b, d, "text size never changes h")
+LU.setPct(80); local c, d = LU.curWinSize(); LU.setPct(150); local a, b = LU.curWinSize(); LU.setPct(100)
+eq(c, 1400, "80% keeps config w"); eq(d, 750, "80% keeps config h")
+eq(a, 1500, "150% grows real w (1000 x 1.5)"); eq(b, 840, "150% grows real h (560 x 1.5)")
 """
 
 
@@ -49,5 +54,15 @@ def test_sector_cols():
         assert ("'%s'" % n) in pak, n
 
 
+def test_prepass_probe():
+    # prepass probe: call counter + shown-time accumulator, 10 s print line, hook_off.txt kill switch before RegisterHook
+    lua = open(os.path.join(SCR, "fleet_win.lua"), encoding="utf-8").read()
+    assert "HC = HC + 1" in lua and "HMS = HMS + (os.clock() - t0)" in lua
+    assert "prepass calls/s=%.0f ms/s=%.2f shown=%s" in lua and "probeTick()" in lua
+    assert 'SRC .. "../../MSFleet/hook_off.txt"' in lua
+    assert "prepass hook OFF (hook_off.txt): button clicks need the fallback" in lua
+    assert lua.index("hook_off.txt") < lua.index("pcall(RegisterHook, HOOK, onPrepass)")
+
+
 if __name__ == "__main__":
-    test_window_maths(); test_window_pak(); test_sector_cols()
+    test_window_maths(); test_window_pak(); test_sector_cols(); test_prepass_probe()

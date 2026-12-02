@@ -5,3 +5,6 @@ Row_StAutoLoad	row
 Row_StAutoRole	row
 Txt_SsAutoLoadLbl	label
 Txt_SsAutoRoleLbl	label
+Row_StTags	row
+Chk_SsTags	control
+Txt_SsTagsLbl	label

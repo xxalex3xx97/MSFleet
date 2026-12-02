@@ -169,6 +169,8 @@ namespace
         f.push_back({STR("unload_docks_misc"), ids_text(c.misc_docks)});
         f.push_back({STR("parking_docks"), ids_text(c.park_docks)});
         f.push_back({STR("refuel_docks"), ids_text(c.refuel_docks)});
+        f.push_back({STR("dock_mode"), std::to_wstring(c.dock_mode)});
+        for (int i = 0; i < N_ORE; ++i) f.push_back({widen(std::string("dock_mode_") + ORE_KEY[i]), std::to_wstring(c.dock_mode_ore[i])});
         return f;
     }
 
@@ -327,6 +329,8 @@ namespace
             ensure_key("order_retry_seconds", "30", "order_retry_seconds: min seconds between order attempts per ship");
             ensure_key("max_attempts", "3", "max_attempts: max order attempts per ship per game session");
             ensure_key("repeat", "0", "repeat: 1 = after unloading undock and mine again, 0 = stop and wait (per-ship key allowed)");
+            ensure_key("dock_mode", "2", "dock_mode: ore dock pick at each trip end, 1 = queue (list order), 2 = rotation, 3 = least supplied, 4 = manual (mine.docks per ship), 1-4 (global only)");
+            for (int i = 0; i < N_ORE; ++i) ensure_key((std::string("dock_mode_") + ORE_KEY[i]).c_str(), "0", "dock_mode_<orekey>: per-ore dock_mode override, 0 = use dock_mode, 1-4 as dock_mode (global only)");
             ensure_key("record", "0", "record: no effect since 0.0.1 (recorder removed)");
             ensure_key("record_interval_seconds", "2", "record_interval_seconds: seconds between recorder lines (global only)");
             ensure_key("kill_switch", "0", "kill_switch: 1 = the mod stops touching the game completely (hot reload, global only)");

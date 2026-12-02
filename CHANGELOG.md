@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.0
+
+- **Dock modes.** Each miner ore has a dock mode: Queue, Rotation, Least supplied or Manual. The Miners tab lists every ore with its docks, and the Docks button picks one manual dock per ship.
+- **Instant ore switch.** Changing a miner's ore unloads first, then starts the new ore, without waiting for the trip to end.
+- **Jolly miner.** A wildcard miner that rotates across all ores at each dock turn, and donates to the ore that needs it most.
+- **Forced + / - and Rebalance.** The + and - buttons on the Miners tab apply at once with feedback on the ship; Rebalance always redistributes the miners.
+- **Ship settings cog.** Every ship row (Fleet tab and every role tab) has a cog that opens that ship's settings. The Select button is gone.
+- **Settings windows load at start.** Ship settings and dev settings are built when the world starts, so the cog works without closing and reopening the Fleet window first.
+- **Ship name tags.** Ship names show role and ore tags ("Name N [ROLE] [ORE]"). Turn them off in settings or with `tags_off.txt`.
+- **Fuel boxes.** Docks > General fuel boxes save at once and keep their state. Dock tags only route ships; they never switch fuel on.
+- **Truncated text.** Shortened names and roles show the full text on hover.
+
 ## 0.8.0
 
 - **Per-ship settings.** Each ship has its own settings. Select one or more ships and press **Settings** in the Fleet window. The settings window has one category page at a time, and a dot marks each value that differs from its group or role default. Several selected ships with different values show "Mixed".

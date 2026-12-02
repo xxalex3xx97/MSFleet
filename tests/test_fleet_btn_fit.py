@@ -8,8 +8,8 @@ SCALES = [0.8, 0.9, 1.0, 1.25, 1.5]
 FONTS = (11, 10, 13)
 # dynamic row-button labels (longest the Lua ever sets); ore buttons ellipsize, not listed
 ROW_LABELS = {
-    "Txt_FeLog": "Log", "Txt_FePin": "Selected", "Txt_FeAction": "- Remove", "Txt_FtPick": "Follow",
-    "Txt_FmLog": "Log", "Txt_FmRestart": "Restart", "Txt_FmPin": "Sel", "Txt_FmAction": "Remove",
+    "Txt_FeLog": "Log", "Txt_FeAction": "- Remove", "Txt_FtPick": "Follow",
+    "Txt_FmLog": "Log", "Txt_FmRestart": "Restart", "Txt_FmAction": "Remove",
     "Txt_FrLog": "Log", "Txt_FrDetails": "Details",
 }
 
@@ -64,11 +64,51 @@ def test_btn_fit():
     assert not bad, "%d violations" % len(bad)
 
 
+# ---- S8: list text budget (listutil.lua LU.LISTS via colPx at 1920x1080) + no pre-truncation in cells
+sys.path.insert(0, HERE)
+from test_fleet_ell import run as lua_run, SCR  # Lua driver pattern shared with test_fleet_textsize.py
+
+BUDGET_BODY = r"""
+local LU = dofile(SRC .. "listutil.lua")
+for name, _ in pairs(LU.LISTS) do
+  for _, S in ipairs({@SCALES@}) do
+    local px, hidden, inner = LU.colPx(name, 1920, S)
+    local sum = 0
+    for _, v in pairs(px) do sum = sum + v end
+    eq(sum <= inner and "ok" or ("sum " .. sum .. " > inner " .. inner), "ok", "text budget " .. name .. "@" .. S)
+  end
+end
+""".replace("@SCALES@", ", ".join(repr(s) for s in SCALES))
+
+CELL_FILES = ("fleet_ui.lua", "group_tabs.lua", "miners_tab.lua", "fleet_win.lua")
+CELL_WIDGETS = ("Txt_FeName", "Txt_FeDoing", "Txt_AtkSecName", "Txt_SecName", "Txt_SecSt", "Txt_MnJobName")
+
+
+def test_text_budget():
+    lua_run(BUDGET_BODY)
+
+
+def test_no_pretruncation():
+    src = {fn: open(os.path.join(SCR, fn), encoding="utf-8").read() for fn in CELL_FILES}
+    ell_call = re.compile(r"(?<![A-Za-z0-9_])(?:\w+\.)?ell\(")   # matches LU.ell( / P.ell( / ell(, not UI.cell(
+    for fn, text in src.items():
+        for i, ln in enumerate(text.splitlines(), 1):
+            if ell_call.search(ln) and not ln.lstrip().startswith("--"):
+                raise AssertionError("%s:%d ell( call: %s" % (fn, i, ln.strip()))
+    all_src = "\n".join(src.values())
+    for w in CELL_WIDGETS:
+        assert re.search(r'UI\.cell\(\s*\w+\(\s*"%s["_]' % w, all_src), "no UI.cell for " + w
+
+
 if __name__ == "__main__":
     n = len(collect())
     try:
         test_btn_fit()
         print("OK", n, "buttons, 0 FAIL")
+        test_text_budget()
+        print("ok text_budget (%d scales per list)" % len(SCALES))
+        test_no_pretruncation()
+        print("ok no_pretruncation (%d files, %d cell widgets)" % (len(CELL_FILES), len(CELL_WIDGETS)))
     except AssertionError as e:
         print("FAIL", e)
         sys.exit(1)

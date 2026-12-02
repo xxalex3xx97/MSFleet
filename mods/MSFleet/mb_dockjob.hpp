@@ -191,21 +191,36 @@ namespace
     // WHY: one decision point for the Test button and the mining loop. Unreadable fuel item or cargo (-1) is skipped.
     std::string auto_rule(int sid, UObject* ship, std::wstring& why)
     {
+        // need = fuel settings only (global fuel_*_on + per-ship overrides in eff_cfg); dock tags only route (dock_offers_fuel)
         const Config c = eff_cfg(sid);
-        for (int i = 0; i < N_FUEL; ++i)
+        int veto = 0;
+        if (!ss_empty(g_ss)) veto = ss_fuel_veto(g_ss, sid, ss_group_of(sid), ss_role_of(sid));
+        int64_t hv[N_FUEL];
+        for (int i = 0; i < N_FUEL; ++i) { std::wstring w; UObject* it = item_c(FUEL_ITEM[i], w); hv[i] = alive(it) ? inv_total(ship, it) : -1; }
+        static std::set<int> warp_skip_logged;
+        // hydrogen + deuterium are one thruster group: low only when both are low (see fuel_group_low); warp keeps its own rule
+        if (fuel_group_low(c, hv))
         {
-            if (!c.fuel[i].on) continue;
-            std::wstring w;
-            UObject* it = item_c(FUEL_ITEM[i], w);
-            if (!alive(it)) continue;
-            const int64_t have = inv_total(ship, it);
-            if (fuel_low(c.fuel[i], have))
-            {
-                why = widen(FUEL_KEY[i]) + STR(" ") + i64w(have) + STR(" < ") + std::to_wstring(c.fuel[i].threshold);
-                return "dock_refuel";
-            }
+            const int lo = c.fuel[2].on ? 2 : 0, ot = lo == 2 ? 0 : 2;
+            why = widen(FUEL_KEY[lo]) + STR(" ") + i64w(hv[lo]) + STR(" < ") + std::to_wstring(c.fuel[lo].threshold);
+            if (hv[ot] >= 0) why += STR(" (") + widen(FUEL_KEY[ot]) + STR(" ") + i64w(hv[ot]) + STR(" low too)");
+            return "dock_refuel";
+        }
+        if (c.fuel[1].on && fuel_low(c.fuel[1], hv[1]) && !dock_offers_fuel(c, g_dock_tags, 1, veto))
+        {
+            // no refuel dock offers warp: skip, keep working
+            if (warp_skip_logged.insert(sid).second) tlog(STR("warp low but no refuel dock offers warp: skipping warp refuel ship=") + std::to_wstring(sid));
+        }
+        else if (c.fuel[1].on && fuel_low(c.fuel[1], hv[1]))
+        {
+            warp_skip_logged.erase(sid);
+            why = widen(FUEL_KEY[1]) + STR(" ") + i64w(hv[1]) + STR(" < ") + std::to_wstring(c.fuel[1].threshold);
+            return "dock_refuel";
         }
         why = STR("fuel ok");
+        if (c.fuel[0].on || c.fuel[2].on)
+            for (int i : {2, 0})
+                if (hv[i] >= 0 && !fuel_low(c.fuel[i], hv[i]) && (c.fuel[i].on || hv[i] > 0)) { why = STR("fuel ok (") + widen(FUEL_KEY[i]) + STR(" ") + i64w(hv[i]) + STR(")"); break; }
         return "dock_mining";
     }
 
@@ -310,8 +325,10 @@ namespace
         // unload pass: the ASSIGNED ore's dock(s) first, then the other carried ores' docks nearest first (net_pick takes the first free one; busy ones are skipped and retried as before)
         if (fixed <= 0 && !g_flee_pick.count(sid) && !g_park_pick.count(sid))
         {
+            // ore switch mid-trip: g_fleet_assign may already name the NEW ore. ad is non-empty only when that ore is in cargo (in_cargo gate),
+            // so a ship carrying the old ore unloads at the old ore's docks (cands = unload_cand = carried ores only); no new-ore dock can be picked.
             const auto as = g_fleet_assign.find(sid);
-            const std::vector<int> ad = as != g_fleet_assign.end() && as->second.first >= 0 && as->second.first < N_ORE && in_cargo[as->second.first] ? c.ore_docks[as->second.first] : std::vector<int>();
+            const std::vector<int> ad = as !=g_fleet_assign.end() && as->second.first >= 0 && as->second.first < N_ORE && in_cargo[as->second.first] ? c.ore_docks[as->second.first] : std::vector<int>();
             cands = fl_assigned_first(cands, ad, [&](int d) { return trip_dock_dist_m(ship, d); });
         }
         if (fixed <= 0 && (g_flee_pick.count(sid) || g_park_pick.count(sid)))
@@ -535,10 +552,16 @@ namespace
             auto pk = g_dock_pick.find(sid);
             const Config c = eff_cfg(sid);
             std::vector<int> cands = (pk != g_dock_pick.end() && pk->second > 0) ? std::vector<int>{pk->second} : refuel_candidates(c, why);
-            if (pk == g_dock_pick.end() || pk->second <= 0) {
+            if (!cands.empty() && (pk == g_dock_pick.end() || pk->second <= 0)) {
                 int64_t hv[N_FUEL];
                 for (int i = 0; i < N_FUEL; ++i) { std::wstring fw; UObject* fit = item_c(FUEL_ITEM[i], fw); hv[i] = alive(fit) ? inv_total(ship, fit) : -1; }
-                cands = refuel_by_fuel(cands, g_dock_tags, fuel_need_mask(c, hv));
+                int nveto = 0;
+                if (!ss_empty(g_ss)) nveto = ss_fuel_veto(g_ss, sid, ss_group_of(sid), ss_role_of(sid));
+                Config nc = c;   // need = settings only; tags never switch a fuel on
+                if (!dock_offers_fuel(c, g_dock_tags, 1, nveto)) nc.fuel[1].on = 0;   // warp nobody serves never gates the dock choice
+                const int need = fuel_need_mask(nc, hv);
+                cands = refuel_by_fuel(cands, g_dock_tags, need);
+                if (cands.empty()) { tlog(STR("no refuel dock offers the needed fuel mask=") + std::to_wstring(need)); return STR("error: no refuel dock offers the needed fuel"); }
             }
             if (cands.empty()) return why == STR("no dock configured") ? why : STR("error: ") + why;
             const NetVerdict v = net_pick(g_net_docks, g_net_ships, g_net_ticket, sid, P_REFUEL, net_req_of(sid, P_REFUEL), cands, 0, g_now);

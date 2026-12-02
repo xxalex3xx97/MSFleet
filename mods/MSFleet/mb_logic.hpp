@@ -190,6 +190,14 @@ namespace
         std::vector<int> refuel_docks;
         // parking docks (INI: parking_docks=id,id). Merged with [PARKING] tags; never an unload/misc/refuel dock. Per-ship overridable.
         std::vector<int> park_docks;
+        // ore dock pick mode at each trip end (INI: dock_mode=1..4: 1 Queue, 2 Rotation (default), 3 Least supplied, 4 Manual). Global only.
+        int dock_mode = 2;
+        // per ore override (INI: dock_mode_<orekey>=0..4, 0 = use dock_mode). Global only.
+        int dock_mode_ore[N_ORE] = {};
+        // Manual mode: dock ids this ship may use (FleetShips.json mine.docks, set by ss_apply). Empty = none.
+        std::vector<int> manual_docks;
+        // Jolly wildcard ship: FleetShips.json mine.jolly (bool, set by ss_apply). Off = normal pool ship.
+        bool jolly = false;
         // s: wait at the dock after the order list (global only). (INI: wait_seconds)
         int wait_seconds = 10;
         // per fuel: on / refuel threshold / amount (global only). (INI: fuel_<key>_on / _threshold / _amount)
@@ -387,7 +395,7 @@ namespace
         return out; }
     // WHAT: ids of [PARKING] docks, in tag (id) order.
     inline std::vector<int> park_ids(const std::vector<DockTag>& tags) { std::vector<int> o; for (const DockTag& t : tags) if (t.park) o.push_back(t.id); return o; }
-    // WHAT: refuel candidates that serve fuel mask `need` (a [REFUEL] dock with fuel tags serves only those; no fuel tag or untagged = all fuels). Nothing matches = cands unchanged.
+    // WHAT: refuel candidates that serve fuel mask `need` (a [REFUEL] dock with fuel tags serves only those; no fuel tag or untagged = all fuels). Nothing matches = empty (no fallback to non-serving docks).
     // WHY: a dock tagged [HYDROGEN] must not be picked when deuterium is what the ship lacks.
     inline std::vector<int> refuel_by_fuel(const std::vector<int>& cands, const std::vector<DockTag>& tags, int need) {
         if (need == 0) return cands;
@@ -396,7 +404,7 @@ namespace
             int mask = 0;
             for (const DockTag& t : tags) if (t.id == d && t.refuel) mask = t.fuel;
             if (mask == 0 || (mask & need) != 0) o.push_back(d); }
-        return o.empty() ? cands : o; }
+        return o; }
     // WHAT: parking ids nearest first (dist_m parallel to ids); dist < 0 (unknown) last; ties keep order. Sizes differ = unchanged.
     inline std::vector<int> park_order(std::vector<int> ids, const std::vector<double>& dist_m) {
         if (ids.size() != dist_m.size()) return ids;
@@ -458,7 +466,11 @@ namespace
         { auto it = kv.find("unload_docks_misc"); if (it != kv.end()) c.misc_docks = dock_list(it->second); }
         { auto it = kv.find("parking_docks"); if (it != kv.end()) c.park_docks = dock_list(it->second); }
         { auto it = kv.find("refuel_docks"); if (it != kv.end()) c.refuel_docks = dock_list(it->second); }
+        if (!per_ship) { auto it = kv.find("dock_mode"); if (it != kv.end()) c.dock_mode = std::clamp(to_int(it->second, 2), 1, 4); }
+        for (int i = 0; i < N_ORE; ++i) { auto it = kv.find(std::string("dock_mode_") + ORE_KEY[i]); if (it != kv.end()) c.dock_mode_ore[i] = std::clamp(to_int(it->second, 0), 0, 4); }
     }
+    // WHAT: dock pick mode for one ore: the per-ore override when set (1..4), else the global dock_mode.
+    inline int dock_mode_of(const Config& c, int oi) { return c.dock_mode_ore[oi] > 0 ? c.dock_mode_ore[oi] : c.dock_mode; }
     // WHAT: Mine-role Fleet miner assignment: ship id -> (ore index, dock id), filled by fleet_assign_tick (mod_mine.hpp). eff_cfg reads it.
     std::map<int, std::pair<int, int>> g_fleet_assign;
     std::set<int> g_pool_noore;   // subset of g_pool_idle: ships whose allowed ores (role.ores) match no live pool row. Filled by fleet_assign_tick.
@@ -758,6 +770,19 @@ namespace
         return low ? low : on;
     }
 
+    // WHAT: thruster fuel group (hydrogen idx0 + deuterium idx2 = one tank) is low: every readable member (have>=0) is below its own threshold and at least one of the two is enabled. Unenabled fuel still counts as held.
+    // WHY: a ship holding hydrogen must keep working when the chosen fuel is deuterium and the deuterium stock is empty.
+    inline bool fuel_group_low(const Config& c, const int64_t have[N_FUEL])
+    {
+        bool any_on = false, any_read = false;
+        for (int i : {0, 2}) {
+            if (c.fuel[i].on) any_on = true;
+            if (have[i] < 0) continue;
+            any_read = true;
+            if (!fuel_low(c.fuel[i], have[i])) return false; }
+        return any_on && any_read;
+    }
+
     // WHAT: FUEL indexes to build filter rows for at refuel dock `dock`: a dock with >=1 fuel tag decides (tags only, cfg on/off ignored); no tag = cfg fuel[i].on. veto_mask (1<<i) = per-ship explicit off, always skipped.
     // WHY: the user ticks one fuel on the dock; global fuel_*_on must not add the others.
     inline std::vector<int> dock_fuel_idx(const Config& c, const std::vector<DockTag>& tags, int dock, int veto_mask = 0)
@@ -769,6 +794,15 @@ namespace
             if (veto_mask & (1 << i)) continue;
             if (mask ? (mask & FUEL_BIT[i]) != 0 : c.fuel[i].on != 0) r.push_back(i); }
         return r;
+    }
+
+    // WHAT: some enabled refuel dock (refuel_dock_id + refuel_docks) offers fuel i (dock_fuel_idx, veto = per-ship explicit off).
+    inline bool dock_offers_fuel(const Config& c, const std::vector<DockTag>& tags, int i, int veto_mask = 0)
+    {
+        std::vector<int> ds = c.refuel_docks;
+        if (c.refuel_dock_id > 0) ds.push_back(c.refuel_dock_id);
+        for (int d : ds) { const std::vector<int> v = dock_fuel_idx(c, tags, d, veto_mask); if (std::find(v.begin(), v.end(), i) != v.end()) return true; }
+        return false;
     }
 
     // WHAT: a refuel fuel still needs fuel: enabled and cargo below its amount (have < 0 = unreadable = needed). Same rule as hold_left.
@@ -1779,6 +1813,7 @@ namespace
     struct SettingBound { const char* key; double min; double max; bool zero_ok; bool dist; };
     constexpr SettingBound SETTING_BOUNDS[] = {
         {"watchdog", 0, 1, false, false},
+        {"dock_mode", 1, 4, false, false},
         {"idle_seconds", 30, 3600, true, false},
         {"max_attempts", 1, 10, false, false},
         {"wait_seconds", 0, 300, false, false},

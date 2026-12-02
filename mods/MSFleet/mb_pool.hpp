@@ -13,7 +13,7 @@
 #include <vector>
 
 struct PlRow { std::string ore; int dock = 0, rate = 0, autom = 0, kind = 0, ports = 0, belt = 180; };
-struct PlShip { int sid = 0; std::vector<double> y; int trips = 0, prev = -1; bool pin = false; std::vector<bool> ok; };   // ok[r] = ship may serve row r (empty = all rows; per-ship allowed ores); y[r] = items/min on row r, y.size()==rows.size(); trips = learned trips (rotation); prev = row idx of the last plan, -1 none; pin = player pin (never stolen or released)
+struct PlShip { int sid = 0; std::vector<double> y; int trips = 0, prev = -1; bool pin = false; std::vector<bool> ok; bool jolly = false; };   // ok[r] = ship may serve row r (empty = all rows; per-ship allowed ores); y[r] = items/min on row r, y.size()==rows.size(); trips = learned trips (rotation); prev = row idx of the last plan, -1 none; pin = player pin (never stolen or released); jolly = wildcard: kept like pin, stolen only as last resort (its y still counts)
 struct PlOut { std::map<int,int> row; std::vector<double> sum; std::vector<int> active, unserved; bool rotation = false; std::map<int,const char*> why; };   // why: sid -> move reason (only moved ships)  // row: sid -> row idx, -1 idle
 
 // WHAT: kind after fallback: 1 or 2 kept, otherwise from the detected value (1 = kind 1, else kind 2).
@@ -138,7 +138,8 @@ inline PlOut pl_plan(const std::vector<PlRow>& rows, const std::vector<int>& det
         if (d < 0 && allow_fixed) for (int f : fixed) if (cnt[f] > 1 && (d < 0 || cnt[f] > cnt[d])) d = f;
         if (d < 0 || d == r) return false;
         int bi = -1;
-        for (int i = 0; i < N; ++i) if (asg[i] == d && !ships[i].pin && okr(i, r) && (bi < 0 || ships[i].y[r] > ships[bi].y[r])) bi = i;
+        for (int i = 0; i < N; ++i) if (asg[i] == d && !ships[i].pin && !ships[i].jolly && okr(i, r) && (bi < 0 || ships[i].y[r] > ships[bi].y[r])) bi = i;
+        if (bi < 0) for (int i = 0; i < N; ++i) if (asg[i] == d && !ships[i].pin && okr(i, r) && (bi < 0 || ships[i].y[r] > ships[bi].y[r])) bi = i;   // jolly last resort
         if (bi < 0) return false;
         asg[bi] = r; --cnt[d]; ++cnt[r];
         out.why[ships[bi].sid] = why;
@@ -151,7 +152,7 @@ inline PlOut pl_plan(const std::vector<PlRow>& rows, const std::vector<int>& det
             const double w = pl_wanted(rows[r], det(r));
             if (cnt[r] < 2 || sumof(r) <= w) continue;
             int lo = -1;
-            for (int i = 0; i < N; ++i) if (asg[i] == r && !ships[i].pin && (lo < 0 || ships[i].y[r] < ships[lo].y[r])) lo = i;
+            for (int i = 0; i < N; ++i) if (asg[i] == r && !ships[i].pin && !ships[i].jolly && (lo < 0 || ships[i].y[r] < ships[lo].y[r])) lo = i;
             if (lo >= 0 && sumof(r) - ships[lo].y[r] >= w) { asg[lo] = -1; --cnt[r]; released[lo] = true; pool.push_back(lo); }
         }
         for (int r : fixed) {   // grow: one ship per round
@@ -180,6 +181,98 @@ inline PlOut pl_plan(const std::vector<PlRow>& rows, const std::vector<int>& det
     return out;
 }
 
+// WHAT: ore dock pick mode. Queue keeps the current row; Rotation, Least supplied and Manual pick the next row of the ship's ore (pl_next_row).
+enum PlDockMode { PM_QUEUE = 1, PM_ROT = 2, PM_LEAST = 3, PM_MANUAL = 4 };
+// WHAT: row index the ship should use next. Eligible = same ore as the ship's current row, Auto (autom==1), allowed for the ship (s.ok).
+//       Returns s.prev when mode is Queue or unknown, prev invalid, current row not Auto (rate rows never rotate), or fewer than 2 eligible rows.
+//       Rotation: first eligible row after cursor (wrap), never the current row; cursor = pick.
+//       Least supplied: min supply = sum of y of OTHER ships on the row, ties fewest ships, then rotation order after cursor; cursor = pick.
+//       Manual: first eligible row (index order) whose dock is in manual_docks; none -> s.prev. cursor unchanged.
+inline int pl_next_row(int mode, const std::vector<PlRow>& rows, const std::vector<PlShip>& ships, const PlShip& s, int& cursor, const std::vector<int>& manual_docks)
+{
+    const int R = static_cast<int>(rows.size());
+    const int prev = s.prev;
+    if (mode != PM_ROT && mode != PM_LEAST && mode != PM_MANUAL) return prev;
+    if (prev < 0 || prev >= R || rows[prev].autom != 1) return prev;
+    std::vector<int> el;
+    for (int r = 0; r < R; ++r) {
+        const bool allowed = s.ok.empty() || (r < static_cast<int>(s.ok.size()) && s.ok[r]);
+        if (rows[r].ore == rows[prev].ore && rows[r].autom == 1 && allowed) el.push_back(r);
+    }
+    if (el.size() < 2) return prev;
+    if (mode == PM_MANUAL) {
+        for (int r : el) if (std::find(manual_docks.begin(), manual_docks.end(), rows[r].dock) != manual_docks.end()) return r;
+        return prev;
+    }
+    auto rank = [&](int r) { return ((r - cursor - 1) % R + R) % R; };   // 0 = next row after cursor
+    if (mode == PM_ROT) {
+        int pick = -1;
+        for (int r : el) if (r != prev && (pick < 0 || rank(r) < rank(pick))) pick = r;
+        cursor = pick;
+        return pick;
+    }
+    int pick = -1, best_n = 0;
+    double best_sup = 0;
+    for (int r : el) {
+        double sup = 0;
+        int n = 0;
+        for (const PlShip& o : ships) {
+            if (o.sid == s.sid || o.prev != r) continue;
+            sup += r < static_cast<int>(o.y.size()) ? o.y[r] : 0.0;
+            ++n;
+        }
+        if (pick < 0 || sup < best_sup || (sup == best_sup && (n < best_n || (n == best_n && rank(r) < rank(pick))))) {
+            pick = r; best_sup = sup; best_n = n;
+        }
+    }
+    cursor = pick;
+    return pick;
+}
+
+// WHAT: jolly ship (wildcard) row at its dock turn, across all ores. Candidates: active rows s.ok allows, not its current dock.
+//       sup(r) = sum of y of the OTHER ships with prev r (own y excluded). Pass 1: rate row (autom 0) with the largest shortfall (wanted - sup > 0).
+//       Pass 2 (no shortfall): Auto row with the lowest sup (ties fewest ships, then lowest index), only if sup is strictly below the current row's sup.
+//       Sole miner on its ore -> only rows of that ore (never leave an ore with 0 miners). Returns s.prev when no improvement or prev invalid.
+inline int pl_jolly_row(const std::vector<PlRow>& rows, const std::vector<int>& detected, const std::vector<PlShip>& ships, const PlShip& s)
+{
+    const int R = static_cast<int>(rows.size());
+    const int cur = s.prev;
+    if (cur < 0 || cur >= R || !pl_active(rows[cur])) return s.prev;
+    auto det = [&](int r) { return r < static_cast<int>(detected.size()) ? detected[r] : 0; };
+    auto allowed = [&](int r) { return s.ok.empty() || (r < static_cast<int>(s.ok.size()) && s.ok[r]); };
+    auto sup = [&](int r, int& n) {
+        double t = 0;
+        n = 0;
+        for (const PlShip& o : ships) if (o.sid != s.sid && o.prev == r) { t += r < static_cast<int>(o.y.size()) ? o.y[r] : 0.0; ++n; }
+        return t;
+    };
+    bool sole = true;
+    for (const PlShip& o : ships) if (o.sid != s.sid && o.prev >= 0 && o.prev < R && rows[o.prev].ore == rows[cur].ore) { sole = false; break; }
+    auto cand = [&](int r) {
+        if (r == cur || !pl_active(rows[r]) || !allowed(r)) return false;
+        if (rows[r].ore == rows[cur].ore && rows[r].dock == rows[cur].dock) return false;
+        return !sole || rows[r].ore == rows[cur].ore;
+    };
+    int pick = -1, n = 0;
+    double best = 0;
+    for (int r = 0; r < R; ++r) {
+        if (!cand(r) || rows[r].autom != 0 || rows[r].rate <= 0) continue;
+        const double shortfall = pl_wanted(rows[r], det(r)) - sup(r, n);
+        if (shortfall > 0 && (pick < 0 || shortfall > best)) { pick = r; best = shortfall; }
+    }
+    if (pick >= 0) return pick;
+    int cur_n = 0;
+    const double cur_sup = sup(cur, cur_n);
+    int best_n = 0;
+    double best_sup = 0;
+    for (int r = 0; r < R; ++r) {
+        if (!cand(r) || rows[r].autom != 1) continue;
+        const double u = sup(r, n);
+        if (pick < 0 || u < best_sup || (u == best_sup && n < best_n)) { pick = r; best_sup = u; best_n = n; }
+    }
+    return (pick >= 0 && best_sup < cur_sup) ? pick : s.prev;
+}
+
 // WHAT: PoolAssign.txt text (sticky assignments survive a restart): one line `ship|ore|dock` per ship, '\n' ended.
 inline std::string pl_assign_encode(const std::map<int,std::pair<std::string,int>>& m)
 {
@@ -201,9 +294,9 @@ inline void pl_assign_parse(const std::string& text, std::map<int,std::pair<std:
 }
 
 // WHAT: fleet pin of one ship: ore key; once = one-shot (the game deletes it when the ship's ore matches), else sticky.
-struct PlPin { std::string ore; bool once = false; };
-// WHAT: FleetPoolPins.txt parse: `sid|orekey|once` per line (once 0/1, missing = 0). Clears m; malformed lines skipped
-//       (non-digit sid, empty ore, field count not 2 or 3). Trailing '\r' stripped.
+struct PlPin { std::string ore; bool once = false; long seq = 0; };
+// WHAT: FleetPoolPins.txt parse: `sid|orekey|once[|seq]` per line (once 0/1, missing = 0; seq = change counter, missing or not a number = 0).
+//       Clears m; malformed lines skipped (non-digit sid, empty ore, field count not 2..4). Trailing '\r' stripped.
 inline void pl_pins_parse(const std::string& text, std::map<int,PlPin>& m)
 {
     m.clear();
@@ -211,7 +304,8 @@ inline void pl_pins_parse(const std::string& text, std::map<int,PlPin>& m)
         std::string line = raw;
         if (!line.empty() && line.back() == '\r') line.pop_back();
         const std::vector<std::string> f = pl_split(line, '|');
-        if (f.size() < 2 || f.size() > 3 || f[1].empty() || !pl_all_digits(f[0])) continue;
-        m[std::atoi(f[0].c_str())] = PlPin{ f[1], f.size() == 3 && f[2] == "1" };
+        if (f.size() < 2 || f.size() > 4 || f[1].empty() || !pl_all_digits(f[0])) continue;
+        const long seq = f.size() == 4 && pl_all_digits(f[3]) ? std::atol(f[3].c_str()) : 0;
+        m[std::atoi(f[0].c_str())] = PlPin{ f[1], f.size() >= 3 && f[2] == "1", seq };
     }
 }

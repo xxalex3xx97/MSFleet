@@ -4,6 +4,11 @@ local M = {}
 local SRC = debug.getinfo(1, "S").source:match("^@(.*[/\\])")
 M.DATA = SRC and (SRC .. "../../MSFleet/dlls/") or "ue4ss/Mods/MSFleet/dlls/"   -- same derivation as fleet_stubs.lua
 M.INI = M.DATA .. "FleetSettings.ini"   -- Fleet's own settings file (was MiningBench.ini: that name belongs to the standalone mod; mb_config.hpp copies the old file once)
+do   -- load probe (always on): shows which file Fleet reads and whether it can be opened
+  local ok, fh = pcall(io.open, M.INI, "rb"); local rd = ok and fh ~= nil
+  if rd then fh:close() end
+  print("[FleetUI] FleetSettings path=" .. M.INI .. " readable=" .. tostring(rd))
+end
 M.MAXROWS = 40   -- cap of (ore,dock) rows in the lists
 M.PAGE_N = 10    -- dock slots per page on the General card (= DOCK_N in add_role_pages.py, Bdr_RlMDockBg_1..10; each slot = fixed 52 px, 10 x 52 = panel height 520)
 
@@ -64,6 +69,67 @@ end
 function M.set_warpkm(ids, n) return M.save({}, { [M.WARPKM.k] = (M.from_input(M.WARPKM, n)) }, ids) end
 function M.target(id) for _, t in ipairs(M.TARGETS) do if t.id == id then return t end end end
 
+-- Ore dock pick mode (mirror of mb_logic.hpp SETTING_BOUNDS-style clamps: dock_mode 1..4 default 2; dock_mode_<orekey> 0..4, 0 = Global).
+-- Both top level (global only in the engine). No UI binding yet. dock_mode_names[v] = label (0 = Global, 1 Queue, 2 Rotation, 3 Least supplied, 4 Manual).
+M.DOCK_MODE = { k = "dock_mode", min = 1, max = 4, def = 2 }
+M.DOCK_MODE_ORE = { min = 0, max = 4, def = 0 }
+M.dock_mode_names = { [0] = "Global", "Queue", "Rotation", "Least supplied", "Manual" }
+local function dock_clamp(v, lo, hi, def) local n = math.floor(tonumber(v) or def); return math.max(lo, math.min(hi, n)) end
+-- effective raw value: ore nil = global (1..4), ore = per-ore override (0 = Global)
+function M.get_dock_mode(lines, ore)
+  local glob = M.get(lines, nil)
+  if ore then return dock_clamp(glob["dock_mode_" .. ore], M.DOCK_MODE_ORE.min, M.DOCK_MODE_ORE.max, M.DOCK_MODE_ORE.def) end
+  return dock_clamp(glob[M.DOCK_MODE.k], M.DOCK_MODE.min, M.DOCK_MODE.max, M.DOCK_MODE.def)
+end
+-- writes value v (global 1..4, per ore 0..4 with 0 = Global). Returns M.save result.
+function M.set_dock_mode(ore, v)
+  return M.save({ [ore and ("dock_mode_" .. ore) or M.DOCK_MODE.k] = tostring(v) }, {}, {})
+end
+-- writes the next value (wraps). Global 1..4, per ore 0..4 (0 = Global). Returns M.update result.
+function M.cycle_dock_mode(ore)
+  local lo, hi = M.DOCK_MODE.min, M.DOCK_MODE.max
+  if ore then lo, hi = M.DOCK_MODE_ORE.min, M.DOCK_MODE_ORE.max end
+  local cur = M.get_dock_mode(M.read(), ore)
+  local nxt = cur + 1
+  if nxt > hi then nxt = lo end
+  return M.set_dock_mode(ore, nxt)
+end
+-- ore docks = the Docks tab ore cards (same MC.rows lists: DockTags tags + INI list). One entry per ore target with item (not Refuel)
+-- that has >= 1 dock: { key, label, docks = { {id, name}, ... } }. known = docks.txt id set (nil = keep all). Tagged docks always kept.
+function M.ore_docks(glob, tags, names, known)
+  local out = {}
+  for _, t in ipairs(M.TARGETS) do
+    if t.item and t.id ~= "refuel" then
+      local seen, docks = {}, {}
+      local function add(id, locked)
+        id = tostring(id)
+        if id == "" or seen[id] or (known and not locked and not known[id]) then return end
+        seen[id] = true
+        docks[#docks + 1] = { id = id, name = names[id] or ("Dock " .. id) }
+      end
+      for _, id in ipairs(tags[t.tag] or {}) do add(id, true) end
+      for _, id in ipairs(M.id_list(glob[t.key])) do add(id, false) end
+      if #docks > 0 then out[#out + 1] = { key = t.id, label = t.label, docks = docks } end
+    end
+  end
+  return out
+end
+-- Manual dock picker options: Auto first, then the docks of ore key (or of every ore when key is nil, grouped by 'Label: ')
+function M.dock_pick_opts(list, key)
+  local o, seen = { { id = "auto", text = "Auto (no manual dock)" } }, {}
+  for _, g in ipairs(list) do
+    if not key or g.key == key then
+      for _, d in ipairs(g.docks) do
+        if not seen[d.id] then
+          seen[d.id] = true
+          o[#o + 1] = { id = d.id, text = (key and "" or (g.label .. ": ")) .. d.name .. " (" .. d.id .. ")" }
+        end
+      end
+    end
+  end
+  return o
+end
+
 local function trim(s) return (s:match("^%s*(.-)%s*$")) end
 
 -- ===== INI text <-> lines (CRLF/LF of the file is kept; the rest of the file is never reformatted) =====
@@ -96,19 +162,24 @@ end
 function M.write(lines, eol)
   local s, tmp, bak = M.join(lines, eol), M.INI .. ".tmp", M.INI .. ".bak"
   local function slurp(p) local f = io.open(p, "rb"); if not f then return nil end local d = f:read("*a"); f:close(); return d end
-  local function fail() os.remove(tmp); os.remove(bak); return false end
-  if not put(tmp, s) or slurp(tmp) ~= s then return fail() end
+  local function report(ok, why)   -- one line per write call (always on)
+    if ok then print("[FleetUI] FleetSettings write ok path=" .. M.INI .. " bytes=" .. #s)
+    else print("[FleetUI] FleetSettings write failed at " .. why .. " path=" .. M.INI) end
+    return ok
+  end
+  local function fail(why) os.remove(tmp); os.remove(bak); return report(false, why) end
+  if not put(tmp, s) or slurp(tmp) ~= s then return fail("tmp write/verify") end
   local old = slurp(M.INI)
-  if old == nil and os.rename(M.INI, M.INI) then return fail() end   -- exists but unreadable (directory, locked): leave it alone
-  if old ~= nil and (not put(bak, old) or slurp(bak) ~= old) then return fail() end
-  if old ~= nil and not os.remove(M.INI) then return fail() end
-  if os.rename(tmp, M.INI) then os.remove(bak); return true end
+  if old == nil and os.rename(M.INI, M.INI) then return fail("target unreadable") end   -- exists but unreadable (directory, locked): leave it alone
+  if old ~= nil and (not put(bak, old) or slurp(bak) ~= old) then return fail("bak copy") end
+  if old ~= nil and not os.remove(M.INI) then return fail("remove target") end
+  if os.rename(tmp, M.INI) then os.remove(bak); return report(true) end
   print("[FleetUI] STEP FleetSettings.ini rename failed, writing directly\n")
-  if put(M.INI, s) then os.remove(tmp); os.remove(bak); return true end
+  if put(M.INI, s) then os.remove(tmp); os.remove(bak); return report(true) end
   if old ~= nil then put(M.INI, old) end   -- total failure: put the original back (the .bak stays if even that fails)
   os.remove(tmp)
   if old ~= nil and slurp(M.INI) == old then os.remove(bak) end
-  return false
+  return report(false, "direct write (restore tried)")
 end
 
 -- section-aware INI: section nil = top level, else "ship.<id>"

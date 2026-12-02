@@ -12,7 +12,7 @@ for _, r in ipairs({ {1366, 768}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3440
       local sum, hasHidden = 0, false
       for k, v in pairs(px) do sum = sum + v; if hidden[k] then hasHidden = true end end
       eq(sum <= inner or hasHidden == false and sum - inner <= 0, true, "sum px <= list inner " .. tag .. " sum " .. sum .. " inner " .. inner)
-      eq(sum <= LU.winWidth(r[1]) / S - LU.WIN_PAD, true, "sum px <= window inner " .. tag)
+      eq(sum <= LU.layout(r[1], nil, S).virtW - LU.WIN_PAD, true, "sum px <= window inner " .. tag)
       for _, c in ipairs(L.cols) do
         eq(hidden[c.k] == true and ch[c.k] == 0 or ch[c.k] >= LU.MIN_CHARS, true, "limit >= 3 or hidden " .. tag .. " " .. c.k)
         eq(hidden[c.k] == nil or c.opt ~= nil, true, "only optional columns hide " .. tag .. " " .. c.k)
@@ -32,6 +32,19 @@ end
 
 def test_columns_maths():
     run(BODY)
+
+
+def test_layout_min_virtual():
+    run(r"""
+local LU = dofile(SRC .. "listutil.lua")
+for _, S in ipairs({ 0.8, 1.0, 1.25, 1.5 }) do
+  local L = LU.layout(1920, 1080, S)
+  eq(L.virtW >= LU.MINV_W or L.realW == math.floor(0.95 * 1920), true, "virtW >= MINV_W or 95% cap " .. S)
+  eq(L.realW <= 0.95 * 1920, true, "realW <= 95% of 1920 " .. S)
+  eq(math.floor(L.realW / S) == L.virtW and math.floor(L.realH / S) == L.virtH, true, "layout consistent " .. S)
+  eq(LU.colChars("esc", 1920, S).name >= LU.MIN_CHARS, true, "min chars at " .. S)
+end
+""")
 
 
 def _lua_px(name):

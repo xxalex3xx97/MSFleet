@@ -1974,7 +1974,30 @@ static void t_dock_tags()
     CHECK(autofilter_pairs({dock_tag_parse(70, "[REFUEL] [AUTO-FILTER] [NICKEL]")}, {Config()}).empty());
     CHECK((refuel_by_fuel({50, 51, 9}, g_dock_tags, 2) == std::vector<int>{51, 9}));
     CHECK((refuel_by_fuel({50, 51, 9}, g_dock_tags, 1) == std::vector<int>{50, 51, 9}));
-    CHECK((refuel_by_fuel({50}, g_dock_tags, 2) == std::vector<int>{50}));
+    CHECK(refuel_by_fuel({50}, g_dock_tags, 2).empty());   // no serving dock = empty, no fallback
+    { Config gc; gc.fuel[0] = {1, 300, 300}; gc.fuel[1] = {1, 300, 300}; gc.fuel[2] = {1, 300, 300};
+      int64_t a[N_FUEL] = {800, 0, 0}, b[N_FUEL] = {0, 0, 0}, d[N_FUEL] = {800, 0, 800}, e[N_FUEL] = {-1, 0, 0};
+      CHECK(!fuel_group_low(gc, a));        // H800/D0: hydrogen held, not low
+      CHECK(fuel_group_low(gc, b));         // H0/D0: low
+      CHECK(!fuel_group_low(gc, d));
+      CHECK(fuel_group_low(gc, e));         // unreadable member skipped
+      Config gd = gc; gd.fuel[0].on = 0;    // only deuterium enabled, hydrogen still counts as held
+      CHECK(!fuel_group_low(gd, a) && fuel_group_low(gd, b));
+      Config gw = gc; gw.fuel[0].on = 0; gw.fuel[2].on = 0;   // only warp enabled: group never low
+      CHECK(!fuel_group_low(gw, b)); }
+    { // dock tags only route: [DEUTERIUM] dock, fuel_deuterium_on=0 -> NO deuterium need, no refuel
+      std::vector<DockTag> dt = {dock_tag_parse(70, "[REFUEL] [DEUTERIUM]")};
+      Config dc; dc.fuel[0] = {0, 300, 300}; dc.fuel[1] = {1, 300, 300}; dc.fuel[2] = {0, 300, 300}; dc.refuel_docks = {70};
+      int64_t none[N_FUEL] = {0, 500, 0};   // H 0, D 0, W 500
+      CHECK(!(fuel_need_mask(dc, none) & FUEL_BIT[2]));   // D off: no D need
+      CHECK(!fuel_group_low(dc, none));                    // H off + D off: nothing to refuel
+      CHECK(dock_offers_fuel(dc, dt, 2));                  // the dock still routes D (routing only)
+      CHECK(!dock_offers_fuel(dc, dt, 2, 1 << 2));         // per-ship explicit off stays off
+      CHECK(!dock_offers_fuel(dc, dt, 1));                 // warp refuel skipped with only D docks
+      dt.push_back(dock_tag_parse(71, "[REFUEL]")); dc.refuel_docks = {70, 71};
+      CHECK(dock_offers_fuel(dc, dt, 1) == (dc.fuel[1].on != 0));   // mask-0 dock offers warp
+      Config dn = dc; dn.refuel_docks = {71};
+      CHECK(dock_offers_fuel(dn, dt, 1)); }
     CHECK((refuel_by_fuel({50, 51, 9}, g_dock_tags, 0) == std::vector<int>{50, 51, 9}));
     Config fc; fc.fuel[0] = {1, 300, 300}; fc.fuel[1] = {0, 300, 300}; fc.fuel[2] = {1, 300, 300};
     int64_t h1[N_FUEL] = {500, 0, 100}, h2[N_FUEL] = {500, 0, 500};
@@ -2811,6 +2834,18 @@ static void t_mine_overlay()
     CHECK(c3.radius == "100000km"); CHECK(c3.mining_distance == "1m"); CHECK(c3.warp_range == "1km"); CHECK(c3.belt == base.belt);
     Config c4 = base; ss_apply(c4, d, 4, "", "");
     CHECK(cfg_same(c4, base)); CHECK(c4.radius == base.radius);
+    SsDoc dk;   // mine.docks: csv of dock ids (Manual dock mode); absent = empty
+    CHECK(ss_parse("{\"v\":1,\"ship\":{\"9\":{\"mine.docks\":\"12,40\"}}}", dk));
+    Config k1 = base; ss_apply(k1, dk, 9, "", "");
+    CHECK(k1.manual_docks == std::vector<int>({12, 40}));
+    Config k2 = base; ss_apply(k2, dk, 8, "", "");
+    CHECK(k2.manual_docks.empty());
+    SsDoc jj;   // mine.jolly: bool flag; absent = off
+    CHECK(ss_parse("{\"v\":1,\"ship\":{\"9\":{\"mine.jolly\":true}}}", jj));
+    Config j1 = base; ss_apply(j1, jj, 9, "", "");
+    CHECK(j1.jolly);
+    Config j2 = base; ss_apply(j2, jj, 8, "", "");
+    CHECK(!j2.jolly);
 }
 
 static void t_autostart()
@@ -2924,6 +2959,40 @@ static void t_atk_cube()
     CHECK(fl_keep_settle(true, 100, 900) == 100 && fl_keep_settle(false, 100, 900) == 900);
 }
 
+// dock_mode: global clamp 1-4 (default 2), per-ore dock_mode_<ore> 0-4 (default 0), missing key = default, dock_mode_of override vs global, global-only in per-ship kv
+static void t_dock_mode()
+{
+    reset_globals();
+    std::vector<std::string> msgs;
+    std::map<std::string, std::string> kv = {{"dock_mode", "9"}};
+    clamp_kv(kv, msgs);
+    CHECK(kv["dock_mode"] == "4");
+    kv = {{"dock_mode", "0"}};
+    clamp_kv(kv, msgs);
+    CHECK(kv["dock_mode"] == "1");
+    Config c;
+    CHECK(c.dock_mode == 2);                                   // default Rotation
+    for (int i = 0; i < N_ORE; ++i) CHECK(c.dock_mode_ore[i] == 0);
+    apply_kv(c, {{"dock_mode", "3"}}, false);
+    CHECK(c.dock_mode == 3);
+    apply_kv(c, {{"dock_mode", "7"}}, false);                  // apply_kv clamps too
+    CHECK(c.dock_mode == 4);
+    apply_kv(c, {{"dock_mode", ""}}, false);                   // empty = default 2
+    CHECK(c.dock_mode == 2);
+    apply_kv(c, {{"dock_mode_nickel", "4"}, {"dock_mode_cobalt", "9"}, {"dock_mode_titanium", "0"}}, false);
+    CHECK(c.dock_mode_ore[1] == 4);
+    CHECK(c.dock_mode_ore[2] == 4);                            // clamped
+    CHECK(c.dock_mode_ore[0] == 0);
+    CHECK(c.dock_mode_ore[3] == 0);                            // missing key = 0
+    Config p;
+    apply_kv(p, {{"dock_mode", "1"}, {"dock_mode_nickel", "3"}}, true);   // per ship: dock_mode is global only, per-ore is allowed
+    CHECK(p.dock_mode == 2);
+    CHECK(p.dock_mode_ore[1] == 3);
+    c.dock_mode = 3; c.dock_mode_ore[1] = 0; c.dock_mode_ore[2] = 4;
+    CHECK(dock_mode_of(c, 1) == 3);                            // 0 = use global
+    CHECK(dock_mode_of(c, 2) == 4);                            // override wins
+}
+
 int main()
 {
     const Case cases[] = {
@@ -2971,7 +3040,7 @@ int main()
         {"approach_throttle", t_approach_throttle}, {"bubble", t_bubble}, {"bubble_ladder", t_bubble_ladder}, {"bubble_scope", t_bubble_scope}, {"tune_geom", t_tune_geom}, {"flight_warp", t_flight_warp}, {"sweep_return_flee", t_sweep_return_flee}, {"path2_rules", t_path2_rules},
         {"reg_abs_m", t_reg_abs_m}, {"reg_helpers", t_reg_helpers},
         {"box_probe_parse", t_box_probe_parse}, {"box_probe_uu_fwd", t_box_probe_uu_fwd},
-        {"lowpower", t_lowpower}, {"power_probe_fmt", t_power_probe_fmt}, {"power_grid_auto", t_power_grid_auto}, {"repair", t_repair}, {"fleet_nonmining", t_fleet_nonmining}, {"act_stop_hold", t_act_stop_hold}, {"act_dock_group", t_act_dock_group}, {"act_undock_park_collect", t_act_undock_park_collect}, {"act_unknown_idem", t_act_unknown_idem}, {"station_names", t_station_names}, {"stations_stale", t_stations_stale}, {"escort", t_escort}, {"fire_compact", t_fire_compact}, {"clean", t_clean}, {"belt_idle_tried", t_belt_idle_tried}, {"log_pass", t_log_pass}, {"home_box", t_home_box}, {"ship_overlay", t_ship_overlay},
+        {"lowpower", t_lowpower}, {"power_probe_fmt", t_power_probe_fmt}, {"power_grid_auto", t_power_grid_auto}, {"repair", t_repair}, {"fleet_nonmining", t_fleet_nonmining}, {"act_stop_hold", t_act_stop_hold}, {"act_dock_group", t_act_dock_group}, {"act_undock_park_collect", t_act_undock_park_collect}, {"act_unknown_idem", t_act_unknown_idem}, {"station_names", t_station_names}, {"stations_stale", t_stations_stale}, {"escort", t_escort}, {"fire_compact", t_fire_compact}, {"clean", t_clean}, {"belt_idle_tried", t_belt_idle_tried}, {"log_pass", t_log_pass}, {"home_box", t_home_box}, {"ship_overlay", t_ship_overlay}, {"dock_mode", t_dock_mode},
     };
     for (const Case& c : cases)
     {

@@ -84,7 +84,7 @@ def test_pak_source_names():
     src = open(os.path.join(ue, "add_fleet_window.py"), encoding="utf-8").read()
     assert "'Box_WinW'" in src and "'Ov_Win'" in src
     for n in ("Txt_FeName", "Bdr_FeChip", "Txt_FeRole", "Row_FeDoing", "Txt_FeState", "Txt_FeDoing", "PB_FeHull", "Txt_FeHullPct", "Txt_FeDist",
-              "Btn_FeLog", "Txt_FeLog", "Btn_FePin", "Txt_FePin", "Btn_FeAction", "Txt_FeAction", "Img_FeHolo", "Pnl_FlLoading", "Panel", "Col_Centre"):
+              "Btn_FeLog", "Txt_FeLog", "Btn_FeCog", "Btn_FeAction", "Txt_FeAction", "Img_FeHolo", "Pnl_FlLoading", "Panel", "Col_Centre"):
         assert "'%s'" % n in src, n
     lua = open(os.path.join(SCR, "fleet_ui.lua"), encoding="utf-8").read()
     assert '"Box_WinW"' in lua

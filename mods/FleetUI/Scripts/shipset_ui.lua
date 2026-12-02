@@ -7,7 +7,7 @@ return function(X)
   local D = { model = model }
 
   -- Cog panel (Pnl_Settings) autostart boxes <-> FleetShips.json GLOBAL layer; key absent = checked. cg.mk[box] = last value painted/written (nil = repaint from file).
-  local CHK = { { "Chk_SsAutoLoad", "gen.autostart_load" }, { "Chk_SsAutoRole", "gen.autostart_role" } }
+  local CHK = { { "Chk_SsAutoLoad", "gen.autostart_load" }, { "Chk_SsAutoRole", "gen.autostart_role" }, { "Chk_SsTags", "gen.tags_in_names" } }
   local cg = { open = false, mk = {} }
   local function cfind() local f = api.subShown and api.subShown("dev") and api.subFind("dev"); return f or UI.index("Pnl_Settings") end
   local function cogPaint()
@@ -27,6 +27,7 @@ return function(X)
         if SC.write(d) then cg.mk[c[1]] = v; n = n + 1 else cg.mk[c[1]] = nil; X.hint("Could not write FleetShips.json") end
       end
     end
+    if n > 0 and UI.ST and UI.ST.enabled_reset then UI.ST.enabled_reset() end   -- tags toggle takes effect at once (ship_tags T.enabled cache)
     return n
   end
   function D.cog() if cg.open then cogFlush() end; cg.open = true; cg.mk = {}; cogPaint() end

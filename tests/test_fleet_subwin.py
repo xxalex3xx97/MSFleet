@@ -251,6 +251,33 @@ do
   X.SW.tick(); eq(X.SW.pending("w"), true, "p5 first failure -> still pending")
   X.clock = X.clock + 10; X.SW.tick(); eq(X.SW.pending("w"), false, "p6 two failures -> OFF -> not pending")
 end
+-- want (cog asked before build): onReady once on create, wanted() tracks it, no-op on built/off, cleared by drop
+do
+  local X = env(); local got = 0
+  X.SW.register("w", { pkg = "/Game/X", onReady = function() got = got + 1 end })
+  X.SW.want("w"); eq(X.SW.wanted(), true, "want: wanted true")
+  X.SW.tick(); eq(got, 1, "want: onReady once on create"); eq(X.SW.wanted(), false, "want: cleared after create")
+  X.SW.tick(); eq(got, 1, "want: no repeat")
+end
+do
+  local X = env(); local got = 0
+  local SW = up(X, "w", { onReady = function() got = got + 1 end })
+  SW.want("w"); eq(SW.wanted(), false, "want: built window no-op"); eq(got, 0, "want: built no onReady")
+end
+do
+  local X = env({ kill = { w = true } }); X.SW.register("w", { pkg = "/Game/X" })
+  X.SW.want("w"); eq(X.SW.wanted(), false, "want: killed window no-op")
+end
+do
+  local X = env({ createNil = true }); local got = 0
+  X.SW.register("w", { pkg = "/Game/X", onReady = function() got = got + 1 end })
+  X.SW.want("w"); X.SW.tick(); eq(X.SW.wanted(), true, "want: one failure still wanted")
+  X.clock = X.clock + 10; X.SW.tick(); eq(X.SW.wanted(), false, "want: OFF clears wanted"); eq(got, 0, "want: OFF never onReady")
+end
+do
+  local X = env(); X.SW.register("w", { pkg = "/Game/X" }); X.SW.want("w")
+  X.SW.drop(); eq(X.SW.wanted(), false, "want: drop clears wanted")
+end
 os.exit(fails == 0 and 0 or 1)
 '''
 
@@ -278,6 +305,11 @@ def source_checks():
     chk("src fleet_win dropSubs() inside destroy", "dropSubs()" in lua_body(fw, "local function destroy()"))
     chk("src fleet_win SW.closeAll inside hide", "SW.closeAll" in lua_body(fw, "local function hide()"))
     chk("src main W.escape", "W.escape" in mn)
+    pw = lua_body(fw, "local function startPrewarm()")
+    chk("src startPrewarm drives SW.tick", "pcall(SW.tick)" in pw)
+    chk("src SW.tick call not gated on M.isOpen()", not any("pcall(SW.tick)" in l and "M.isOpen()" in l for l in fw.splitlines()))
+    chk("src prebuildTick never calls SW.tick", "SW.tick" not in lua_body(fw, "prebuildTick = function()"))
+    chk("src no SW.tick on PB done", 'PB.state == "done" then pcall(SW.tick)' not in fw)
     chk("src fleet_win exactly 1 RegisterHook", len(re.findall(r"RegisterHook", fw)) == 1)
     # z-order: main < sub-windows < popup lift; popups (inside main WBP) must be above every sub-window
     zs = {k: re.search(r"^local %s = (\d+)" % k, fw, re.M) for k in ("Z", "Z_SUB", "Z_POP")}

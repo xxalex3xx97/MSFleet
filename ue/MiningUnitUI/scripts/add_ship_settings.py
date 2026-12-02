@@ -13,7 +13,7 @@ import sys, os
 def manifest():
     """[(widget name, kind)] of everything Lua may bind or the test checks"""
     return [('Btn_FlSettings', 'button'), ('Chk_SsAutoLoad', 'control'), ('Chk_SsAutoRole', 'control'), ('Row_StAutoLoad', 'row'), ('Row_StAutoRole', 'row'),
-            ('Txt_SsAutoLoadLbl', 'label'), ('Txt_SsAutoRoleLbl', 'label')]
+            ('Txt_SsAutoLoadLbl', 'label'), ('Txt_SsAutoRoleLbl', 'label'), ('Row_StTags', 'row'), ('Chk_SsTags', 'control'), ('Txt_SsTagsLbl', 'label')]
 
 
 def write_manifest():
@@ -50,6 +50,7 @@ def fl_button(w):
     if not _find(w, 'Row_FlActionBar'):
         print('MISSING Row_FlActionBar'); return
     icon_button(w, 'Btn_FlSettings', 'Row_FlActionBar', None, None, 'Txt_FlSettings', 'Settings', 12, '333333', h_px=32, pad=(0, 0, 6, 0), v='Center')
+    fit(w, 'Btn_FlSettings', 1.0)
     row = _find(w, 'Row_FlActionBar')
     for c in row.get_all_children():  # the filler goes back to the end
         if c.get_name().startswith('Row_FlActionBar_Sp'):
@@ -62,7 +63,9 @@ def cog_checks(w):
     if not _find(w, 'Col_StList'):
         print('MISSING Col_StList'); return
     for row, chk, lbl, label, tip in (('Row_StAutoLoad', 'Chk_SsAutoLoad', 'Txt_SsAutoLoadLbl', 'Auto start on load', None),
-                                      ('Row_StAutoRole', 'Chk_SsAutoRole', 'Txt_SsAutoRoleLbl', 'Auto start on role change', 'Miners only; other roles start by their role')):
+                                      ('Row_StAutoRole', 'Chk_SsAutoRole', 'Txt_SsAutoRoleLbl', 'Auto start on role change', 'Miners only; other roles start by their role'),
+                                      ('Row_StTags', 'Chk_SsTags', 'Txt_SsTagsLbl', 'Write role/ore tags in ship names',
+                                       'Fleet adds [ROLE] and [ORE] tags to ship names for display only. Off: Fleet removes its own tags. Never affects ship behaviour.')):
         if _find(w, row):
             continue
         _hb(w, row, 'Col_StList', var=True, h='Fill', pad=(0, 2, 0, 2))

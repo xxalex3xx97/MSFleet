@@ -12,12 +12,17 @@ return function(X)
   local function vis(o, shown) api.setVis(o, shown and 0 or 1) end
   local function ctxOf(id) local c = X.ctxOf(id); if c and X.iniBase then c.base = X.iniBase(c.sid) end if c and X.dockOpts then c.docks = X.dockOpts() end return c end
   local function ctxs() local o = {}; for _, s in ipairs(st.sids) do o[#o + 1] = ctxOf(s) end return o end
+  local openIds   -- forward decl: W.reg's onReady calls it (defined below)
 
   function W.find() return api.subShown and api.subShown("ship") and api.subFind("ship") or nil end
   function W.reg()
     if api.subReg then api.subReg("ship", { pkg = "/Game/FleetUI/WBP_FleetShipSettings", name = "WBP_FleetShipSettings_C", scale = "Sc_TextSize",
       must = { "Btn_SwClose", "Btn_SwOutside", "Sb_Sw", "Row_SsRoleGroup" },
-      bind = function(f) W.bind(f) end, onShow = function() W.show() end, onHide = function() W.hide() end }) end
+      bind = function(f) W.bind(f) end, onShow = function() W.show() end, onHide = function() W.hide() end,
+      onReady = function()   -- sub-window built after a cog press: open it now if the main window is still up
+        local w = W.want; W.want = nil
+        if w and api.mainOpen and api.mainOpen() then openIds(w.sids, w.names, w.roles) end
+      end }) end
   end
 
   -- the ONLY write path: read the file, apply to every selected ship, write once
@@ -135,16 +140,36 @@ return function(X)
     tipw(f, "Btn_SsResetGroup", "Clear this ship's overrides so it follows its group.")
   end
 
+  function openIds(sids, names, roles)
+    st = { open = true, sids = sids, names = names, roles = roles, msg = nil, painted = {}, nav = { "main" } }
+    local ok = api.subOpen ~= nil and api.subOpen("ship") == true
+    if not ok then
+      st.open = false
+      if api.subPending ~= nil and api.subPending("ship") == true then
+        W.want = { sids = sids, names = names, roles = roles }
+        if api.subWant then api.subWant("ship") end
+        X.hint("Ship settings are loading, they open by themselves")
+      else
+        X.hint("Ship settings unavailable")
+      end
+    end
+    return ok
+  end
+
   function W.open()
     local sids, names, roles = {}, {}, {}
     for _, s in ipairs(X.selShips()) do
       if s.sel then sids[#sids + 1] = tostring(s.id); names[#names + 1] = tostring(s.name or s.id); roles[#roles + 1] = s.role end
     end
     if #sids == 0 then X.hint("Select a ship"); return false end
-    st = { open = true, sids = sids, names = names, roles = roles, msg = nil, painted = {}, nav = { "main" } }
-    local ok = api.subOpen ~= nil and api.subOpen("ship") == true
-    if not ok then st.open = false; X.hint(api.subPending ~= nil and api.subPending("ship") == true and "Ship settings are still loading: close the Fleet window and reopen it in a few seconds" or "Ship settings unavailable") end
-    return ok
+    return openIds(sids, names, roles)
+  end
+
+  -- one ship's settings from its row cog (fleet_ui / group_tabs / miners_tab)
+  function W.openShip(id)
+    id = tostring(id)
+    local nm, rl = X.shipName(id)
+    return openIds({ id }, { tostring(nm or id) }, { rl })
   end
 
   local function paintRow(find, f)

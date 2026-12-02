@@ -155,6 +155,11 @@ eq(#starts(S.drop_start(S.empty(), plan2)), 2, "drop_start no overrides keeps al
 eq(S.role_start(d1, "Clean", "2"), nil, "role_start ship 2 off"); eq(S.role_start(d1, "Clean", "1"), "clean", "role_start ship 1 on")
 eq(S.role_start(d2, "Escort", "1"), "resume", "role_start global off + ship on"); eq(S.role_start(d2, "Escort", "2"), nil, "role_start global off other ship")
 eq(S.role_start(on, "Clean", "1"), "clean", "role_start no overrides with sid")
+-- mine.docks (csv of dock ids, Manual dock mode): plain scalar string, round-trips, absent = nil
+local md = S.decode('{"v":1,"ship":{"4":{"mine.docks":"12,40"}}}')
+eq(S.get(md, "ship", 4, "mine.docks"), "12,40", "mine.docks string")
+eq(S.get(md, "ship", 5, "mine.docks"), nil, "mine.docks default absent")
+eq(S.decode(S.encode(md)).ship["4"]["mine.docks"], "12,40", "mine.docks roundtrip")
 eq(S.role_start(on, "Attack"), nil, "role_start Attack none"); eq(S.role_start(on, "Defend"), nil, "role_start Defend none"); eq(S.role_start(on, "Mine"), nil, "role_start Mine none"); eq(S.role_start(on, "None"), nil, "role_start None none")
 '''
 

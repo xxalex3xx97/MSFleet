@@ -406,8 +406,8 @@ def check_details():  # slice B2-S3: ship Details panel + row click
     report("det_names_in_NAMES", ["not in M.NAMES: " + ", ".join(miss)] if miss else [])
     report("det_stub_strings", [] if '"ship_detail"' in stubs and "FleetShipDetail.txt" in stubs and "MiningLog.txt" in stubs else ["ship_detail / FleetShipDetail.txt missing in stubs"])
     report("det_bound", [] if 'UI.bind_button(f, "Btn_FrSel"' in ui and 'UI.bind_button(f, "Btn_FrRole"' in ui and 'UI.bind_button(f, "Btn_FrDetails"' in ui else ["row buttons not bound"])
-    cols = re.search(r"FLEET_COLS = \[(.*?)\]\n", py, re.S).group(1)
-    report("det_button_last_col", [] if re.findall(r"\('(\w+)', '", cols)[-1:] == ["Btn_FrDetails"] else ["Btn_FrDetails not last column"])
+    cols = re.search(r"FLEET_COLS = \[(.*?)\)\]", py, re.S).group(1) + ")"
+    report("det_button_last_col", [] if re.findall(r"\('(\w+)', '", cols)[-2:] == ["Btn_FrDetails", "Btn_FrCog"] else ["Btn_FrDetails not before Btn_FrCog (last)"])
     report("det_no_remove_entry", ["RemoveEntry"] if "RemoveEntry" in ui + read(FLEET_WIN) else [])
     sends = ui.count("FS.ship_detail(")
     report("det_sent_only_open_close", [] if sends == 2 and "FS.ship_detail(" not in lua_body(ui, "function M.tick()") + lua_body(ui, "function repaintDetailBody()")
@@ -676,7 +676,7 @@ def check_role_opts():  # role option lists, haul item picker + rows, escort but
               "Hold position", "Return to dock", "Follow me", "Return to group center", "Diamond", "Circle",
               "Arrow (wedge)", "Line abreast", "Column (single file)", "Box", "Free (loose cloud)", "Formation"):
         if '"%s"' % s not in ui: pr.append("option text missing: " + s)
-    for s in ("Select this ship", "Add to escort", "Remove from escort", "Follow this ship", "+ Add", "- Remove"):
+    for s in ("Ship settings", "Add to escort", "Remove from escort", "Follow this ship", "+ Add", "- Remove"):
         if '"%s"' % s not in ui: pr.append("escort label missing: " + s)
     if "if f.opts then return f.opts end" not in ui: pr.append("fieldOpts opts shortcut missing")
     # haul item picker (optItems / api.itemList) is rebuilt in round-3 part 2
@@ -1270,7 +1270,7 @@ def check_assign_doing():  # Part A Lua: Fleet miner assignment in the Doing tex
     pr = []
     if "r[10]" not in stubs or "parse_assign(r[10])" not in stubs: pr.append("fleet_stubs.lua does not read r[10]")
     if "assign = s.assign" not in ui: pr.append("shipsNow drops assign")
-    for pat in ('UI.text(f("Txt_FrDoing"), doingText(s))', 'UI.text(f("Txt_FeDoing"), LU.ell(og and ("In Group " .. og) or doingText(s), RL.doing))', '"Doing: " .. doingText(ship)', 'UI.text(f("Txt_DetLog_1"), "")', "assignSig(s), applied"):
+    for pat in ('UI.text(f("Txt_FrDoing"), doingText(s))', 'UI.cell(f("Txt_FeDoing"), og and ("In Group " .. og) or doingText(s))', '"Doing: " .. doingText(ship)', 'UI.text(f("Txt_DetLog_1"), "")', "assignSig(s), applied"):
         if pat not in ui: pr.append("fleet_ui.lua lacks " + pat)
     if 'UI.JM.status_text(' not in ui: pr.append("status_text use")
     if 'UI.text(f("Txt_FrDoing"), s.status)' in ui or '"Doing: " .. tostring(ship.status)' in ui: pr.append("raw status still shown")
@@ -1454,9 +1454,9 @@ def check_r3b():  # round 3 part 2: escort members, settings cog
                 "local function escAssign(id)", "local function escRemove(id)", "EG.add(groups, S.escSel, id)", "EG.remove(groups, id)", "FS.escort_save_groups, escEnsure()", "FS.escort_add(id, g.target)",
                 "local ids = EG.del(groups, r.i)", "EG.new(K.CAPTAIN, M.ESC_DIST_DEF, \"diamond\")", '"Select or create a group first"', '"No escort group yet. Press + New escort group."',
                 'UI.text(pe("Txt_FlStopAll"), "Empty group")', 'key = "escG"', 'box = "Dyn_FlEscGroups"', 'UI.sel_field(pe, "Sel_FlForm"', "EG.groupOf(escEnsure(), id)", 'dofile(SRC .. "escort_groups.lua")',
-                'UI.text(pe("Txt_EsMsg"), S.escMsg or "")', 'setBrush(f("Fe_Root"), s.sel and "33291A" or "2A2A2A")', 's.sel and "Selected" or "Select"',
+                'UI.text(pe("Txt_EsMsg"), S.escMsg or "")', 'setBrush(f("Fe_Root"), s.sel and "33291A" or "2A2A2A")',
                 '" removed from escort"', '" added to escort"',
-                '"Selected: " .. tostring(r.item.name)', 'S.escMsg = "Selection cleared"', 'S.escMsg = "Group emptied"', "S.hint = nil; S.msg = nil; S.escMsg = nil",
+                'S.escMsg = "Selection cleared"', 'S.escMsg = "Group emptied"', "S.hint = nil; S.msg = nil; S.escMsg = nil",
                 "tostring(S.escGroups and EG.groupOf(S.escGroups, s.id))"):
         if pat not in ui: pr.append("fleet_ui.lua lacks " + pat)
     # -- settings cog + modal
@@ -1728,6 +1728,8 @@ def run_lua(driver, *args):
     lines, skip = [], False
     for l in r.stdout.splitlines():
         l = l.rstrip("\r")
+        if l.startswith("[FleetUI] FleetSettings path="):   # load probe of mine_cfg.lua (always on), not under test
+            continue
         if l == "[FleetUI] STEP MSCore fleets API missing: game fleets off":   # the one expected line (no MSCore in the test env); print adds a blank after it
             skip = True
             continue
@@ -2007,7 +2009,7 @@ def check_r4_clamp():
     rpl = lua_body(ui, "function UI.routePoll(")   # route boxes live in the Pnl_Route modal (UI.routePoll)
     if rpl.count('syncBox(rp, "Edt_RlHStepAmt_" .. i, K.AMT') != 1 or 'syncBox(pc, "Edt_CdVal_" .. i' not in rpl or 'syncBox(pc, "Edt_CdMin", K.AMT' not in rpl: pr.append("haul route boxes do not use syncBox")
     if "AMT = { min = 0, max = 9999, int = true }" not in ui: pr.append("haul box bounds 0..9999 int")
-    pm = lua_body(ui, "local function pollMine(")
+    pm = lua_body(ui, "local function pollMineFields(")
     # pollMine writes into fd = f.gen and pg or pr (General fields live on Pnl_PageGeneral, L3b)
     if "UI.edit_field(fd, name, MC.display(f, i))" not in pm or "UI.edit_field(fd, name, prev)" not in pm or "num > typed and focused" not in pm: pr.append("pollMine does not rewrite the box")
     if "clampNum" in ui: pr.append("clampNum still used")
@@ -2062,7 +2064,7 @@ def check_r4_warp():
     if 'k = "belt_sector"' not in mc: pr.append("belt_sector field")
     mf = lua_body(ui, "local function mineFlush(")
     if '(K.MF[w].sc == "global" and global or ship)[K.MF[w].k] = o.ini' not in mf: pr.append("mineFlush writes K.MF[w].k generically (belt_sector)")
-    pm, paint = lua_body(ui, "local function pollMine("), lua_body(ui, "local function paintMine(")
+    pm, paint = lua_body(ui, "local function pollMineFields("), lua_body(ui, "local function paintMine(")
     if 'f.kind ~= "sel"' not in pm or 'if f.kind == "sel" then' not in paint: pr.append("pollMine / paintMine must skip the select-kind Belt (no Edt_RlMBelt box)")
     if 'UI.sel_field(pr, "Sel_RlMBelt"' not in paint or "open = function() openSectors(SEC.MINE_SPECIALS, mineBelt(), mineSetBelt, { ores = true }) end" not in paint: pr.append("Sel_RlMBelt hookup")
     if "m.ov.Belt = { disp = id, ini = id }" not in ui or "m.pend.Belt = ids" not in ui: pr.append("mineSetBelt")
@@ -2533,7 +2535,7 @@ def check_holo_prewarm():  # 2026-11-21: whole list in one paint, holograms prew
         if want not in ui: pr.append("fleet_ui missing: " + want)
     if "not S.fleetPainted then return end" in ui: pr.append("holo() must not wait for a first paint")
     for want in ("local PW_DELAY, PW_GAP, PW_POLL, PW_FAILS, PW_PENDS, PW_LOOP = 10, 0.7, 3, 3, 10, 700",
-                 "local function pwTick()", "M.isOpen() or M.closing or REOPEN", "now - PW.readyAt < PW_DELAY", "now - PW.askAt < PW_GAP",
+                 "local function pwTick()", "if M.closing or REOPEN then return end", "if not MSC or PW.off or M.isOpen() then return end", "now - PW.readyAt < PW_DELAY", "now - PW.askAt < PW_GAP",
                  "IsGamePaused", "not PW.warm[id]", "(PW.fail[id] or 0) < PW_FAILS", "if ok(PW.host) then return PW.host end",
                  "if ok(PW.host) then return end", "shipHolo = shipHolo, holoWarm = holoWarm", "pcall(startPrewarm)", "FLEET.shipIds()"):
         if want not in win: pr.append("fleet_win missing: " + want)
@@ -2959,8 +2961,14 @@ def check_top_locals():  # 2026-11-26: Lua main chunk limit is 200 locals (fleet
     report("top_locals", pr)
 
 
+def check_tick_shipsnow_once():  # 2026-12-01 lag: M.tick calls shipsNow at most once per 1 s, shared by ST.tick + SN.tick
+    tk = lua_body(read(FLEET), "function M.tick(")
+    ok = tk.count("tc.sn = shipsNow()") == 1 and "os.clock() - tc.at >= 1" in tk and tk.count("UI.ST.tick, snNow") == 1 and tk.count("UI.SN.tick(snNow") == 1 and "shipsNow" not in tk.split("tc.sn = shipsNow()")[1].split("\n")[0].replace("shipsNow()", "", 1) and "ST.tick, shipsNow" not in tk
+    report("tick_shipsnow_once", [] if ok else ["M.tick must read shipsNow() once per 1 s (tc.sn) and pass snNow to ST.tick and SN.tick"])
+
+
 if __name__ == "__main__":
-    for chk in (check_loader_overlay, check_role_pending_and_ui_fixes, check_dock_paint_calls, check_painting_guard, check_s7_pool, check_docks_stale, check_s6_jobs,check_escort_stance, check_escort_stance_ui, check_modal_guards, check_window_persist, check_holo_prewarm, check_mining_owned_role, check_mine_blocked_ui, check_role_files, check_slice_t, check_escort_s3, check_escort_r2,check_holo_host, check_slice_l, check_role_opts, check_a1, check_g1b, check_g1a, check_f2, check_details, check_select_all, check_pool, check_demo_flag, check_no_game_paths, check_stub_calls, check_stub_log,
+    for chk in (check_tick_shipsnow_once, check_loader_overlay, check_role_pending_and_ui_fixes, check_dock_paint_calls, check_painting_guard, check_s7_pool, check_docks_stale, check_s6_jobs,check_escort_stance, check_escort_stance_ui, check_modal_guards, check_window_persist, check_holo_prewarm, check_mining_owned_role, check_mine_blocked_ui, check_role_files, check_slice_t, check_escort_s3, check_escort_r2,check_holo_host, check_slice_l, check_role_opts, check_a1, check_g1b, check_g1a, check_f2, check_details, check_select_all, check_pool, check_demo_flag, check_no_game_paths, check_stub_calls, check_stub_log,
                 check_fleet_main, check_close_name, check_fleet_win, check_dock_filter, check_gt_loops, check_tex_lifetime,
                 check_img_guard, check_img_icons, check_details_fit, check_names_in_py, check_no_secrets, check_engine_hooks, check_fleets, check_role_tab, check_r3a, check_r3b, check_mine_cfg, check_mine_fix, check_assign_doing, check_r4_sectors, check_r4_route, check_r4_roles, check_r4_stubs, check_s2_role_avail, check_actions, check_r4_clamp, check_r4_sector_modal, check_r4_warp, check_r4_haul_ui, check_r4_removed_names, check_r4_roles_ui, check_d1_session_pager_items, check_d2_pill_menu, check_popup_detect, check_crash_guard, check_defend_picker, check_sector_selector, check_sector_overflow_and_defend_ids, check_top_locals):
         try:

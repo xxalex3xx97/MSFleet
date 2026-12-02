@@ -8,7 +8,7 @@ SECTOR SELECTOR Pnl_Sector (Collapsed, after Pnl_Modal, before Pnl_Settings; SEC
 SETTINGS MODAL Pnl_Settings (LAST child of Root, Collapsed; Lua shows on Btn_Cog): Btn_StOutside (backdrop) ; Bx_St > Bx_St_In { Sz_StHdr(22) > Bdr_StHdr > Row_StHdr { Txt_StTitle 'Settings' ; Sz_StX(22x18) > Btn_StClose > Txt_StClose 'X' } ; Sz_StW(334) > Col_StList { Row_StTextSize + Row_StCombat } }. More settings = more Row_St<Key> rows in Col_StList (see comment in script).
 MODAL (Pnl_Modal > Bx_Modal > Bx_Modal_In): Sz_ModalHdr(22) > Bdr_ModalHdr(gold) > Row_ModalHdr { Txt_ModalTitle (fill) ; Sz_ModalX(22x18) > Btn_ModalClose (DANGER, Txt_ModalClose 'X') } ; Sz_ModalW(334) > Col_ModalBody { Sz_ModalSearch(26) > Edt_ModalSearch ; Txt_ModalEmpty ; Sz_ModalList > Row_ModalScroll > Opt_Modal_1..90 }.
   Option row 36 px: Row_ModalOpt_i { Sz_ModalIcon_i (32x32, always) > Img_ModalIcon_i ; Txt_ModalC1_i (fill, ellipsis, 2 lines ok) }. REMOVED: old 52x18 'Close' button slot (Btn_ModalClose_Sz). Bx_Modal_HdrBdr/_HdrSz/_Line no longer exist.
-FLEET ROW (WBP_FleetShipRow): cols Tog_FrSel, Img_FrHolo, Txt_FrName(fill), Bdr_FrChip, Row_FrDoing(fill), PB_FrHull, PB_FrCargo, Btn_FrDetails (90 cell, button right-aligned, header 'Action'). REMOVED: Btn_FrRemove/Txt_FrRemove, Btn_FrGoto/Txt_FrGoto (+ _Cell/_Sz). Group header: Txt_FgArrow REMOVED -> Sz_FgArrowOpen > Img_FgArrowOpen (T_IconDown 14), Sz_FgArrowShut > Img_FgArrowShut (rotated -90, Collapsed by default), order Txt_FgName, Txt_FgSummary, arrows.
+FLEET ROW (WBP_FleetShipRow): cols Tog_FrSel, Img_FrHolo, Txt_FrName(fill), Bdr_FrChip, Row_FrDoing(fill), PB_FrHull, PB_FrCargo, Btn_FrDetails (90 cell, button right-aligned, header 'Action'), Btn_FrCog (30 cell, ship-settings cog, no header). REMOVED: Btn_FrRemove/Txt_FrRemove, Btn_FrGoto/Txt_FrGoto (+ _Cell/_Sz). Group header: Txt_FgArrow REMOVED -> Sz_FgArrowOpen > Img_FgArrowOpen (T_IconDown 14), Sz_FgArrowShut > Img_FgArrowShut (rotated -90, Collapsed by default), order Txt_FgName, Txt_FgSummary, arrows.
 Run: UnrealEditor-Cmd <uproject> -ExecutePythonScript=<this file> -unattended -nullrhi (editor closed). Not run by the build."""
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -24,7 +24,8 @@ FLEET_COLS = [  # Name + Doing stretch (fill) to the full window width, the rest
     ('Tog_FrSel', 'seltoggle', 0, None, 30), ('Img_FrHolo', 'img', 0, (44, 28), 44), ('Txt_FrName', 'namepill', 1.6, FONTS[0] + 1),
     ('Bdr_FrChip', 'rolechip', 0, (None, 'Txt_FrRole'), 70), ('Row_FrDoing', 'icontext', 1.4, ('Txt_FrState', 'Txt_FrDoing')),
     ('PB_FrHull', 'hull', 0, 'Txt_FrHullPct', 184), ('PB_FrCargo', 'cargo', 0, 'Txt_FrCargoPct', 140),
-    ('Btn_FrLog', 'btn', 0, 'Txt_FrLog', 52, (44, 20), 'right'), ('Btn_FrDetails', 'btn', 0, 'Txt_FrDetails', 90, (52, 20), 'right')]
+    ('Btn_FrLog', 'btn', 0, 'Txt_FrLog', 52, (44, 20), 'right'), ('Btn_FrDetails', 'btn', 0, 'Txt_FrDetails', 90, (52, 20), 'right'),
+    ('Btn_FrCog', 'cog', 0, None, 30, (24, 20), 'right')]  # ship-settings cog, last column, no header label
 FLEET_LABELS = {'Txt_FrName': 'Ship', 'Bdr_FrChip': 'Role', 'Row_FrDoing': 'Doing now', 'PB_FrHull': 'Hull', 'PB_FrCargo': 'Cargo', 'Btn_FrLog': 'Log', 'Btn_FrDetails': 'Action'}
 
 
@@ -72,14 +73,14 @@ if True:
     _t(w, 'Txt_FrLostHint', 'Fr_Root', FONTS[1], DIM); _collapse(_find(w, 'Txt_FrLostHint'))
     # clicks must reach Btn_FrRowHit: every non-interactive row widget is SelfHitTestInvisible (checkbox rim, Btn_FrGoto/Remove/Details stay Visible)
     for c in FLEET_COLS:
-        if c[1] in ('btn', 'seltoggle', 'rolechip'):
+        if c[1] in ('btn', 'seltoggle', 'rolechip', 'cog'):
             continue
         for suf in ('', '_Cell', '_CellIn', '_Sz', '_Row'):
             x = _find(w, c[0] + suf)
             if x:
                 x.set_editor_property('visibility', U.SlateVisibility.SELF_HIT_TEST_INVISIBLE)
     for c in FLEET_COLS:
-        if c[1] in ('btn', 'seltoggle'):
+        if c[1] in ('btn', 'seltoggle', 'cog'):
             for suf in ('_Cell', '_CellIn', '_Sz', '_Box', '_Rim'):
                 x = _find(w, c[0] + suf)
                 if x:
@@ -94,19 +95,22 @@ if True:
     _hit = _find(w, 'Btn_FrRowHit')  # inert: Tog_FrSel / Btn_FrRole are the clickables; kept so the name stays valid
     _hit.set_editor_property('widget_style', button_style(round_brush(lin('FFFFFF', 0.0), 3.0), round_brush(lin('FFFFFF', 0.0), 3.0), round_brush(lin('FFFFFF', 0.0), 3.0)))
     _hit.set_editor_property('visibility', U.SlateVisibility.SELF_HIT_TEST_INVISIBLE)
+    print('RB FrCog vis', _find(w, 'Btn_FrCog').get_editor_property('visibility'))  # readback: must be Visible (cog click-through regression)
+    print('RB FrDetails vis', _find(w, 'Btn_FrDetails').get_editor_property('visibility'))
     save(w)
 if True:  # rebuilt every run
     list_row_wbp('WBP_FleetEscortRow', 'Fe_Root', 'Row_FeRow', [
         ('Img_FeHolo', 'img', 0, (36, 24), 40), ('Txt_FeName', 'text', 1.1, FONTS[0] + 1, None, None, None, 60), ('Bdr_FeChip', 'chip', 0, (None, 'Txt_FeRole'), 76),
         ('Row_FeDoing', 'icontext', 1.7, ('Txt_FeState', 'Txt_FeDoing'), None, None, None, 80), ('PB_FeHull', 'hull', 0, 'Txt_FeHullPct', 140),
-        ('Txt_FeDist', 'text', 0, None, 60), ('Btn_FeLog', 'btn', 0, 'Txt_FeLog', 46, (40, 20)), ('Btn_FePin', 'btn', 0, 'Txt_FePin', 92, (86, 20)), ('Btn_FeAction', 'btn', 0, 'Txt_FeAction', 90, (84, 20))],  # fixed px = 544 (= LU.LISTS.esc in listutil.lua; tests/test_fleet_columns.py compares)
+        ('Txt_FeDist', 'text', 0, None, 60), ('Btn_FeLog', 'btn', 0, 'Txt_FeLog', 46, (40, 20)), ('Btn_FeAction', 'btn', 0, 'Txt_FeAction', 90, (84, 20)), ('Btn_FeCog', 'cog', 0, None, 30, (24, 20), 'right')],  # fixed px = 482 (= LU.LISTS.esc in listutil.lua; tests/test_fleet_columns.py compares)
         root_kind='border', root_pad=(0, 0, 8, 0))  # right margin 8: '- Remove' no longer touches the scroll edge
 if True:  # rebuilt every run: miners tab row (620 px fixed cells + fills; header = add_role_pages MN_HEAD)
     list_row_wbp('WBP_FleetMinerRow', 'Fm_Root', 'Row_FmRow', [
         ('Img_FmHolo', 'img', 0, (44, 28), 44), ('Txt_FmName', 'text', 1.0, FONTS[0] + 1), ('Btn_FmOre', 'btn', 0, 'Txt_FmOre', 72, (68, 20)),
         ('Row_FmDoing', 'icontext', 1.2, ('Txt_FmState', 'Txt_FmDoing')), ('PB_FmCargo', 'hull', 0, 'Txt_FmCargoPct', 80), ('Txt_FmFuel', 'text', 0, None, 80),
         ('PB_FmHull', 'hull', 0, 'Txt_FmHullPct', 84), ('Txt_FmDist', 'text', 0, None, 56), ('Btn_FmLog', 'btn', 0, 'Txt_FmLog', 48, (42, 20)), ('Btn_FmRestart', 'btn', 0, 'Txt_FmRestart', 80, (74, 20)),
-        ('Btn_FmPin', 'btn', 0, 'Txt_FmPin', 44, (38, 20)), ('Btn_FmAction', 'btn', 0, 'Txt_FmAction', 80, (74, 20))],
+        ('Btn_FmDocks', 'btn', 0, 'Txt_FmDocks', 56, (50, 20)),
+        ('Btn_FmAction', 'btn', 0, 'Txt_FmAction', 80, (74, 20)), ('Btn_FmCog', 'cog', 0, None, 30, (24, 20), 'right')],
         root_kind='border', root_pad=(0, 0, 8, 0))
 if True:  # rebuilt every run: escort group list row (30 high): Bdr_EgRoot > Row_EgRow { Btn_EgPick (fill) > Txt_EgName ; Btn_EgDel 24x22 > Txt_EgDel 'X' }
     w = new_wbp('WBP_FleetEscGroupRow')
@@ -270,7 +274,7 @@ if not _find(main, 'Bx_FlMain'):
     # E-stop (left end): Sz_FlEstop 150x32 > hazard frame Row_FlEstopFrame > yellow rim > red button (same shape as the Rl/Es footers)
     estop(main, 'Fl', R, pad=(0, 0, 12, 0))
     for i, it in enumerate([
-            ('Btn_FlSelect', 'Txt_FlSelect', 'Select ship', 'T_IconShip', 'Img_FlSelect'), ('Btn_FlRecall', 'Txt_FlRecall', 'Recall to me', 'T_IconPin', 'Img_FlRecall'),
+            ('Btn_FlRecall', 'Txt_FlRecall', 'Recall to me', 'T_IconPin', 'Img_FlRecall'),
             ('Btn_FlStart', 'Txt_FlStart', 'Start', None, None), ('Btn_FlHold2', 'Txt_FlHold2', 'Stop', 'T_IconPause', 'Img_FlHold2'),
             ('Btn_FlDockBtn', 'Txt_FlDockBtn', 'Dock', 'T_IconStDocking', 'Img_FlDockBtn'), ('Btn_FlUndock', 'Txt_FlUndock', 'Undock', None, None),
             ('Btn_FlRefuel', 'Txt_FlRefuel', 'Refuel', None, None), ('Btn_FlUnload', 'Txt_FlUnload', 'Unload', None, None),
@@ -279,14 +283,15 @@ if not _find(main, 'Bx_FlMain'):
         if it is None:
             _sz(main, '%s_Sp%d' % (R, i), R, None, None, fill=1.0)
             continue
-        if it[0] == 'Btn_FlSelect':  # 1 px #555 divider before the commands
+        if it[0] == 'Btn_FlRecall':  # 1 px #555 divider before the commands
             dn = 'Sz_FlDiv1'
             _sz(main, dn, R, 1, 24, pad=(0, 0, 8, 0), v='Center')
             _bdr(main, dn + '_Ln', dn, '555555', (0, 0, 0, 0), h='Fill', v='Fill')
         icon_button(main, it[0], R, it[3], it[4] if it[3] else None, it[1], it[2], 12, '333333', h_px=32, pad=(0, 0, 6, 0), v='Center')
+        fit(main, it[0], 0.5 + 0.1 * len(it[2]))  # crowded bar: Fill slots share the width, labels ellipsise, no overlap with the Warp box
         if it[0] == 'Btn_FlWarpSector':  # WARP / Abort appear only once a sector is picked (Lua toggles the buttons themselves, no SizeBox)
-            icon_button(main, 'Btn_FlWarpGo', R, None, None, 'Txt_FlWarpGo', 'WARP', 12, GOLD, pad=(0, 0, 6, 0), v='Center')
-            icon_button(main, 'Btn_FlWarpAbort', R, None, None, 'Txt_FlWarpAbort', 'Abort', 12, DANGER, pad=(0, 0, 6, 0), v='Center')
+            icon_button(main, 'Btn_FlWarpGo', R, None, None, 'Txt_FlWarpGo', 'WARP', 12, GOLD, pad=(0, 0, 6, 0), v='Center'); fit(main, 'Btn_FlWarpGo', 0.8)
+            icon_button(main, 'Btn_FlWarpAbort', R, None, None, 'Txt_FlWarpAbort', 'Abort', 12, DANGER, pad=(0, 0, 6, 0), v='Center'); fit(main, 'Btn_FlWarpAbort', 0.8)
             _collapse(_find(main, 'Btn_FlWarpGo')); _collapse(_find(main, 'Btn_FlWarpAbort'))
 
 # ---- 7. modal (collapsed; Lua pools Opt_Modal_1..MODAL_N): full-canvas dim button + centred box
@@ -869,7 +874,7 @@ print('RB Col_DetLog children', _kids(_m, 'Col_DetLog'))
 print('RB log exists', [(n, _find(_m, n) is not None) for n in ('Btn_DetLogToggle', 'Txt_DetLogChev', 'Col_DetLogBody')], 'body vis', _find(_m, 'Col_DetLogBody').get_editor_property('visibility'))
 _hh = _find(_m, 'Pnl_HoloHost'); _rt = _find(_m, 'Root')
 print('RB HoloHost exists', _hh is not None, _hh.get_class().get_name(), 'parent', _hh.get_parent().get_name(), 'vis', _hh.get_editor_property('visibility'), 'last of root', _rt.get_child_at(_rt.get_children_count() - 1).get_name(), 'auto_size', _hh.slot.get_editor_property('auto_size'), 'children', _hh.get_children_count())
-for _rn, _bs in (('WBP_FleetEscortRow', ('Btn_FePin_Cell', 'Btn_FeAction_Cell')), ('WBP_FleetTargetRow', ('Btn_FtPick_Cell',))):
+for _rn, _bs in (('WBP_FleetEscortRow', ('Btn_FeCog_Cell', 'Btn_FeAction_Cell')), ('WBP_FleetTargetRow', ('Btn_FtPick_Cell',))):
     _rw = U.load_asset(uew.OUT + '/' + _rn)
     for _b in _bs:
         print('RB rowbtn', _rn, _b, _wd(_rw, _b), 'txt var', _find(_rw, _b.replace('Btn_', 'Txt_').replace('_Cell', '')) is not None)
@@ -909,9 +914,9 @@ print('RB mine sections', _kids(_m, 'Col_RlMDocks'), _kids(_m, 'Col_RlMOp'), 'Op
 print('RB other sections', [(c, _kids(_m, c)) for c in ('Col_RlDefendL', 'Col_RlDefendR', 'Col_RlAttackL', 'Col_RlAttackR', 'Col_RlEscortL', 'Col_RlEscortR', 'Col_RlHaulBody')])
 print('RB haul route', _kids(_m, 'Sec_RlHRoute_In'), 'step pool', [_find(_m, 'Row_RlHStep_%d' % i) is not None for i in (1, 12, 13)], 'Row_RlHStep_1', _kids(_m, 'Row_RlHStep_1'), 'Cond', _kids(_m, 'Pnl_RlHCond'), _kids(_m, 'Row_RlHCond1'), 'Options', _kids(_m, 'Sec_RlHOptions_In'), 'old haul gone', [n for n in ('Txt_RlHCargoHdr', 'Row_RlHRuleForm', 'Sz_RlHItems', 'Sel_RlHFrom', 'Row_RlHFrom') if _find(_m, n)])
 _er = U.load_asset(uew.OUT + '/WBP_FleetEscortRow')
-print('RB escort row cells pin/act', _wd(_er, 'Btn_FePin_Cell'), _wd(_er, 'Btn_FePin_Sz'), _wd(_er, 'Btn_FeAction_Cell'), _wd(_er, 'Btn_FeAction_Sz'), 'root pad', _find(_er, 'Fe_Root').get_editor_property('padding'), 'head', [(k, _wd(_m, 'Sz_FlAsgH' + k)) for k in ('Hull', 'Pin', 'Act')])
+print('RB escort row cells cog/act', _wd(_er, 'Btn_FeCog_Cell'), _wd(_er, 'Btn_FeCog_Sz'), _wd(_er, 'Btn_FeAction_Cell'), _wd(_er, 'Btn_FeAction_Sz'), 'root pad', _find(_er, 'Fe_Root').get_editor_property('padding'), 'head', [(k, _wd(_m, 'Sz_FlAsgH' + k)) for k in ('Hull', 'Cog', 'Act')])
 print('RB Fleet action bar btn h', [(n, _sz2(n + '_Sz')) for n in ('Btn_FlRecall', 'Btn_FlUndock', 'Btn_FlSelAll')], 'footers', [(n, _sz2(n)) for n in ('Btn_RlDefault_Sz', 'Btn_RlRecall_Sz', 'Btn_EsUnselectTarget_Sz')])
-print('RB pin cell', _wd(U.load_asset(uew.OUT + '/WBP_FleetEscortRow'), 'Btn_FePin_Cell'), _wd(U.load_asset(uew.OUT + '/WBP_FleetEscortRow'), 'Btn_FePin_Sz'))
+print('RB cog cell', _wd(U.load_asset(uew.OUT + '/WBP_FleetEscortRow'), 'Btn_FeCog_Cell'), _wd(U.load_asset(uew.OUT + '/WBP_FleetEscortRow'), 'Btn_FeCog_Sz'))
 print('RB modal w', _find(_m, 'Sz_ModalW').get_editor_property('width_override'), 'close', _find(_m, 'Sz_ModalX').get_editor_property('width_override'), _find(_m, 'Sz_ModalX').get_editor_property('height_override'),
       'hdr h', _find(_m, 'Sz_ModalHdr').get_editor_property('height_override'), 'search h', _find(_m, 'Sz_ModalSearch').get_editor_property('height_override'),
       'icon', _find(_m, 'Sz_ModalIcon_1').get_editor_property('width_override'), _find(_m, 'Sz_ModalIcon_1').get_editor_property('height_override'), 'Edt_ModalSearch', _find(_m, 'Edt_ModalSearch') is not None)
@@ -931,6 +936,7 @@ _need = ['Pnl_FlLoading', 'Txt_FlLoading', 'Sz_SecName_1', 'Sz_SecId_26', 'Sz_Se
          'Pnl_PillMenu', 'Btn_PmOutside', 'Txt_PmTitle', 'Btn_PmClose', 'Txt_PmHint', 'Txt_PmEmpty', 'Col_PmRows', 'Row_PmRow_12', 'Txt_PmName_12', 'Btn_PmDel_12', 'Img_PmDelImg_12', 'Btn_FlPgPrev', 'Btn_FlPgNext', 'Txt_FlPgInfo', 'Sz_FlPgInfo', 'Row_FlListScroll',
          'Btn_TabGeneral', 'Pnl_PageGeneral', ] + [l.strip() for l in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'COMBAT_PAGE_NAMES.txt')) if l.strip()] + ['Btn_FlUnload', 'Btn_FlPark', 'Pnl_Reason', 'Txt_RsLine_8', 'Pnl_Log', 'Txt_LgLine_30', 'Btn_FlWarpSector', 'Btn_FlWarpGo', 'Btn_FlWarpAbort', 'Btn_DetOutside', 'Pnl_RlMDockEdit', 'Btn_DeOutside', 'Txt_DeTitle', 'Btn_DeClose', 'Txt_DeCur', 'Txt_DeNew', 'Chk_DeOre_1', 'Chk_DeOre_9', 'Txt_DeOreLbl_1', 'Txt_DeOreLbl_9', 'Chk_DeMisc', 'Chk_DePark', 'Chk_DeRefuel', 'Chk_DeHydrogen', 'Chk_DeDeuterium', 'Chk_DeWarp', 'Chk_DeAutoFilter', 'Txt_DeCfgHdr', 'Row_DeRate', 'Row_DePorts', 'Edt_DeRate', 'Edt_DePorts', 'Chk_DeAuto', 'Btn_DeBelt', 'Btn_DeBelt_Sz', 'Txt_DeBelt', 'Txt_DeBeltLbl', 'Txt_DePortsLbl', 'Btn_DeAdv', 'Row_DeAdvBody', 'Btn_DeKind', 'Txt_DeKind', 'Btn_DeApply', 'Btn_DeCancel', 'Btn_DeRepick', 'Btn_DeDelete', 'Txt_DeDelete', 'Txt_DeAdv']
 print('RB MISSING main', [n for n in _need if _find(_m, n) is None])
+print('RB GONE (expect all True)', [(n, _find(_m, n) is None) for n in ('Btn_FlSelect', 'Img_FlSelect', 'Txt_FlSelect')])
 print('RB MISSING docks', [n % i for i in (1, 10) for n in ('Txt_RlMDockHdr_%d', 'Bdr_RlMDockBg_%d', 'Row_RlMDock_%d', 'Row_RlMDockCfg_%d', 'Btn_RlMDockName_%d', 'Txt_RlMDockName_%d', 'Txt_RlMDockKindLbl_%d', 'Img_RlMDockChipB_%d', 'Img_RlMDockChipC_%d', 'Btn_RlMDockDel_%d', 'Btn_RlMDockEdit_%d', 'Txt_RlMDockMax_%d') if _find(_m, n % i) is None] + [n for n in ('Btn_RlMDockPrev', 'Btn_RlMDockNext', 'Txt_RlMDockPage', 'Btn_RlMAddDock', 'Row_RlMDockLegend') if _find(_m, n) is None], 'no Btn_RlMDockKind:', _find(_m, 'Btn_RlMDockKind_1') is None, 'no ScrollBox:', _find(_m, 'Sb_RlMDocks') is None)
 _rw = U.load_asset(uew.OUT + '/WBP_FleetShipRow')
 print('RB MISSING shiprow', [n for n in ('Row_FrNameCell', 'Txt_FrName', 'Sz_FlPill1', 'Bdr_FlPill1', 'Txt_FlPill1', 'Sz_FlPill2', 'Bdr_FlPill2', 'Txt_FlPill2', 'Sz_FlAdd', 'Btn_FlAdd', 'Txt_FlAdd', 'Btn_FlPill1', 'Btn_FlPill2', 'Ov_FlPill1', 'Ov_FlPill2', 'Btn_FrSel', 'Btn_FrRole', 'Ov_FrSel', 'Ov_FrRole', 'Btn_FrRowHit', 'Chk_FgSelect', 'Txt_FgSelLbl') if _find(_rw, n) is None])

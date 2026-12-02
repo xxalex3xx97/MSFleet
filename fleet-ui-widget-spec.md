@@ -78,7 +78,6 @@ Pnl_PageFleet VerticalBox IV
     Pnl_FlEmpty (state tile, section 6)
     Bdr_FlActionBar Border bg 262626 border 111111 pad (8,4)
      Row_FlActionBar HorizontalBox gap 6
-      Btn_FlSelect IV (bg 333333, pad 14,4) > Img i_sel + Txt_FlSelect IV 12 "Select ship"
       Btn_FlRecall IV > i_call + Txt_FlRecall IV "Recall to me"
       Btn_FlHold2 IV > i_idle + Txt_FlHold2 IV "Hold"
       Btn_FlDockBtn IV > i_home + Txt_FlDockBtn IV "Return to dock"
@@ -219,7 +218,7 @@ Pnl_FlEmpty VerticalBox IV Collapsed (replaces list in Pnl_FlOverview)
 | Btn_FlDock, Btn_FlDockBtn, Btn_FlEDock | dock |
 | Btn_FlUndock | undock |
 | Btn_FlRefuel | refuel |
-| Btn_FlSelect, Btn_FlESelect, Btn_FrRow, Chk_FrSel, Btn_FePin, Btn_FlSend, Btn_FlESend, Btn_FrGoto | select_ship |
+| Btn_FlESelect, Btn_FrRow, Chk_FrSel, Btn_FePin, Btn_FlSend, Btn_FlESend, Btn_FrGoto | select_ship |
 | Btn_FlUnselectAll, Btn_FlEUnselect | unselect_all |
 | Btn_FlCls<K>, Btn_FlECls<K>, Btn_FlFCls<K>, Sel_FlGroup | set_filter |
 | Btn_FgHdr | toggle_group |

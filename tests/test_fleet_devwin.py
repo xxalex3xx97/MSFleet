@@ -64,7 +64,7 @@ def manifest_checks():
             names.update("%s%d%s" % (base, k, suf or "") for k in range(1, cnt + 1))
         else:
             names.add(base)
-    names.update(["Btn_StTsMinus", "Btn_StTsPlus", "Txt_StTsVal", "Chk_SsAutoLoad", "Chk_SsAutoRole"])
+    names.update(["Btn_StTsMinus", "Btn_StTsPlus", "Txt_StTsVal", "Chk_SsAutoLoad", "Chk_SsAutoRole", "Row_StTags", "Chk_SsTags", "Txt_SsTagsLbl"])
     chk("manifest: derived %d names" % len(names), len(names) > 100)
     missing = sorted(names - man)
     chk("manifest: all widget names present (missing %s)" % missing[:8], not missing)

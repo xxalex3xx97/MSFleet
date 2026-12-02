@@ -51,7 +51,8 @@ return function(X)
     "Btn_GpCGo_1", "Btn_GpCGo_5", "Row_GpA_warp", "Chk_GpA_warp", "Row_GpD_loiter", "Sel_GpD_loiter", "Txt_SelGpD_loiter",
     "Row_GpD_lkm", "Edt_GpD_lkm", "Row_GpC_ores", "Chk_GpC_ores", "Row_GpC_shards", "Chk_GpC_shards", "Row_GpC_cores", "Chk_GpC_cores",
     "Row_GpA_coop", "Sel_GpA_coop", "Txt_SelGpA_coop", "Row_GpA_emer", "Sel_GpA_emer", "Txt_SelGpA_emer", "Row_GpA_warpkm", "Sel_GpA_warpkm", "Txt_SelGpA_warpkm", "Row_GpD_warpkm", "Sel_GpD_warpkm", "Txt_SelGpD_warpkm",
-    "Bx_GpSectors", "Btn_AtkSecPrev", "Btn_AtkSecNext", "Txt_AtkSecPage", "Sz_AtkSecHdAge", "Txt_AtkSecHdAge", "Sz_AtkSecHdScan", "Txt_AtkSecHdScan" }
+    "Bx_GpSectors", "Btn_AtkSecPrev", "Btn_AtkSecNext", "Txt_AtkSecPage", "Sz_AtkSecHdAge", "Txt_AtkSecHdAge", "Sz_AtkSecHdScan", "Txt_AtkSecHdScan",
+    "Sz_GpAsgHHull", "Sz_GpAsgHDist", "Sz_GpFreeHHull", "Sz_GpFreeHDist" }
   for _, r in ipairs({ "Miner", "Haul", "Clean", "Escort" }) do   -- avoid-danger rows (danger_ui.lua); Miner/Escort live on their own pages but are listed with the group names
     for _, n in ipairs({ "Row_DgAvoid_", "Chk_DgAvoid_", "Row_DgLevel_", "Sel_DgLevel_", "Txt_SelDgLevel_" }) do GP.NAMES[#GP.NAMES + 1] = n .. r end
   end
@@ -224,7 +225,7 @@ return function(X)
   end
   local function paintSectors(pg)
     local rows = FS.sector_danger() or {}
-    local ch, hidden = LU.colChars("sec")
+    local _, hidden = LU.colChars("sec")
     local pgs = LU.pages(rows, SEC_N)
     S.gpSecPage = LU.clamp(S.gpSecPage or 1, #pgs)
     local pgn = pgs[S.gpSecPage]
@@ -238,7 +239,7 @@ return function(X)
       api.setVis(pg("Sz_AtkSecAge_" .. i), hidden.age and 1 or 0)
       if rw then
         local lv = (rw.level >= 0 and rw.level <= 3) and rw.level or nil
-        UI.text(pg("Txt_AtkSecName_" .. i), LU.ell(rw.name ~= "" and rw.name or rw.id, ch.name))
+        UI.cell(pg("Txt_AtkSecName_" .. i), rw.name ~= "" and rw.name or rw.id)
         UI.text(pg("Txt_AtkSecCnt_" .. i), rw.count < 0 and "?" or tostring(rw.count))
         UI.text(pg("Txt_AtkSecLvl_" .. i), lv and DG_NAME[lv] or "?")
         UI.tint(pg("Txt_AtkSecLvl_" .. i), DG_HEX[DG.COLOR[lv or -1]])
@@ -249,7 +250,7 @@ return function(X)
         UI.text(pg("Txt_AtkSecAge_" .. i), ageText(rw.age))
       end
     end
-    api.setVis(pg("Sz_AtkSecHdAge"), hidden.age and 1 or 0)
+    LU.applyHidden(api.setVis, pg, hidden, LU.HEADS.sec)
     UI.text(pg("Txt_AtkSecPage"), string.format("%d / %d", S.gpSecPage, #pgs))
     dim(pg("Btn_AtkSecPrev"), S.gpSecPage > 1); dim(pg("Btn_AtkSecNext"), S.gpSecPage < #pgs)
   end
@@ -287,16 +288,15 @@ return function(X)
     local gi = (not assigned) and RG.groupOf(gs, s.id) or nil
     local og = gi and ("In " .. X.rname(gs[gi].role) .. " group " .. roleNo(gi)) or nil
     X.setBrush(f("Fe_Root"), s.sel and "33291A" or "2A2A2A")
-    UI.text(f("Txt_FePin"), s.sel and "Selected" or "Select")
     UI.text(f("Txt_FeAction"), assigned and "- Remove" or "+ Add")
-    X.tip(f("Btn_FePin"), "Select this ship")
+    X.tip(f("Btn_FeCog"), "Ship settings")
     X.tip(f("Btn_FeAction"), assigned and "Remove from group" or "Add to group")
     local RL = LU.rowLimits()
     for k, cell in pairs({ hull = "PB_FeHull_Cell", dist = "Txt_FeDist_Cell" }) do pcall(api.setVis, f(cell), RL.hidden[k] and 1 or 0) end
-    UI.text(f("Txt_FeName"), LU.ell(UI.cname(s.name, s.id), RL.name))
-    UI.chip(f, "Bdr_FeChip", "Txt_FeRole", LU.ell(X.rname(s.role), RL.role), X.ROLE_COL[s.role] or "A0A0A0")
-    UI.text(f("Txt_FeDoing"), LU.ell(og or X.doingText(s), RL.doing))
-    UI.text(f("Txt_FeDist"), LU.ell(X.distText(s), RL.dist))
+    UI.cell(f("Txt_FeName"), UI.cname(s.name, s.id))
+    UI.chip(f, "Bdr_FeChip", "Txt_FeRole", X.rname(s.role), X.ROLE_COL[s.role] or "A0A0A0"); UI.tip(f("Txt_FeRole"), X.rname(s.role))
+    UI.cell(f("Txt_FeDoing"), og or X.doingText(s))
+    UI.cell(f("Txt_FeDist"), X.distText(s))
     UI.text(f("Txt_FeLog"), "Log")
     UI.bar(f("PB_FeHull"), (s.hull or 0) / 100, X.hullColour(s.hull))
     UI.text(f("Txt_FeHullPct"), X.hsPct(s))
@@ -308,9 +308,9 @@ return function(X)
         local rw = S[key][idx()]
         if rw then X.M.openLog(rw.item.id) end
       end)
-      UI.bind_button(f, "Btn_FePin", function()
+      UI.bind_button(f, "Btn_FeCog", function()
         local rw = S[key][idx()]
-        if rw then S.cur = rw.item.id; X.selectAll({ rw.item.id }); S.msg = "Selected: " .. tostring(rw.item.name); X.M.repaint() end
+        if rw then X.openShip(rw.item.id) end
       end)
       UI.bind_button(f, "Btn_FeAction", function()
         local rw = S[key][idx()]
@@ -372,6 +372,9 @@ return function(X)
     UI.list{ key = "gpG", anchor = "Pnl_PageGroups", box = "Dyn_GpGroups", rows = S.rgRowsG, rowFn = paintGroup, bindFn = bindGroup }
     UI.list{ key = "gpA", anchor = "Pnl_PageGroups", box = "Dyn_GpAssigned", rows = S.rgRowsA, rowFn = function(rw, f) paintShip(rw, f, true) end, bindFn = bindShip(true, "rgRowsA") }
     UI.list{ key = "gpC", anchor = "Pnl_PageGroups", box = "Dyn_GpFree", rows = S.rgRowsC, rowFn = function(rw, f) paintShip(rw, f, false) end, bindFn = bindShip(false, "rgRowsC") }
+    local RL = LU.rowLimits()   -- header cells of optional columns collapse with paintShip's row cells
+    LU.applyHidden(api.setVis, pg, RL.hidden, LU.HEADS.groupAsg)
+    LU.applyHidden(api.setVis, pg, RL.hidden, LU.HEADS.groupFree)
     UI.text(pg("Txt_GpAssignedTitle"), g and string.format("Group %d - %d %s", roleNo(gi), #g.ids, #g.ids == 1 and "ship" or "ships") or "No group selected")
     UI.text(pg("Txt_GpFreeTitle"), FREE_TITLE[r])
     local set = g and g.set or RG.new(r).set

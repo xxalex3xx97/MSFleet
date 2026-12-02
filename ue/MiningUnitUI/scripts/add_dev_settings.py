@@ -8,6 +8,7 @@ CB_N = 16  # pooled Combat rows (copy of add_role_pages.CB_N)
 CB_ROW_H = 28
 CB_SECS = ['Escort', 'Range', 'Aim', 'Drive', 'Safety', 'Attacker', 'Mining', 'Dev']
 DV_W, DV_SB_H = 760, 760
+TAGS_TIP = 'Fleet adds [ROLE] and [ORE] tags to ship names for display only. Off: Fleet removes its own tags. Never affects ship behaviour.'
 
 
 def manifest():
@@ -15,6 +16,7 @@ def manifest():
          ('Row_StTextSize', 'row'), ('Txt_StTsLbl', 'label'), ('Btn_StTsMinus', 'button'), ('Txt_StTsVal', 'label'), ('Btn_StTsPlus', 'button'),
          ('Row_StAutoLoad', 'row'), ('Chk_SsAutoLoad', 'control'), ('Txt_SsAutoLoadLbl', 'label'),
          ('Row_StAutoRole', 'row'), ('Chk_SsAutoRole', 'control'), ('Txt_SsAutoRoleLbl', 'label'),
+         ('Row_StTags', 'row'), ('Chk_SsTags', 'control'), ('Txt_SsTagsLbl', 'label'),
          ('Pnl_PageCombat', 'page'), ('Txt_CbTitle', 'label'), ('Txt_CbNote', 'label'), ('Row_CbSecs', 'row'), ('Btn_CbSecReset', 'button'), ('Txt_CbSecReset', 'label'), ('Txt_CbMsg', 'label'),
          ('Txt_CbChunks', 'label'), ('Btn_CbChunkRefresh', 'button'), ('Sz_CbPool', 'page'), ('Col_CbRows', 'page')]
     for s in range(1, len(CB_SECS) + 1):
@@ -130,12 +132,16 @@ def main_build():
     _t(w, 'Txt_StTsVal', 'Row_StTextSize', FONTS[0], TEXT, label='100%', v='Center', h='Center', pad=(8, 0, 8, 0))
     sized_button(w, 'Btn_StTsPlus', 'Row_StTextSize', 'Txt_StTsPlus', '+', 26, 22, BUTTON, FONTS[0], v='Center', pad=(0, 0, 6, 0))
     for row, chk, lbl, label in (('Row_StAutoLoad', 'Chk_SsAutoLoad', 'Txt_SsAutoLoadLbl', 'Auto start on load'),
-                                 ('Row_StAutoRole', 'Chk_SsAutoRole', 'Txt_SsAutoRoleLbl', 'Auto start on role change')):
+                                 ('Row_StAutoRole', 'Chk_SsAutoRole', 'Txt_SsAutoRoleLbl', 'Auto start on role change'),
+                                 ('Row_StTags', 'Chk_SsTags', 'Txt_SsTagsLbl', 'Write role/ore tags in ship names')):
         _hb(w, row, 'Col_Dv', var=True, h='Fill', pad=(0, 2, 0, 2))
         c = add(w, U.CheckBox, chk, row, True)
         slot(c, pad=(6, 0, 0, 0), v='Center')
         checked(c)
         _t(w, lbl, row, FONTS[0], TEXT, label=label, pad=(8, 0, 6, 0), fill=1.0, v='Center')
+        if chk == 'Chk_SsTags':
+            for n in (chk, lbl):
+                _find(w, n).set_editor_property('tool_tip_text', U.Text(TAGS_TIP))
     _vb(w, 'Pnl_PageCombat', 'Col_Dv', var=True, h='Fill')
     combat_page(w)
     save(w)
