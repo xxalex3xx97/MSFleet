@@ -17,7 +17,7 @@ Interactive guide (click the tabs): **https://xxalex3xx97.github.io/MSFleet/**
 ## Requirements
 
 - Main Sequence (Steam) with UE4SS v4.
-- MSCore 0.9.7 or newer and ShipControl 0.7.1 or newer.
+- MSCore 0.9.8 or newer and ShipControl 0.7.1 or newer.
 
 The MSCore manager installs all of these for you.
 

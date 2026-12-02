@@ -496,7 +496,7 @@ local function paintRow(r, f, i, entry)
   api.setVis(f("Btn_FrDetails"), 0)
   UI.text(f("Txt_FrDetails"), "Details")
   UI.text(f("Txt_FrLog"), "Log")
-  tip(f("Btn_FrCog"), "Ship settings")
+  UI.tip(f("Btn_FrCog"), "Ship settings")
   local addv = S.fleetAssignCaps == "ok" and 0 or 1   -- '+' only when the game's assign window can be opened
   api.setVis(f("Sz_FlAdd"), addv)
   api.setVis(f("Btn_FlAdd"), addv)

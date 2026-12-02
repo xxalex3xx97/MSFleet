@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.1
+
+- **Row cog fix.** The ship row paint called an undefined function for the cog tooltip. Fixed.
+- **Requires MSCore 0.9.8.**
+
 ## 0.9.0
 
 - **Dock modes.** Each miner ore has a dock mode: Queue, Rotation, Least supplied or Manual. The Miners tab lists every ore with its docks, and the Docks button picks one manual dock per ship.
