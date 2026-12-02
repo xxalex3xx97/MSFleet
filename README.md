@@ -1,5 +1,7 @@
 # MSFleet
 
+[![Buy me a Redbull](https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20Redbull&emoji=%E2%98%95&slug=SFidelisFPV&button_colour=5F7FFF&font_colour=ffffff&font_family=Bree&outline_colour=000000&coffee_colour=5F7FFF)](https://www.buymeacoffee.com/SFidelisFPV)
+
 > **BETA.** Ships can be lost. Back up your saves before you use it.
 
 Fleet manager for **Main Sequence** (Steam). Press **F5** in the game to open the **Fleet** window and give your ships a role: Miner, Hauler, Cleaner, Escort, Defender or Attacker. Version **0.6.0**, see [CHANGELOG.md](CHANGELOG.md).
