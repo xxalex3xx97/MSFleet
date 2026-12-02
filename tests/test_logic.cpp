@@ -1186,21 +1186,6 @@ static void t_fl_fuel_needed()
     CHECK(fl_fuel_needed(-1, 300, 1));      // unreadable: still needed (hold_left rule)
 }
 
-static void t_dock_timeout()
-{
-    CHECK(dock_timeout_s(200000.0) == 80000.0);   // 2 x 200 km / 5 m/s
-    CHECK(dock_timeout_s(200000.0, 10.0) == 40000.0);
-    CHECK(dock_timeout_s(100.0) == 180.0);        // floor
-    CHECK(dock_timeout_s(-1.0) == 180.0);         // unknown distance
-}
-
-static void t_fl_eta_text()
-{
-    CHECK(fl_eta_text(19800.0) == "5 h 30 m");    // 200 km at 10 m/s
-    CHECK(fl_eta_text(1800.0) == "30 m");
-    CHECK(fl_eta_text(0.0) == "0 m");
-}
-
 static void t_trip_progress()
 {
     double b = -1.0;
@@ -3013,7 +2998,7 @@ int main()
         {"apply_kv_empty_keeps_old", t_apply_kv_empty_keeps_old}, {"apply_kv_dock_per_ship", t_apply_kv_dock_per_ship},
         {"apply_kv_items_empty_clears", t_apply_kv_items_empty_clears}, {"dock_lists", t_dock_lists}, {"eff_cfg_items_row", t_eff_cfg_items_row},
         {"eff_cfg_does_not_touch_global", t_eff_cfg_does_not_touch_global}, {"trip_progress", t_trip_progress}, {"ob_dt", t_ob_dt},
-        {"fl_fuel_needed", t_fl_fuel_needed}, {"dock_timeout", t_dock_timeout}, {"fl_eta_text", t_fl_eta_text}, {"friendly_hold_default", t_friendly_hold_default},
+        {"fl_fuel_needed", t_fl_fuel_needed}, {"friendly_hold_default", t_friendly_hold_default},
         {"parse_cmd_line", t_parse_cmd_line}, {"cmd_seq_is_new", t_cmd_seq_is_new},
         {"belt", t_belt}, {"csq", t_csq}, {"sector_contains", t_sector_contains}, {"warp_fuel", t_warp_fuel},
         {"cargo_pct", t_cargo_pct}, {"fuel_low", t_fuel_low}, {"got_delta", t_got_delta}, {"row_done", t_row_done},

@@ -625,7 +625,7 @@ namespace
         get_loc(ship, j.p0);
         if (cmd != "undock")
         {
-            j.dist0_m = trip_dock_dist_m(ship, dk);   // dock timeout basis (dock_timeout_s)
+            j.dist0_m = trip_dock_dist_m(ship, dk);   // distance at job start (log only)
             int64_t dv = -1;
             const bool dok = pnum_prop(ship, STR("DistanceToTarget"), dv);
             log_line(STR("DOCK start ship=") + std::to_wstring(sid) + STR(" dock=") + std::to_wstring(dk) + STR(" dist_m=") + std::to_wstring(j.dist0_m) +
@@ -831,7 +831,6 @@ namespace
             if (!at_target && j.t >= 30.0 && dock_busy(j.dock, j.sid) && !net_owns(j.dock, j.sid)) { job_finish(i, STR("waiting dock")); continue; }
             if (at_target) { tlog(STR("docked at t=") + std::to_wstring(j.t)); job_finish(i, STR("ok")); continue; }
             if (j.t - j.prog_t >= CMD_WATCH_S) { job_finish(i, STR("error: dock timeout (no progress for 180 s)")); continue; }   // stall clock: fixed 180 s for any distance
-            if (j.t >= dock_timeout_s(j.dist0_m)) { job_finish(i, STR("error: dock trip too slow (total ") + std::to_wstring(static_cast<int>(j.t)) + STR("s)")); continue; }   // total cap: max(180, 2 x dist0 / 5 m/s) from job start
             // stall retry: autopilot on but the ship does not move for 10 s (Miner 3 case: thrust 0) -> autopilot off/on + SkipToOrder again, same job and orders
             if (j.stage == 2 && j.skip_wait < 0.0)
             {

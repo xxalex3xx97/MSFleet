@@ -809,17 +809,6 @@ namespace
     // WHY: a refuelling holder with fuel still needed counts like ore in cargo (net_holder_orders), so it is not kicked before it is refuelled.
     inline bool fl_fuel_needed(int64_t have, int64_t amount, int on) { return on != 0 && have < amount; }
 
-    // WHAT: dock job TOTAL time cap (s) from job start: max(180, 2 x dist_m / speed_ms). dist_m = distance at job start (<0 = unknown -> 180).
-    // WHY: the stall clock stays 180 s (a moving ship never hits it); this cap only bounds a hopelessly slow trip. 5 m/s = the slowest crawl the limit is sized for.
-    inline double dock_timeout_s(double dist_m, double speed_ms = 5.0) { return std::max(180.0, 2.0 * dist_m / speed_ms); }
-
-    // WHAT: ETA text "5 h 30 m" (or "30 m" under an hour) of secs, rounded down to minutes.
-    inline std::string fl_eta_text(double secs)
-    {
-        const long long mins = static_cast<long long>(secs / 60.0);
-        return mins >= 60 ? std::to_string(mins / 60) + " h " + std::to_string(mins % 60) + " m" : std::to_string(mins) + " m";
-    }
-
     // WHAT: ore gained since the last sample: inv - last when it went up, else 0.
     int64_t got_delta(int64_t inv, int64_t last)
     {
