@@ -163,7 +163,7 @@ def wired_row(w, parent, p, k, label, t, lo, hi):  # copy of add_ship_settings.w
         _hb(w, r, parent, var=True, pad=(0, 3, 0, 3), h='Fill')
         _sz(w, 'Sz_SsIcon' + n, r, 20, 20, pad=(0, 0, 6, 0), v='Center')
         _img(w, 'Img_SsIcon' + n, 'Sz_SsIcon' + n, 'T_IconShip', 20, 'FFFFFF')  # placeholder brush, Lua swaps in the item texture
-        _t(w, 'Txt_SsLbl' + n, r, FONTS[0], TEXT, var=False, label=label, pad=(0, 0, 8, 0), fill=1.0, h='Left', v='Center')
+        ellipsize(_t(w, 'Txt_SsLbl' + n, r, FONTS[0], TEXT, var=False, label=label, pad=(0, 0, 8, 0), fill=1.0, h='Fill', v='Center'))
         _sz(w, 'Sz_SsSel' + n, r, 170, 22, v='Center')
         _sel_btn(w, 'Sel_Ss' + n, 'Txt_SelSs' + n, 'Sz_SsSel' + n, h='Fill', v='Fill')
         _find(w, 'Txt_SelSs' + n).set_editor_property('text', U.Text('Inherit'))

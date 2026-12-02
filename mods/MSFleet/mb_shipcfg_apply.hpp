@@ -71,6 +71,9 @@ namespace
         n = ss_int(d,sid,g,r,"mine.wrange",-1,1,100000); if (n >= 0) c.warp_range = std::to_string(n) + "km";
         {   const std::string bl = ss_str(d,sid,g,r,"mine.belt","");
             if (bl == "auto" || bl == "none" || (!bl.empty() && bl.find_first_not_of("0123456789") == std::string::npos)) c.belt = bl; }
+        {   const std::string md = ss_str(d,sid,g,r,"mine.docks","");   // Manual dock mode: csv of dock ids
+            if (!md.empty()) c.manual_docks = dock_list(md); }
+        if (ss_flag(d,sid,g,r,"mine.jolly",b)) c.jolly = b;
     }
     inline bool ss_autostart_load(const SsDoc& d, bool cfg_def) { return ss_bool(d, -1, "", "", "gen.autostart_load", cfg_def); }
     inline bool ss_autostart_ship(const SsDoc& d, int sid, const std::string& g, const std::string& r, bool cfg_def) { return ss_bool(d, sid, g, r, "gen.autostart_load", cfg_def); }

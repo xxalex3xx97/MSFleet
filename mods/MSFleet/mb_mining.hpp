@@ -1128,6 +1128,14 @@ namespace
     std::map<PlKey,PlStat> g_pl_stats; std::map<int,double> g_pl_cap; bool g_pl_loaded = false;
     std::map<int,std::pair<std::string,int>> g_pool_prev;   // sid -> (ore key, dock) last pool assignment (sticky, persisted in PoolAssign.txt)
     std::map<int,FlTrip> g_pl_trip; std::map<int,int> g_pl_trips_done;   // sid -> undock snapshot (time, assigned ore+dock) / completed learned trips (S6 rotation)
+    void fleet_assign_tick();   // mod_mine.hpp
+    std::set<int> g_dock_turn;   // ships whose last unload leg ended: fleet_assign_tick picks their next ore dock (dock_mode), then erases them
+    std::map<std::string,int> g_dock_cursor;   // ore key -> last Rotation pick (row index), runtime only
+    // instant ore switch (pins with seq, mod_mine.hpp fills these; mine_step applies them). Runtime only.
+    std::set<int> g_ore_switch;                                  // ships whose pin changed: switch in mine_step (retried while skipped)
+    std::map<int,long> g_pin_seq;                                // sid -> last pin seq seen
+    bool g_pin_primed = false;                                   // false until the first pin pass after game load: that pass only records seq (no switch)
+    std::map<int,std::pair<std::string,std::string>> g_ore_switch_ft;   // sid -> (from ore key, to ore key) for the log line
     std::map<std::string,double> g_pl_skip_t;
     void pl_load() { if (g_pl_loaded) return; g_pl_loaded = true; try { std::ifstream f(get_dll_dir() / "PoolStats.txt", std::ios::binary); std::stringstream ss; ss << f.rdbuf(); pl_stats_parse(ss.str(), g_pl_stats); } catch (...) {} }
     void pl_skip(int sid, const char* why) { if (fl_skip_log_ok(g_pl_skip_t, std::to_string(sid) + ":" + why, g_now)) log_line(STR("PROBE learn skip ship=") + std::to_wstring(sid) + STR(" reason=") + widen(why)); }
@@ -1201,6 +1209,8 @@ namespace
         if (r == STR("nothing to unload") && m.sweep) { m.sweep = false; m.clean = false; m.err = true; m.st = MS_HALT; mset(sid, m, STR("ERROR: cargo full, no unload dock set for it"), STR("ERROR: cargo full, no unload dock set for it")); return; }
         if (r == STR("nothing to unload")) { g_flee_pick.erase(sid); const bool was_park = g_park_pick.erase(sid) != 0; if (m.leave && !was_park && park_try(ship, sid, m, STR("stopped"))) return; m.st = MS_HALT; mset(sid, m, STR("Nothing to unload")); return; }
         if (net_real_error(r)) { g_flee_pick.erase(sid); g_park_pick.erase(sid); m.sweep = false; m.clean = false; m.st = MS_HALT; m.err = true; mset(sid, m, STR("ERROR: ") + r.substr(7), STR("ERROR: ") + r.substr(7)); return; }
+        // fuel really low (auto_rule) and no dock serves it: stop with the reason shown (fuel not low never reaches here)
+        if (r == STR("error: no refuel dock offers the needed fuel")) { g_flee_pick.erase(sid); g_park_pick.erase(sid); m.st = MS_HALT; m.err = true; mset(sid, m, STR("ERROR: fuel low (") + w + STR("), no refuel dock offers the needed fuel"), STR("ERROR: fuel low, no refuel dock offers the needed fuel")); return; }
         if (r != STR("waiting")) { g_flee_pick.erase(sid); g_park_pick.erase(sid); m.st = MS_HALT; mset(sid, m, STR("dock trip failed: ") + r); return; }
         g_flee_pick.erase(sid);   // the flee pick is used up once its job runs
         m.st = MS_TRIP;
@@ -1368,6 +1378,11 @@ namespace
                 return;
             }
             g_pl_trip.erase(sid); m.pl_have = -1;   // last leg: the trip is over (counted at the assigned ore's leg, or skipped there)
+            const auto old_as = g_fleet_assign.find(sid);
+            const int old_ore = old_as == g_fleet_assign.end() ? -1 : old_as->second.first;
+            g_dock_turn.insert(sid); fleet_assign_tick();   // dock turn: next trip starts at the dock the pool now picks (pl_trip_start reads g_fleet_assign)
+            const auto new_as = g_fleet_assign.find(sid);
+            if (new_as != g_fleet_assign.end() && new_as->second.first != old_ore) m.rock = 0;   // ore changed (Jolly / dock mode): cached rock belongs to the old ore, CHECK picks a new one
         }
         else m.unl_prev = -1;
         // sweep: unloaded, back to the sweep (undock, return to the field)
@@ -3757,6 +3772,37 @@ namespace
         mset(sid, m, STR("resumed after flee"), STR("Resumed after flee"));
     }
 
+    // WHAT: applies a changed pin (g_ore_switch, set by mod_mine.hpp) to one mining ship by its state. Old ore in cargo: unload first (dock trip), then CHECK mines the new ore.
+    //       Empty cargo: CHECK at once. Trip/undock states finish their unload and CHECK takes the new ore. WARP is never interrupted (retried next tick).
+    // WHY: a pin used to wait for the next trip end. Only local state and the existing dock/undock jobs are used (no new game command).
+    void ore_switch_now(UObject* ship, int sid, MineSt& m)
+    {
+        if (m.flee || m.fled_halt || m.sweep) return;   // fleeing, flee wait or sweep: retry next tick
+        if (m.st == MS_WARP) return;
+        const auto ft = g_ore_switch_ft.find(sid);
+        const std::string from = ft == g_ore_switch_ft.end() ? std::string("?") : ft->second.first;
+        const std::string to = ft == g_ore_switch_ft.end() ? std::string("?") : ft->second.second;
+        std::string how = "now";
+        switch (m.st)
+        {
+        case MS_SEEK: case MS_MINE: case MS_COLLECT:
+        {
+            pl_trip_abort(sid, nullptr);   // the learned rate of the old ore is not polluted by this trip
+            mine_stop_work(ship, sid);
+            m.rock = 0;                    // cached rock may belong to the old ore (risk B): CHECK picks a new one
+            std::wstring names, nodock;
+            if (unload_pending(ship, eff_cfg(sid), names, nodock) > 0) { trip_begin(ship, sid, m, STR("ore switch"), "dock_mining"); how = "unload-first"; }
+            else { m.st = MS_CHECK; }
+            break;
+        }
+        case MS_UNDOCK: m.rock = 0; how = "after-unload"; break;
+        case MS_TRIP: case MS_HOLD: case MS_DLWAIT: how = "after-unload"; break;
+        default: break;                    // MS_OFF, MS_CHECK, MS_HALT: the next CHECK uses the new ore
+        }
+        log_line(STR("[FLEET] switch ship=") + std::to_wstring(sid) + STR(" ") + widen(from) + STR(" -> ") + widen(to) + STR(": ") + widen(how));
+        g_ore_switch.erase(sid); g_ore_switch_ft.erase(sid);
+    }
+
     // WHAT: one tick of the mining state machine for mining ship sid: chunk hold bookkeeping, step_pre, then the state function.
     void mine_step(int sid, MineSt& m, double dt)
     {
@@ -3774,6 +3820,7 @@ namespace
         chunk_hold_tick(sid);
         resume_tick(ship, sid, m, dt);
         if (step_pre(ship, sid, m, dt, on2)) return;
+        if (g_ore_switch.count(sid)) { ore_switch_now(ship, sid, m); if (g_ore_switch.count(sid) == 0) return; }   // applied: next tick runs the new state (c is from before the switch)
         switch (m.st)
         {
         case MS_OFF: st_off(ship, sid, m, dt, c); return;

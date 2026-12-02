@@ -63,9 +63,9 @@ def tex_border(w, name, parent, tex, m, pad=(0, 0, 0, 0), var=False, **slot_kw):
     return b
 
 
-def _sz(w, name, parent, wd=None, ht=None, **slot_kw):
-    """SizeBox with override flags set; wd/ht in px"""
-    s = add(w, U.SizeBox, name, parent, var=False)
+def _sz(w, name, parent, wd=None, ht=None, var=False, **slot_kw):
+    """SizeBox with override flags set; wd/ht in px; var=True exposes it to Lua (collapse)"""
+    s = add(w, U.SizeBox, name, parent, var=var)
     for v, p in ((wd, 'width'), (ht, 'height')):
         if v is not None:
             s.set_editor_property(p + '_override', float(v))
@@ -232,7 +232,11 @@ def chip(w, name, parent, text_name, text='', hex=None, px=None):
         cont = name + '_Sz'
     b = _bdr(w, name, cont, hex or NEUTRAL, (6, 1, 6, 1), var=True, v='Center')
     _hb(w, name + '_Row', name)
-    _t(w, text_name, name + '_Row', FONTS[1], DARKTXT, label=text, v='Center')
+    _t(w, text_name, name + '_Row', FONTS[1], DARKTXT, label=text, v='Center').set_editor_property('auto_wrap_text', False)
+    try:
+        _find(w, text_name).set_editor_property('text_overflow_policy', U.TextOverflowPolicy.ELLIPSIS)  # long role name ellipsises inside the clipped chip cell
+    except Exception:
+        pass
     return b
 
 
@@ -266,8 +270,38 @@ def icon_button(w, name, parent, icon, img_name=None, txt_name=None, label=None,
     if img_name:
         slot(_img(w, img_name, name + '_Row', icon, size), pad=(8, 3, 0, 3), v='Center')
     if txt_name:
-        _t(w, txt_name, name + '_Row', FONTS[0], DARKTXT if hex in (GOLD, ACCENT) else TEXT, label=label or '', pad=(6 if img_name else 8, 3, 8, 3), v='Center')
+        ellipsize(_t(w, txt_name, name + '_Row', FONTS[0], DARKTXT if hex in (GOLD, ACCENT) else TEXT, label=label or '', pad=(6 if img_name else 8, 3, 8, 3), v='Center'))
     return b
+
+
+def ellipsize(t):
+    """single-line text that ends in '...' instead of overflowing its widget"""
+    t.set_editor_property('auto_wrap_text', False)
+    try:
+        t.set_editor_property('text_overflow_policy', U.TextOverflowPolicy.ELLIPSIS)
+    except Exception:
+        pass
+    return t
+
+
+def cap(w, name, px):
+    """footer button built with h_px only: its SizeBox `name`_Sz gets MAX width px (never wider than the old fixed px, narrower when the label is short), clipped; label ellipsises"""
+    z = _find(w, name + '_Sz')
+    z.set_editor_property('max_desired_width', float(px))
+    for fl in ('override_max_desired_width', 'b_override_max_desired_width', 'b_override_max_desired_width_override'):
+        try:
+            z.set_editor_property(fl, True)
+            break
+        except Exception:
+            pass
+    _clip(z)
+
+
+def fit(w, name, weight):
+    """action-bar button (SizeBox `name`_Sz when built with h_px, else the button): Fill slot of `weight`, fills its slot, clipped, label ellipsises: a crowded bar shares its width instead of overlapping"""
+    z = _find(w, name + '_Sz') or _find(w, name)
+    slot(z, fill=weight, h='Fill')
+    _clip(z)
 
 
 def tab(main, name, txt_name, label, parent='TabBar', clone='Btn_TabLog', clone_txt='Txt_TabLog', hex=None, txt_hex=TEXT, pad=(3, 0, 0, 0)):
@@ -339,7 +373,7 @@ def field(w, key, parent, label, kind, row=None, lbl=None, ctl=None, txt=None, w
         return _find(w, row)
     lbl = lbl or 'Txt_%s_Lbl' % key
     r = _hb(w, row, parent, var=True, pad=(0, 3, 0, 3), h='Fill')
-    _t(w, lbl, row, FONTS[0], TEXT, var=False, label=label, pad=(0, 0, 8, 0), fill=1.0, h='Left', v='Center')
+    ellipsize(_t(w, lbl, row, FONTS[0], TEXT, var=False, label=label, pad=(0, 0, 8, 0), fill=1.0, h='Fill', v='Center'))  # label fills what the fixed control leaves, ellipsis
     if kind == 'select':
         c = ctl or 'Sel_' + key
         z = 'Sz_' + c.split('_', 1)[1]
@@ -389,6 +423,7 @@ def action_bar(w, bar_name, row_name, parent, items=()):
             continue
         btn, txt, label, icon, img = it
         icon_button(w, btn, row_name, icon, img if icon else None, txt, label, 12, '333333', h_px=32, pad=(0, 0, 6, 0), v='Center')
+        fit(w, btn, 0.5 + 0.1 * len(label))
     return b
 
 
@@ -460,6 +495,27 @@ def col_head(w, parent, columns, labels, row='Row_ColHead', prefix='Hd_'):
         if right:
             t.set_editor_property('justification', U.TextJustify.RIGHT)
     return r
+
+
+def _cog_art(w, parent, pfx):
+    """16x16 cog from Border shapes (no gear texture): 4 bars = 8 teeth, dark ring body, gold hole. Names Sz_<pfx>CogArt, Cv_<pfx>Cog, <pfx>Cog_B0..B3/Body/Hole (unique per row)."""
+    _sz(w, 'Sz_%sCogArt' % pfx, parent, 16, 16, h='Center', v='Center')
+    add(w, U.CanvasPanel, 'Cv_%sCog' % pfx, 'Sz_%sCogArt' % pfx, False)
+    names = ['Sz_%sCogArt' % pfx, 'Cv_%sCog' % pfx]
+    CG = 'B0B0B0'  # light neutral gray: visible on the dark row (was DARKTXT)
+    for n_, wd_, ht_, ang_, hx_, r_ in (('B0', 15, 3, 0, CG, 0), ('B1', 15, 3, 45, CG, 0), ('B2', 15, 3, 90, CG, 0), ('B3', 15, 3, 135, CG, 0),
+                                        ('Body', 11, 11, 0, CG, 5.5), ('Hole', 5, 5, 0, '2A2A2A', 2.5)):
+        nm = '%sCog_%s' % (pfx, n_)
+        names.append(nm)
+        cg = _bdr(w, nm, 'Cv_%sCog' % pfx, hx_, (0, 0, 0, 0))
+        if r_:
+            cg.set_editor_property('background', round_brush(lin(hx_), r_))
+            cg.set_editor_property('brush_color', lin('FFFFFF'))
+        cg.slot.set_editor_property('layout_data', U.AnchorData(offsets=U.Margin(0, 0, wd_, ht_), anchors=U.Anchors(minimum=U.Vector2D(0.5, 0.5), maximum=U.Vector2D(0.5, 0.5)), alignment=U.Vector2D(0.5, 0.5)))
+        if ang_:
+            cg.set_editor_property('render_transform', U.WidgetTransform(translation=U.Vector2D(0, 0), scale=U.Vector2D(1, 1), shear=U.Vector2D(0, 0), angle=float(ang_)))
+    for n_ in names:
+        _find(w, n_).set_editor_property('visibility', U.SlateVisibility.SELF_HIT_TEST_INVISIBLE)
 
 
 def _cell(w, c, parent):
@@ -550,10 +606,23 @@ def _cell(w, c, parent):
             else:
                 _sz(w, name + '_Sz', cell, bs[0], bs[1], v='Center')
             _btn(w, name, name + '_Sz', BUTTON, h='Fill', v='Fill')
-            _t(w, extra, name, FONTS[1], TEXT, pad=(2, 0, 2, 0), h='Center', v='Center')
+            _t(w, extra, name, FONTS[1], TEXT, pad=(2, 0, 2, 0), h='Center', v='Center').set_editor_property('auto_wrap_text', False)
+            try:
+                _find(w, extra).set_editor_property('text_overflow_policy', U.TextOverflowPolicy.ELLIPSIS)  # ELLIPSIS label in the fixed button
+            except Exception:
+                pass
         else:
             _btn(w, name, cell, BUTTON, v='Center')
             _t(w, extra, name, FONTS[1], TEXT, pad=(6, 2, 6, 2), h='Center', v='Center')
+    elif kind == 'cog':  # ship-settings cog: transparent button (hover/press tint only) + cog drawn from shapes; c[5] = (w, h), c[6]=='right' pins it right
+        bs = c[5] if len(c) > 5 else (24, 20)
+        _sz(w, name + '_Sz', cell, bs[0], bs[1], v='Center', fill=1.0, h='Right')
+        gb = _btn(w, name, name + '_Sz', BUTTON, h='Fill', v='Fill')
+        _gs = button_style(round_brush(lin(BUTTON), 3.0), round_brush(lin(GOLD), 3.0), round_brush(lin(ACCENT), 3.0))  # same look as Details/Log (_btn default)
+        for _pp in ('normal_padding', 'pressed_padding'):
+            _gs.set_editor_property(_pp, U.Margin(0, 0, 0, 0))
+        gb.set_editor_property('widget_style', _gs)
+        _cog_art(w, name, name[4:] if name.startswith('Btn_') else name)
     elif kind == 'check':
         slot(add(w, U.CheckBox, name, cell, True), v='Center')
     elif kind == 'seltoggle':  # SizeBox _Box 22x22 > Border _Rim(gold, pad 2 = outline) > Border Bdr_FrSelOff(dark) > Border Bdr_FrSelOn(FULL gold, collapsed; Lua shows it with vis 4) > Canvas Cv_FrTick { 2 dark lines = tick }
@@ -623,7 +692,7 @@ def form_row_wbp(wbp_name='WBP_FormRow'):
 def estop(w, pre, parent, pad=(0, 0, 0, 0)):
     """Emergency stop, same in 3 places (pre Rl / Es / Fl): Sz_<pre>Estop 150x32 (v Center) > hazard Bdr_<pre>EstopFrame (pad 3; Fl tab: Row_FlEstopFrame) > rim Bdr_<pre>EstopRim (E8B800 pad 2; Fl: Row_FlEstopRim) > Btn_<pre>EmergencyStop (fills the rim, 140x22, red) > row (Fill) > Txt_<pre>EmergencyStop (centred, 10 bold white)"""
     frame = 'Row_FlEstopFrame' if pre == 'Fl' else 'Bdr_%sEstopFrame' % pre
-    _sz(w, 'Sz_%sEstop' % pre, parent, 150, 32, pad=pad, v='Center')
+    _clip(_sz(w, 'Sz_%sEstop' % pre, parent, 150, 32, pad=pad, v='Center'))  # fixed 150 clipped: label ellipsises
     hazard_border(w, frame, 'Sz_%sEstop' % pre, (3, 3, 3, 3), h='Fill', v='Fill')
     rim = 'Row_FlEstopRim' if pre == 'Fl' else 'Bdr_%sEstopRim' % pre
     _bdr(w, rim, frame, 'E8B800', (2, 2, 2, 2), h='Fill', v='Fill')
@@ -640,14 +709,19 @@ def estop(w, pre, parent, pad=(0, 0, 0, 0)):
         print('ESTOP bold FAILED', e)
     t.set_editor_property('font', f)
     t.set_editor_property('justification', U.TextJustify.CENTER)
+    ellipsize(t)
     slot(t, pad=(0, 0, 0, 0), fill=1.0, h='Fill', v='Center')
 
 
-def sized_button(w, name, parent, txt_name, label, wpx, hpx, hex=BUTTON, size=FONTS[1], txt_hex=None, **slot_kw):
+def sized_button(w, name, parent, txt_name, label, wpx, hpx, hex=BUTTON, size=FONTS[1], txt_hex=None, shrink=False, **slot_kw):
     """fixed wpx x hpx Button name (SizeBox `name`_Sz gets slot_kw) with one centred label txt_name (font size px)."""
     if _find(w, name):
         return _find(w, name)
-    b = icon_button(w, name, parent, None, None, txt_name, label, 12, hex, w_px=wpx, h_px=hpx, **slot_kw)
+    b = icon_button(w, name, parent, None, None, txt_name, label, 12, hex, w_px=None if shrink else wpx, h_px=hpx, **slot_kw)  # shrink: wpx is only a MAX (footers)
+    if shrink:
+        cap(w, name, wpx)
+    else:
+        _clip(_find(w, name + '_Sz'))  # long label cannot cover the neighbour
     t = _find(w, txt_name)
     f = t.get_editor_property('font'); f.set_editor_property('size', size); t.set_editor_property('font', f)
     if txt_hex:

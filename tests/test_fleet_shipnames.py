@@ -90,6 +90,16 @@ eq(R.q["32"], "Prospector 1 [TITANIUM]", "first tagged gets 1 + tag")
 eq(R.q["33"], "Prospector 2 [TITANIUM]", "second tagged gets 2 + tag")
 eq(file(), "32|1|Prospector\n33|2|Prospector\n", "tagged: base saved without tag")
 
+-- role/ore tags: numbers go before the tags; ship_tags sees the result as final
+reset()
+eq(N.run(ships({ { "1", "Medium Miner [MINER] [WATERICE]" }, { "2", "Medium Miner [MINER]" } }), R), 2, "role-tagged queued")
+eq(R.q["1"], "Medium Miner 1 [MINER] [WATERICE]", "number before role+ore tags")
+eq(R.q["2"], "Medium Miner 2 [MINER]", "number before role tag")
+do
+  local ST = dofile(SRC .. "ship_tags.lua")
+  eq(ST.desired("Medium Miner 1 [MINER] [WATERICE]", "Mine", "waterice", { rown = "MINER" }), nil, "ship_tags leaves numbered name alone")
+end
+
 -- unique ship untouched; unreadable names never judged
 reset()
 eq(N.run(ships({ { "40", "Solo" }, { "41", "41" }, { "42", "" } }), R), 0, "unique + unreadable: no rename")

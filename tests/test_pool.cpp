@@ -351,19 +351,195 @@ static void t_pins_parse()
     CHECK(m.empty());
 }
 
+// pl_next_row: dock pick modes
+static PlRow ore_row(const char* ore, int dock, int rate = 0, int autom = 1)
+{
+    PlRow r = pl_default_row(ore, dock);
+    r.rate = rate; r.autom = autom;
+    return r;
+}
+static PlShip ship_on(int sid, int prev, double y, size_t n)
+{
+    PlShip s; s.sid = sid; s.prev = prev; s.y.assign(n, y);
+    return s;
+}
+static void t_dock_mode()
+{
+    // Rotation: 3 Auto ice docks + 1 nickel dock; cycles 1,2,0,1 (wrap), never the nickel row
+    {
+        std::vector<PlRow> rows = { ore_row("ice", 11), ore_row("ice", 12), ore_row("ice", 13), ore_row("nickel", 14) };
+        std::vector<PlShip> ships = { ship_on(1, 0, 100, 4) };
+        int cur = -1;
+        const int want[4] = { 1, 2, 0, 1 };
+        for (int k = 0; k < 4; ++k) {
+            const int n = pl_next_row(PM_ROT, rows, ships, ships[0], cur, {});
+            CHECK(n == want[k]);
+            ships[0].prev = n;
+        }
+        CHECK(cur == 1);
+    }
+    // rate row never moves (any mode); cursor untouched
+    {
+        std::vector<PlRow> rows = { ore_row("ice", 11), ore_row("ice", 12, 300, 0), ore_row("ice", 13) };
+        std::vector<PlShip> ships = { ship_on(1, 1, 100, 3) };
+        int cur = 0;
+        CHECK(pl_next_row(PM_ROT, rows, ships, ships[0], cur, {}) == 1);
+        CHECK(pl_next_row(PM_LEAST, rows, ships, ships[0], cur, {}) == 1);
+        CHECK(cur == 0);
+    }
+    // one eligible row only: keep prev
+    {
+        std::vector<PlRow> rows = { ore_row("ice", 11) };
+        std::vector<PlShip> ships = { ship_on(1, 0, 100, 1) };
+        int cur = -1;
+        CHECK(pl_next_row(PM_ROT, rows, ships, ships[0], cur, {}) == 0);
+    }
+    // Least supplied: others on row0 300 (1 ship), row1 150 (1 ship), row2 150 (2 ships) -> tie 150, fewest ships -> row1
+    {
+        std::vector<PlRow> rows = { ore_row("ice", 11), ore_row("ice", 12), ore_row("ice", 13) };
+        std::vector<PlShip> ships = { ship_on(1, 0, 100, 3), ship_on(2, 0, 300, 3), ship_on(3, 1, 150, 3), ship_on(4, 2, 50, 3), ship_on(5, 2, 100, 3) };
+        int cur = -1;
+        CHECK(pl_next_row(PM_LEAST, rows, ships, ships[0], cur, {}) == 1);
+        CHECK(cur == 1);
+    }
+    // Least supplied: lowest sum wins: row0 300, row1 200, row2 100 (2 ships) -> row2
+    {
+        std::vector<PlRow> rows = { ore_row("ice", 11), ore_row("ice", 12), ore_row("ice", 13) };
+        std::vector<PlShip> ships = { ship_on(1, 0, 100, 3), ship_on(2, 0, 300, 3), ship_on(3, 1, 200, 3), ship_on(4, 2, 50, 3), ship_on(5, 2, 50, 3) };
+        int cur = -1;
+        CHECK(pl_next_row(PM_LEAST, rows, ships, ships[0], cur, {}) == 2);
+    }
+    // Least supplied: all empty -> rotation order after cursor 1 -> row2
+    {
+        std::vector<PlRow> rows = { ore_row("ice", 11), ore_row("ice", 12), ore_row("ice", 13) };
+        std::vector<PlShip> ships = { ship_on(1, 0, 100, 3) };
+        int cur = 1;
+        CHECK(pl_next_row(PM_LEAST, rows, ships, ships[0], cur, {}) == 2);
+        CHECK(cur == 2);
+    }
+    // Manual: row with dock 13 in manual docks; none / no match = Queue (keep prev)
+    {
+        std::vector<PlRow> rows = { ore_row("ice", 11), ore_row("ice", 12), ore_row("ice", 13) };
+        std::vector<PlShip> ships = { ship_on(1, 0, 100, 3) };
+        int cur = -1;
+        CHECK(pl_next_row(PM_MANUAL, rows, ships, ships[0], cur, { 13 }) == 2);
+        CHECK(pl_next_row(PM_MANUAL, rows, ships, ships[0], cur, {}) == 0);
+        CHECK(pl_next_row(PM_MANUAL, rows, ships, ships[0], cur, { 99 }) == 0);
+        CHECK(pl_next_row(PM_QUEUE, rows, ships, ships[0], cur, { 13 }) == 0);
+    }
+    // returned row sticks in pl_plan
+    {
+        std::vector<PlRow> rows = { ore_row("ice", 11), ore_row("ice", 12), ore_row("ice", 13) };
+        std::vector<PlShip> ships = { ship_on(1, 0, 100, 3) };
+        int cur = -1;
+        ships[0].prev = pl_next_row(PM_ROT, rows, ships, ships[0], cur, {});
+        const PlOut o = pl_plan(rows, std::vector<int>(3, 1), ships, true);
+        CHECK(ships[0].prev == 1 && o.row.at(1) == 1);
+    }
+}
+
+// pin seq (4th field, instant ore switch): old 3-field line = seq 0, 4-field line = its seq, garbage seq = 0
+static void t_pins_seq()
+{
+    std::map<int,PlPin> m;
+    pl_pins_parse("5|ice|0\n", m);
+    CHECK(m.count(5) == 1 && m[5].ore == "ice" && !m[5].once && m[5].seq == 0);
+    pl_pins_parse("5|nickel|1|42\r\n", m);
+    CHECK(m.count(5) == 1 && m[5].ore == "nickel" && m[5].once && m[5].seq == 42);
+    pl_pins_parse("5|ice|0|x7\n", m);
+    CHECK(m.count(5) == 1 && m[5].seq == 0);
+    pl_pins_parse("5|ice|0|1|9\n", m);
+    CHECK(m.count(5) == 0);
+}
+
+// jolly ship: kept by pl_plan like a pin, its y counts, steal takes it last; pl_jolly_row picks its dock at the dock turn
+static void t_jolly()
+{
+    // steal: row0 rate 100 needs a ship; row1 Auto has jolly (y 500) + plain (y 100): the plain ship goes, jolly stays
+    {
+        std::vector<PlRow> rows = { row(1, 0, 180, 100), row(1, 0, 180, 0, 1) };
+        std::vector<PlShip> ships = mk(2, 2, 100);
+        ships[0].y[1] = 500; ships[0].jolly = true;
+        for (PlShip& s : ships) s.prev = 1;
+        PlOut o = pl_plan(rows, std::vector<int>(2, 1), ships, true);
+        CHECK(o.row[1] == 1 && o.row[2] == 0);
+    }
+    // steal: only jolly ships on the Auto row: last resort, one of them goes
+    {
+        std::vector<PlRow> rows = { row(1, 0, 180, 100), row(1, 0, 180, 0, 1) };
+        std::vector<PlShip> ships = mk(2, 2, 100);
+        for (PlShip& s : ships) { s.prev = 1; s.jolly = true; }
+        PlOut o = pl_plan(rows, std::vector<int>(2, 1), ships, true);
+        CHECK(count_on(o, 0) == 1 && count_on(o, 1) == 1);
+    }
+    // release: rate row 300 with 2 ships (y 150 each, sum 300 = wanted): jolly kept, its y counted, no growth
+    {
+        std::vector<PlRow> rows = { row(1, 0, 180, 300), row(1, 0, 180, 0, 1) };
+        std::vector<PlShip> ships = mk(3, 2, 150);
+        ships[0].prev = 0; ships[0].jolly = true;
+        ships[1].prev = 0;
+        ships[2].prev = 1; ships[2].y[1] = 100;
+        ships[2].y[0] = 100;
+        PlOut o = pl_plan(rows, std::vector<int>(2, 1), ships, true);
+        CHECK(o.row[1] == 0 && o.row[2] == 0 && o.row[3] == 1);
+        CHECK(std::fabs(o.sum[0] - 300) < 1e-9);
+        CHECK(o.why.empty());
+    }
+    // pl_jolly_row: rate shortfall first (nickel rate 200 empty) over an Auto row
+    {
+        std::vector<PlRow> rows = { ore_row("ice", 11), ore_row("nickel", 21, 200, 0), ore_row("ice", 12) };
+        std::vector<PlShip> ships = { ship_on(1, 0, 100, 3), ship_on(2, 2, 50, 3) };
+        ships[0].jolly = true;
+        CHECK(pl_jolly_row(rows, std::vector<int>(3, 1), ships, ships[0]) == 1);
+    }
+    // pl_jolly_row: least supplied Auto row of another ore (ice 100 with plain ship; nickel 300; silica 50)
+    {
+        std::vector<PlRow> rows = { ore_row("ice", 11), ore_row("nickel", 21), ore_row("silica", 31) };
+        std::vector<PlShip> ships = { ship_on(1, 0, 100, 3), ship_on(2, 0, 100, 3), ship_on(3, 1, 300, 3), ship_on(4, 2, 50, 3) };
+        ships[0].jolly = true;
+        CHECK(pl_jolly_row(rows, std::vector<int>(3, 1), ships, ships[0]) == 2);
+    }
+    // pl_jolly_row: no strict improvement -> stays (others 300 vs current 100)
+    {
+        std::vector<PlRow> rows = { ore_row("ice", 11), ore_row("nickel", 21), ore_row("silica", 31) };
+        std::vector<PlShip> ships = { ship_on(1, 0, 100, 3), ship_on(2, 0, 100, 3), ship_on(3, 1, 300, 3), ship_on(4, 2, 300, 3) };
+        ships[0].jolly = true;
+        CHECK(pl_jolly_row(rows, std::vector<int>(3, 1), ships, ships[0]) == 0);
+    }
+    // pl_jolly_row: sole miner on ice -> never leaves for nickel (even though nickel is empty)
+    {
+        std::vector<PlRow> rows = { ore_row("ice", 11), ore_row("nickel", 21) };
+        std::vector<PlShip> ships = { ship_on(1, 0, 100, 2), ship_on(2, 1, 300, 2) };
+        ships[0].jolly = true;
+        CHECK(pl_jolly_row(rows, std::vector<int>(2, 1), ships, ships[0]) == 0);
+    }
+    // pl_jolly_row: s.ok respected (nickel empty but not allowed -> silica 300 not better than 100 -> stays)
+    {
+        std::vector<PlRow> rows = { ore_row("ice", 11), ore_row("nickel", 21), ore_row("silica", 31) };
+        std::vector<PlShip> ships = { ship_on(1, 0, 100, 3), ship_on(2, 0, 100, 3), ship_on(3, 2, 300, 3) };
+        ships[0].jolly = true;
+        CHECK(pl_jolly_row(rows, std::vector<int>(3, 1), ships, ships[0]) == 1);
+        ships[0].ok = { true, false, true };
+        CHECK(pl_jolly_row(rows, std::vector<int>(3, 1), ships, ships[0]) == 0);
+    }
+}
+
 int main()
 {
+    t_jolly();
     t_max();
     t_wanted();
     t_parse();
     t_numbers();
     t_rotate();
     t_plan();
+    t_dock_mode();
     t_plan_priority();
     t_allow();
     t_sticky();
     t_pins();
     t_pins_parse();
+    t_pins_seq();
     std::printf("test_pool: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

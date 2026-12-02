@@ -100,6 +100,7 @@ for _, i in ipairs({ "titanium", "nickel", "cobalt", "iridium", "waterice", "sil
     applyRole = function() return true end, msg = function() return nil end, groups = function() return { { i = 1, target = "G", text = "G1" } } end,
     withEscSel = function(i, fn) return fn() end, pbar = X.f,
     iniBase = function() return o.ini end,
+    shipName = function(id) for _, s in ipairs(X.ships) do if tostring(s.id) == tostring(id) then return s.name, s.role end end end,
     dockOpts = (not o.nodocks) and function() return { { id = "11", text = "Alpha / Dock A" }, { id = "22", text = "Beta / Dock B" } } end or nil }
   X.W = mk(mx)
   return X
@@ -109,7 +110,7 @@ end
 do local X = env(); eq(X.W.open(), false, "open: no api.subOpen -> false"); eq(X.hints[#X.hints], "Ship settings unavailable", "open: unavailable hint") end
 do local X = env({ subOpen = true }); eq(X.W.open(), true, "open: subOpen true -> true") end
 do local X = env({ subOpen = true, ships = { { id = 1, name = "A", role = "Mine" } } }); eq(X.W.open(), false, "open: none selected -> false"); eq(X.hints[1], "Select a ship", "open: select hint") end
-do local X = env({ subOpen = false, pending = true }); eq(X.W.open(), false, "open: loading -> false"); eq(X.hints[#X.hints], "Ship settings are still loading: close the Fleet window and reopen it in a few seconds", "open: loading hint") end
+do local X = env({ subOpen = false, pending = true }); eq(X.W.open(), false, "open: loading -> false"); eq(X.hints[#X.hints], "Ship settings are loading, they open by themselves", "open: loading hint") end
 do local X = env({ subOpen = false, pending = false }); eq(X.W.open(), false, "open: not pending -> false"); eq(X.hints[#X.hints], "Ship settings unavailable", "open: not pending keeps unavailable hint") end
 eq(env().W.find(), nil, "find: nil when not shown")
 
@@ -284,6 +285,34 @@ end
 -- bar / poll
 do local X = env(); X.W.bar(1); eq(X.dimmed, true, "bar: dim on with a selection"); eq(type(X.binds.Btn_FlSettings), "function", "bar: bound"); X.W.bar(0); eq(X.dimmed, false, "bar: dim off with none") end
 do local X = env(); eq(X.W.poll(), 0, "poll: 0 when find() nil") end
+
+-- openShip (row cog): ready opens only that ship; pending parks, onReady opens it when main is up; off/missing -> hint
+do
+  local X = env({ subOpen = true, shown = true })
+  eq(X.W.openShip(2), true, "openShip: ready -> true"); X.W.show(); eq(X.texts.Txt_SwTitle, "1 ship: B", "openShip: only that ship")
+end
+do
+  local X = env({ subOpen = false, pending = true, shown = true }); local opened
+  X.api.subWant = function(id) X.wantId = id end
+  eq(X.W.openShip(1), false, "openShip: pending -> false"); eq(X.hints[#X.hints], "Ship settings are loading, they open by themselves", "openShip: pending hint")
+  eq(X.wantId, "ship", "openShip: subWant(ship)"); eq(X.W.want.sids[1], "1", "openShip: parked id")
+  X.api.subOpen = function() opened = (opened or 0) + 1; return true end
+  X.api.mainOpen = function() return true end
+  X.api.subReg = function(id, spec) X.spec = spec end
+  X.W.reg(); X.spec.onReady()
+  eq(opened, 1, "openShip: onReady opens once when main up"); eq(X.W.want, nil, "openShip: onReady clears want")
+end
+do
+  local X = env({ subOpen = false, pending = true }); local opened = 0
+  X.W.openShip(1)
+  X.api.subOpen = function() opened = opened + 1; return true end
+  X.api.mainOpen = function() return false end
+  X.api.subReg = function(id, spec) X.spec = spec end
+  X.W.reg(); X.spec.onReady()
+  eq(opened, 0, "openShip: main closed -> nothing opens"); eq(X.W.want, nil, "openShip: main closed clears want")
+end
+do local X = env({ subOpen = false, pending = false }); eq(X.W.openShip(1), false, "openShip: off -> false"); eq(X.hints[#X.hints], "Ship settings unavailable", "openShip: off hint"); eq(X.W.want, nil, "openShip: off no want") end
+do local X = env({ subOpen = false, pending = false }); eq(X.W.openShip("99"), false, "openShip: missing id -> false"); eq(X.hints[#X.hints], "Ship settings unavailable", "openShip: missing hint") end
 
 print(fails == 0 and ("LUA PASS " .. n) or ("LUA FAIL " .. fails))
 os.exit(fails == 0 and 0 or 1)

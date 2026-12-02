@@ -40,6 +40,22 @@ function C.text(o, s)
   pcall(function() o:SetText(FText(tostring(s or ""))) end)
 end
 
+-- tooltip = the full string (set once per widget per text)
+local S = { tipped = setmetatable({}, { __mode = "k" }) }   -- widget -> last tip text set
+function C.tip(o, s)
+  if not api.ok(o) or s == nil or s == "" then return end
+  if S.tipped[o] == s then return end
+  pcall(function() o:SetToolTipText(FText(s)) end)
+  pcall(o.SetVisibility, o, 0)
+  S.tipped[o] = s
+end
+
+-- text cell, never truncated: the full string is also the tooltip
+function C.cell(o, full)
+  C.text(o, full)
+  C.tip(o, full)
+end
+
 -- TextBlock colour (SpecifiedColor)
 function C.tint(o, colour)
   if api.dbg and api.dbg() then api.nat("UI.tint " .. tostring(colour), function() end) end

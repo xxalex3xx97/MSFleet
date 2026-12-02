@@ -16,12 +16,12 @@ CARD (every role; c = 'Rl'+Role, Mine: c='RlMine'): Pnl_<c> (VBox, var) > Bx_<c>
 MINE CARD (letter M): Row_RlMineCols { Col_RlMDocks (Sec_RlMDocks: Sz_RlMDocks (FIXED height MINE_LIST_H) > Col_RlMDockList > per slot i=1..DOCK_N(9): Txt_RlMDockHdr_i | Bdr_RlMDockBg_i > Row_RlMDock_i { Img_RlMDockOre_i, ChipB_i, ChipC_i ; Txt_RlMDockOre_i ; Btn_RlMDockName_i (inert plain-text holder, no background) > Txt_RlMDockName_i ; Txt_RlMDockKindLbl_i ; Btn_RlMDockDel_i ; Btn_RlMDockEdit_i } ; legend Row_RlMDockLegend ; Row_RlMDockPager { Btn_RlMDockPrev, Txt_RlMDockPage, Btn_RlMDockNext, Btn_RlMAddDock }) | Col_RlMOp (Sec_RlMOp: Row_RlM<F> + Edt_RlM<F> + Txt_RlM<F>Unit for Radius MiningDistance MaxRadius IdleSeconds WaitSeconds DockHoldLimit, Chk_RlMEnabled, Chk_RlMRepeat ; Sec_RlMFuel: Row_RlMFuel<G> (Hydrogen Warp Deuterium) + Txt_RlMNote ; Sec_RlMWarp: Row_RlMBelt (Sz_RlMBelt > Sel_RlMBelt + Txt_SelRlMBelt 'AUTO'), Row_RlMWarpRange, Row_RlMWarpTripKm, Row_RlMBeltBtns { Btn_RlMBeltPinned, Btn_RlMBeltWarp }) }.
 MINERS TAB (Pnl_RlMine, replaces the Mine card body; names per planner SPECS NAME CONTRACT): Row_MnBody > Row_MnLeft > Sb_MnLeft > Col_MnLeft { Bx_MnJobs (Sz_MnJobs > Sb_MnJobs > Col_MnJobs > Bdr_MnJob_i i=1..9 > Col_MnJobCol_i {Row_MnJobHd_i [Txt_MnJobName_i, Btn_MnJobMinus_i, Btn_MnJobPlus_i], Txt_MnJobRate_i, Txt_MnJobSub_i, Txt_MnJobDock_i}; Row_MnJobsFoot [Btn_MnRebalance, Txt_MnJobsMsg]; Txt_MnJobsEmpty), Col_RlMOp, Col_RlMWarp } | Row_MnRight { Bx_MnMiners (Row_MnSummary [Txt_MnSummary, Txt_MnStuck], Row_MnChips [Btn_MnChip_1..8], Row_MnMHead, Dyn_MnMiners = WBP_FleetMinerRow, Txt_MnNoShips) ; Bx_MnFree (Row_MnFreeHead, Dyn_MnFree = WBP_FleetEscortRow) }. Footer: Btn_RlStartAll.
 POOLED DOCK LINE 2 (General > Docks, per i=1..DOCK_N, under Row_RlMDock_i): Row_RlMDockCfg_i { Txt_RlMDockMax_i } (MAX/REAL; rate/auto/ports/belt moved to the dock edit panel, see add_fleet_window.py 7g) ; Docking settings Edt_RlMDockRetrySeconds, Edt_RlMRefuelStallSeconds.
-ESCORT PAGE extras: Txt_FlEscEmpty (Collapsed; Lua shows when no ships escort), Txt_FlAssignedTitle (header text of 'Escorting you - N ships'), Btn_FlStopAll 238x24, rows Btn_FeAction 72x20 (cell 80), Btn_FePin 52x20 (cell 60), row root right margin 8, Btn_FtPick 52x20 (see add_fleet_window)."""
+ESCORT PAGE extras: Txt_FlEscEmpty (Collapsed; Lua shows when no ships escort), Txt_FlAssignedTitle (header text of 'Escorting you - N ships'), Btn_FlStopAll 238x24, rows Btn_FeAction 72x20 (cell 80), Btn_FeCog 24x20 (cell 30, last column; replaced the Select pin button), row root right margin 8, Btn_FtPick 52x20 (see add_fleet_window)."""
 import sys, os, math
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import uew; uew.OUT = '/Game/FleetUI'
 from uicomp import *
-from uicomp import _clip, _collapse, _find, _hb, _vb, _sz, _img, _ship_img, _bdr, _t, _edit, _btn, _sel_btn, section
+from uicomp import cap, fit, ellipsize, _clip, _collapse, _find, _hb, _vb, _sz, _img, _ship_img, _bdr, _t, _edit, _btn, _sel_btn, section
 
 KINDS = {'sel': ('select', 'Sel_'), 'edit': ('number', 'Edt_'), 'check': ('check', 'Chk_')}
 # role -> (letter, [(key, label, kind)]); widget names: Sel_/Edt_/Chk_Rl<letter><key>, Row_Rl<letter><key>, Txt_Rl<letter><key>Lbl, Txt_SelRl<letter><key>
@@ -57,10 +57,10 @@ CLASSES = ['All', 'Miner', 'Hauler', 'Fighter', 'Frigate', 'Capital']
 # icon textures that exist in Content/MiningUnitUI (no triangle texture exists: art uses rotated squares + thin lines); i_call/i_home/i_sel have no texture yet -> nearest existing
 # escort list header cells: (key, label, px or None, fill)
 ESC_HEAD = [('Holo', '', 40, None), ('Name', 'Ship', None, 1.1), ('Role', 'Role', 76, None), ('Doing', 'Doing now', None, 1.7),
-            ('Hull', 'Hull', 140, None), ('Dist', 'Distance', 60, None), ('Log', '', 46, None), ('Pin', '', 92, None), ('Act', '', 90, None)]  # must equal the WBP_FleetEscortRow px (add_fleet_window.py)
+            ('Hull', 'Hull', 140, None), ('Dist', 'Distance', 60, None), ('Log', '', 46, None), ('Act', '', 90, None), ('Cog', '', 30, None)]  # must equal the WBP_FleetEscortRow px (add_fleet_window.py)
 # miners tab header cells (Row_MnMHead, same cell rule as ESC_HEAD); row = WBP_FleetMinerRow
 MN_HEAD = [('Holo', '', 44, None), ('Name', 'Ship', None, 1.0), ('Ore', 'Ore', 72, None), ('Doing', 'Doing now', None, 1.2), ('Cargo', 'Cargo', 80, None),
-           ('Fuel', 'Fuel/Warp', 80, None), ('Hull', 'Hull', 84, None), ('Dist', 'Dist', 56, None), ('Log', '', 48, None), ('Act', '', 204, None)]
+           ('Fuel', 'Fuel/Warp', 80, None), ('Hull', 'Hull', 84, None), ('Dist', 'Dist', 56, None), ('Log', '', 48, None), ('Act', '', 246, None)]  # Act = Restart 80 + Docks 56 + Action 80 + Cog 30
 MN_JOB_N = 9  # pooled mining job rows (= MN_JOB_N in miners_tab.lua)
 
 
@@ -77,12 +77,17 @@ def _ell(t):
 ART_BG, ART_GOLD, ART_A = '121212', 'F2B01E', 0.8
 
 
+# header cells of OPTIONAL columns (opt= in LU.LISTS, listutil.lua): var=True so Lua collapses them with their row cells; same names in the *.NAMES lists
+OPT_HEAD = ('Sz_MnHCargo', 'Sz_MnHFuel', 'Sz_MnHHull', 'Sz_MnHDist', 'Sz_MnFreeHHull', 'Sz_MnFreeHDist', 'Sz_GpAsgHHull', 'Sz_GpAsgHDist',
+            'Sz_GpFreeHHull', 'Sz_GpFreeHDist', 'Sz_AtkSecHdAge', 'Sz_FlAsgHHull', 'Sz_FlAsgHDist', 'Sz_FlFreeHHull', 'Sz_FlFreeHDist')
+
+
 def head(w, row, parent, prefix, cols=None):
     """column header row (10 AAAAAA) with the same widths as WBP_FleetEscortRow (cols=MN_HEAD for the miners row)"""
     _hb(w, row, parent, var=True, pad=(6, 0, 14, 2), h='Fill')  # right 14 = row 6 + root right margin 8
     for k, label, px, fill in cols or ESC_HEAD:
         if px:
-            _sz(w, 'Sz_%s%s' % (prefix, k), row, px, None)  # same px as the row cell, no gap (rows have none)
+            _sz(w, 'Sz_%s%s' % (prefix, k), row, px, None, var='Sz_%s%s' % (prefix, k) in OPT_HEAD)  # same px as the row cell, no gap (rows have none)
             _t(w, 'Txt_%s%s' % (prefix, k), 'Sz_%s%s' % (prefix, k), FONTS[1], 'AAAAAA', var=False, label=label)
         else:
             _t(w, 'Txt_%s%s' % (prefix, k), row, FONTS[1], 'AAAAAA', var=False, label=label, pad=(0, 0, 8, 0), fill=fill, h='Fill')
@@ -407,6 +412,9 @@ def general_card(w, parent):
     G = section(w, 'Sec_RlMDock', 'Col_RlGenRight', 'Docking', pad=(0, 0, 0, 8), h='Fill')
     for key, label, unit in GEN_DOCK_OPS:
         num(w, 'RlM' + key, label, unit, G)
+    _hb(w, 'Row_RlMPick', G, var=True, pad=(0, 3, 0, 3), h='Fill')  # global dock choice (Queue / Rotation / Least supplied / Manual)
+    _t(w, 'Txt_RlMPickLbl', 'Row_RlMPick', FONTS[0], TEXT, var=False, label='Dock choice', fill=1.0, h='Left', v='Center')
+    sized_button(w, 'Btn_RlMPickMode', 'Row_RlMPick', 'Txt_RlMPickMode', 'Rotation', 130, 22, v='Center')
     F = section(w, 'Sec_RlMFuel', 'Col_RlGenRight', 'Fuel', pad=(0, 0, 0, 8), h='Fill')
     for g in FUELS:
         k = 'RlMFuel' + g
@@ -445,15 +453,17 @@ def mine_card(w, parent):
         slot(_find(w, bdr), pad=(0, 0, 0, 3))  # gap between job cards
         _vb(w, c, bdr)
         _hb(w, r, c, h='Fill')
-        _t(w, 'Txt_MnJobName_%d' % i, r, FONTS[0], TEXT, label='', fill=1.0, h='Fill', v='Center')
-        sized_button(w, 'Btn_MnJobMinus_%d' % i, r, 'Txt_MnJobMinus_%d' % i, '-', 24, 22, v='Center')
+        _ell(_t(w, 'Txt_MnJobName_%d' % i, r, FONTS[0], TEXT, label='', fill=1.0, h='Fill', v='Center'))
+        sized_button(w, 'Btn_MnJobMode_%d' % i, r, 'Txt_MnJobMode_%d' % i, 'Global', 96, 24, pad=(0, 0, 6, 0), v='Center')  # per-ore dock mode (cycles Global/Queue/Rotation/Least supplied/Manual)
+        sized_button(w, 'Btn_MnJobMinus_%d' % i, r,'Txt_MnJobMinus_%d' % i, '-', 24, 22, v='Center')
         sized_button(w, 'Btn_MnJobPlus_%d' % i, r, 'Txt_MnJobPlus_%d' % i, '+', 24, 22, v='Center')
-        _t(w, 'Txt_MnJobRate_%d' % i, c, FONTS[1], TEXT, label='')
-        _t(w, 'Txt_MnJobSub_%d' % i, c, FONTS[1], DIM, label='')
-        _t(w, 'Txt_MnJobDock_%d' % i, c, FONTS[1], DIM, label='')
+        _ell(_t(w, 'Txt_MnJobRate_%d' % i, c, FONTS[1], TEXT, label='', h='Fill'))
+        _ell(_t(w, 'Txt_MnJobSub_%d' % i, c, FONTS[1], DIM, label='', h='Fill'))
+        _ell(_t(w, 'Txt_MnJobDock_%d' % i, c, FONTS[1], DIM, label='', h='Fill'))
     _hb(w, 'Row_MnJobsFoot', 'Bx_MnJobs_In', var=True, h='Fill', pad=(0, 6, 0, 0))
     sized_button(w, 'Btn_MnRebalance', 'Row_MnJobsFoot', 'Txt_MnRebalance', 'Rebalance', 110, 28, GOLD, FONTS[0], DARKTXT, v='Center')
-    _t(w, 'Txt_MnJobsMsg', 'Row_MnJobsFoot', FONTS[1], 'E0A040', label='', fill=1.0, h='Fill', v='Center', pad=(8, 0, 0, 0))
+    _t(w, 'Txt_MnJobsMsg', 'Row_MnJobsFoot', FONTS[1], 'E0A040', label='', fill=1.0, h='Fill', v='Center', pad=(8, 0, 0, 0)).set_editor_property('auto_wrap_text', True)  # feedback line: up to 2 lines
+    _t(w, 'Txt_MnRebHint', 'Bx_MnJobs_In', FONTS[1], DIM, var=False, label='Moves miners from spare ores to ores that are short. If nothing is short, spreads miners evenly over ores with docks.', pad=(0, 4, 0, 0), h='Fill').set_editor_property('auto_wrap_text', True)
     t = _t(w, 'Txt_MnJobsEmpty', 'Bx_MnJobs_In', FONTS[0], '9A9A9A', label='No mining jobs yet.', pad=(0, 8, 0, 8), h='Center')
     t.set_editor_property('justification', U.TextJustify.CENTER)
     _collapse(t)  # Lua shows it when there are no jobs
@@ -506,15 +516,16 @@ def footer(w, pre, parent, extra=None, msg=None, role_btns=False, start_all=Fals
         _bdr(w, 'Sz_%sDiv_Ln' % pre, 'Sz_%sDiv' % pre, '555555', (0, 0, 0, 0), h='Fill', v='Fill')
         for key, label, icon in (('Recall', 'Recall to me', 'T_IconUp'), ('Hold', 'Stop all', 'T_IconPause')):
             icon_button(w, 'Btn_%s%s' % (pre, key), row, icon, 'Img_%s%s' % (pre, key), 'Txt_%s%s' % (pre, key), label, 12, '333333', h_px=32, pad=(0, 0, 6, 0), v='Center')
+            cap(w, 'Btn_%s%s' % (pre, key), 150)  # never wider than before; ellipsis + clipped
         if start_all:
-            sized_button(w, 'Btn_%sStartAll' % pre, row, 'Txt_%sStartAll' % pre, 'Start all', 108, 32, '333333', FONTS[0], v='Center', pad=(0, 0, 6, 0))
+            sized_button(w, 'Btn_%sStartAll' % pre, row, 'Txt_%sStartAll' % pre, 'Start all', 108, 32, '333333', FONTS[0], shrink=True, v='Center', pad=(0, 0, 6, 0))
         _sz(w, '%s_Sp' % row, row, None, None, fill=1.0)
-        sized_button(w, 'Btn_%sDefault' % pre, row, 'Txt_%sDefault' % pre, 'Set as default', 158, 32, GOLD, FONTS[0], DARKTXT, v='Center')
+        sized_button(w, 'Btn_%sDefault' % pre, row, 'Txt_%sDefault' % pre, 'Set as default', 158, 32, GOLD, FONTS[0], DARKTXT, shrink=True, v='Center')
     if extra:
         _sz(w, '%s_Sp' % row, row, None, None, fill=1.0)
         if msg:
             _t(w, msg, row, FONTS[1], 'E0A040', label='', pad=(0, 0, 12, 0), v='Center')
-        sized_button(w, extra[0], row, extra[1], extra[2], 130, 32, '333333', FONTS[0], v='Center')
+        sized_button(w, extra[0], row, extra[1], extra[2], 130, 32, '333333', FONTS[0], shrink=True, v='Center')
 
 
 CB_N = 16  # pooled Combat rows = max section size in mods/FleetUI/Scripts/combat_settings.lua (largest 11 now; room for Tier A)
@@ -583,7 +594,7 @@ def sec_box(w):
         r = 'Row_AtkSec_%d' % i
         _hb(w, r, 'Col_AtkSecRows', var=True, h='Fill', pad=(6, 2, 14, 2))
         _clip(_sz(w, 'Sz_AtkSecName_%d' % i, r, None, None, fill=1.0, h='Fill', v='Center'))
-        _t(w, 'Txt_AtkSecName_%d' % i, 'Sz_AtkSecName_%d' % i, FONTS[0], TEXT, label='', h='Left', v='Center')
+        _ell(_t(w, 'Txt_AtkSecName_%d' % i, 'Sz_AtkSecName_%d' % i, FONTS[0], TEXT, label='', h='Left', v='Center'))
         for k, px, hexc in (('Cnt', 60, TEXT), ('Lvl', 90, TEXT), ('Age', 60, DIM)):
             _clip(_sz(w, 'Sz_AtkSec%s_%d' % (k, i), r, px, None, v='Center'))
             _t(w, 'Txt_AtkSec%s_%d' % (k, i), 'Sz_AtkSec%s_%d' % (k, i), FONTS[0] if k != 'Age' else FONTS[1], hexc, label='', h='Left', v='Center')

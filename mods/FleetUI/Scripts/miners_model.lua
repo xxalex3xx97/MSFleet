@@ -183,12 +183,12 @@ function MM.pick_donor(ore_key, ships, pins, jobs, used, stats, key_of_label)
   local jk, rem = {}, {}
   for _, j in ipairs(jobs) do jk[j.key] = j end
   for _, s in ipairs(ships) do
-    if s.role == "Mine" and s.assign and (s.assign.ore or "") ~= "" and not used[tostring(s.id)] then rem[s.assign.ore] = (rem[s.assign.ore] or 0) + 1 end
+    if s.role == "Mine" and s.assign and (s.assign.ore or "") ~= "" and not used[tostring(s.id)] and not s.jolly then rem[s.assign.ore] = (rem[s.assign.ore] or 0) + 1 end
   end
   local best
   for _, s in ipairs(ships) do
     local a = s.assign
-    if s.role == "Mine" and a and (a.ore or "") ~= "" and not used[tostring(s.id)] and MM.bucket(s) ~= "Unloading" then
+    if s.role == "Mine" and a and (a.ore or "") ~= "" and not used[tostring(s.id)] and MM.bucket(s) ~= "Unloading" and not s.jolly then
       local dkey = key_of_label(a.ore) or a.ore
       local p = pins[tostring(s.id)]
       local pinned_other = p ~= nil and p.once == false and p.ore ~= ore_key
@@ -203,44 +203,109 @@ function MM.pick_donor(ore_key, ships, pins, jobs, used, stats, key_of_label)
   return best and best.id or nil
 end
 
--- one more miner on ore_key. Returns id, nil | nil, msg
-function MM.plus(ore_key, ships, pins, jobs, stats, key_of_label)
-  local id = MM.pick_donor(ore_key, ships, pins, jobs, nil, stats, key_of_label)
-  if not id then return nil, "No miner to spare" end
-  return id, nil
+-- candidate order for forced moves: group asc (1 = spare ore), count desc, rate loss asc, name, id
+local function cand_better(c, b)
+  if b == nil then return true end
+  if (c.jolly and true or false) ~= (b.jolly and true or false) then return not c.jolly end   -- non-Jolly first
+  if (c.group or 0) ~= (b.group or 0) then return (c.group or 0) < (b.group or 0) end
+  if (c.count or 0) ~= (b.count or 0) then return (c.count or 0) > (b.count or 0) end
+  if c.loss ~= b.loss then return c.loss < b.loss end
+  if low(c.name) ~= low(b.name) then return low(c.name) < low(b.name) end
+  return id_less(c.id, b.id)
 end
 
--- one miner off ore_key. Cancels a pending one-shot pin of ore_key first (returns id, nil). Else moves the ship with the
--- lowest rate on the neediest (low, lowest pct) other ore. Returns id, to_key | nil, msg
+-- forced + on to_key (no donor-keeps-one, no never-low rule). Donor order: spare ore (auto or real > PCT_OVER) first, then the
+-- ore with most ships (even low), then lowest rate loss, name, id. Skips Unloading, sticky (manual) and `used` ships.
+-- Jolly ships are a last resort: pass 2 takes one only when pass 1 finds no other candidate.
+-- The donor ore may drop to 0 (note). Returns id, from_key, note, jolly | nil, reason
+function MM.pick_forced(to_key, ships, pins, jobs, stats, key_of_label, used)
+  used = used or {}
+  local jk, rem = {}, {}
+  for _, j in ipairs(jobs) do jk[j.key] = j end
+  local others, manual = 0, 0
+  for _, s in ipairs(ships) do
+    local a = s.assign
+    if s.role == "Mine" and a and (a.ore or "") ~= "" and not used[tostring(s.id)] then
+      rem[a.ore] = (rem[a.ore] or 0) + 1
+      if (key_of_label(a.ore) or a.ore) ~= to_key then
+        others = others + 1
+        if sticky(pins, s.id) then manual = manual + 1 end
+      end
+    end
+  end
+  local function scan(allow_jolly)
+    local best
+    for _, s in ipairs(ships) do
+      local a = s.assign
+      if s.role == "Mine" and a and (a.ore or "") ~= "" and not used[tostring(s.id)] and MM.bucket(s) ~= "Unloading" and not sticky(pins, s.id) and (allow_jolly or not s.jolly) then
+        local dkey = key_of_label(a.ore) or a.ore
+        if dkey ~= to_key then
+          local dj = jk[dkey]
+          local spare = dj ~= nil and (dj.level == "auto" or (dj.target ~= nil and dj.real ~= nil and dj.real / dj.target > PCT_OVER))
+          local c = { id = s.id, name = s.name or "", group = spare and 1 or 2, count = rem[a.ore], key = dkey, ore = a.ore, jolly = s.jolly == true,
+            loss = rate_for(stats, s.id, dkey) - rate_for(stats, s.id, to_key) }
+          if cand_better(c, best) then best = c end
+        end
+      end
+    end
+    return best
+  end
+  local best = scan(false) or scan(true)
+  if not best then
+    if others == 0 then return nil, "No miner to spare: no other miner" end
+    if manual == others then return nil, "No miner to spare: all other miners are manually assigned" end
+    return nil, "No miner to spare"
+  end
+  local note = rem[best.ore] == 1 and (best.ore .. " now has 0 miners") or nil
+  return best.id, best.key, note, best.jolly
+end
+
+-- one more miner on ore_key (forced, see pick_forced). Returns id, nil, from_key, note, jolly | nil, msg
+function MM.plus(ore_key, ships, pins, jobs, stats, key_of_label)
+  local id, from, note, jolly = MM.pick_forced(ore_key, ships, pins, jobs, stats, key_of_label, nil)
+  if not id then return nil, from end -- on failure pick_forced returns nil, reason
+  return id, nil, from, note, jolly
+end
+
+-- one miner off ore_key. Cancels a pending one-shot pin of ore_key first (returns id, nil). Else moves the ship with the lowest
+-- rate loss (not Unloading, not sticky) to the ore with the fewest miners vs its target (count / (target/ipm); count when no
+-- target). Returns id, to_key | nil, msg
 function MM.minus(ore_key, ships, pins, jobs, stats, key_of_label)
   local pend
   for sid, p in pairs(pins) do
     if p.once and p.ore == ore_key and (pend == nil or id_less(sid, pend)) then pend = sid end
   end
   if pend then return pend, nil end
-  local target
+  local target, tratio
   for _, j in ipairs(jobs) do
-    if j.level == "low" and j.key ~= ore_key and (target == nil or (j.pct or -100) < (target.pct or -100)) then target = j end
-  end
-  if not target then return nil, nil, "No other ore needs a miner" end
-  local best
-  for _, s in ipairs(ships) do
-    local a = s.assign
-    if s.role == "Mine" and a and (a.ore or "") ~= "" and (key_of_label(a.ore) or a.ore) == ore_key and MM.bucket(s) ~= "Unloading" and not sticky(pins, s.id) then
-      local r = rate_for(stats, s.id, target.key)
-      local c = { id = s.id, name = s.name or "", over = false, count = 0, rate = -r }
-      if better(c, best) then best = c end
+    if j.key ~= ore_key then
+      local ideal = (j.target and j.ipm and j.ipm > 0) and j.target / j.ipm or nil
+      local ratio = ideal and j.count / ideal or j.count
+      if tratio == nil or ratio < tratio then target, tratio = j, ratio end
     end
   end
+  if not target then return nil, nil, "No other ore to move to" end
+  local function scan(allow_jolly)
+    local best
+    for _, s in ipairs(ships) do
+      local a = s.assign
+      if s.role == "Mine" and a and (a.ore or "") ~= "" and (key_of_label(a.ore) or a.ore) == ore_key and MM.bucket(s) ~= "Unloading" and not sticky(pins, s.id) and (allow_jolly or not s.jolly) then
+        local c = { id = s.id, name = s.name or "", jolly = s.jolly == true, loss = rate_for(stats, s.id, ore_key) - rate_for(stats, s.id, target.key) }
+        if cand_better(c, best) then best = c end
+      end
+    end
+    return best
+  end
+  local best = scan(false) or scan(true)   -- Jolly ships last resort
   if not best then return nil, nil, "No miner on this ore" end
   return best.id, target.key, nil
 end
 
--- one move per low job (neediest first). Returns list { {id, key}, ... }, msg
-function MM.rebalance(ships, pins, jobs, stats, key_of_label)
+-- Rebalance step 1 (unchanged rules): one move per low job (neediest first). Returns list { {id, key}, ... }, msg
+function MM.rebalance_low(ships, pins, jobs, stats, key_of_label)
   local needy = {}
   for _, j in ipairs(jobs) do if j.level == "low" then needy[#needy + 1] = j end end
-  if #needy == 0 then return {}, "Nothing to rebalance" end
+  if #needy == 0 then return {}, "No low job" end
   table.sort(needy, function(a, b)
     local pa, pb = a.pct or -100, b.pct or -100
     if pa ~= pb then return pa < pb end
@@ -253,6 +318,86 @@ function MM.rebalance(ships, pins, jobs, stats, key_of_label)
   end
   if #moves == 0 then return {}, "No miner to spare" end
   return moves, "Moving " .. #moves .. " ships at the next trip end"
+end
+
+-- Rebalance (always a full redistribute). Quota per dock ore: round(N * target / sum targets) when rate targets
+-- exist, else even split (remainder to the first ores in name order); >= 1 per ore in ores_with_docks (nil = ores of jobs).
+-- Sticky (manual) ships stay and count toward their ore; Unloading ships may move (engine finishes the unload first).
+-- Ships already on their quota ore never move. Surplus ships with the lowest rate loss move first to deficit ores.
+-- Returns list { {id, key, name}, ... }, msg  (msg always states the distribution, e.g. "Rebalanced: Nickel 2, Silica 1 (2 moves): Ann (#1) -> Nickel")
+function MM.redistribute(ships, pins, jobs, stats, key_of_label, ores_with_docks)
+  local jk = {}
+  for _, j in ipairs(jobs) do jk[j.key] = j end
+  local ores = {}
+  for _, k in ipairs(ores_with_docks or (function() local o = {}; for _, j in ipairs(jobs) do o[#o + 1] = j.key end; return o end)()) do ores[#ores + 1] = k end
+  local lab = {}   -- key -> label (job rows first, then ships' ores)
+  for _, s in ipairs(ships) do if s.role == "Mine" and s.assign and (s.assign.ore or "") ~= "" then lab[key_of_label(s.assign.ore) or s.assign.ore] = s.assign.ore end end
+  local function lbl(k) return jk[k] and jk[k].ore or lab[k] or k end
+  table.sort(ores, function(a, b) return ore_cmp(lbl(a), lbl(b)) end)
+  local N, cur, movable = 0, {}, {}
+  for _, s in ipairs(ships) do
+    local a = s.assign
+    if s.role == "Mine" and a and (a.ore or "") ~= "" and not s.jolly then   -- Jolly ships: not in N / quotas, never moved here
+      N = N + 1
+      local k = key_of_label(a.ore) or a.ore
+      cur[k] = (cur[k] or 0) + 1
+      if not sticky(pins, s.id) then movable[#movable + 1] = { id = s.id, name = s.name or "", key = k } end
+    end
+  end
+  local sum = 0
+  for _, k in ipairs(ores) do sum = sum + (jk[k] and jk[k].target or 0) end
+  local quota = {}
+  for i, k in ipairs(ores) do
+    local q
+    if sum > 0 then q = math.floor(N * (jk[k] and jk[k].target or 0) / sum + 0.5)
+    else q = math.floor(N / #ores) + ((i <= N % #ores) and 1 or 0) end
+    quota[k] = math.max(q, 1)
+  end
+  local deficit = {}
+  for i, k in ipairs(ores) do
+    if (cur[k] or 0) < quota[k] then deficit[#deficit + 1] = { key = k, idx = i } end
+  end
+  table.sort(deficit, function(a, b)
+    local da, db = quota[a.key] - (cur[a.key] or 0), quota[b.key] - (cur[b.key] or 0)
+    if da ~= db then return da > db end
+    return a.idx < b.idx
+  end)
+  local used, moves = {}, {}
+  for _, d in ipairs(deficit) do
+    while (cur[d.key] or 0) < quota[d.key] do
+      local best
+      for _, m in ipairs(movable) do
+        if not used[tostring(m.id)] and m.key ~= d.key and (cur[m.key] or 0) > (quota[m.key] or 0) then
+          local c = { id = m.id, name = m.name, loss = rate_for(stats, m.id, m.key) - rate_for(stats, m.id, d.key) }
+          if cand_better(c, best) then c.key = m.key; best = c end
+        end
+      end
+      if not best then break end
+      used[tostring(best.id)] = true
+      cur[best.key] = cur[best.key] - 1
+      cur[d.key] = (cur[d.key] or 0) + 1
+      moves[#moves + 1] = { id = best.id, key = d.key, name = best.name }
+    end
+  end
+  -- message: distribution per ore (name order), move count, first 3 moved ships, short text when miners < ores
+  local parts = {}
+  for _, k in ipairs(ores) do parts[#parts + 1] = lbl(k) .. " " .. (cur[k] or 0) end
+  local msg = "Rebalanced: " .. (#parts > 0 and table.concat(parts, ", ") or "no ores with docks") .. " (" .. #moves .. " moves)"
+  if #moves > 0 then
+    local shown = {}
+    for i = 1, math.min(#moves, 3) do
+      local mv = moves[i]
+      shown[#shown + 1] = string.format("%s (#%s) -> %s", mv.name ~= "" and mv.name or "?", tostring(mv.id), lbl(mv.key))
+    end
+    msg = msg .. ": " .. table.concat(shown, ", ") .. (#moves > 3 and (", +" .. (#moves - 3) .. " more") or "")
+  end
+  if N < #ores then msg = msg .. ". Not enough miners: " .. N .. " miners for " .. #ores .. " ores with docks" end
+  return moves, msg
+end
+
+-- Rebalance button: always a full redistribute (rebalance_low is kept for callers that want only the low-job step)
+function MM.rebalance(ships, pins, jobs, stats, key_of_label, ores_with_docks)
+  return MM.redistribute(ships, pins, jobs, stats, key_of_label, ores_with_docks)
 end
 
 -- drop one-shot pins that are done (ship already on the pin ore) and pins of ships that no longer exist. Returns new map

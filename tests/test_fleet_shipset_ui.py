@@ -77,6 +77,17 @@ eq(D.cogPoll(), 0, "cog: closed = no poll")
 local dg = SC.empty(); SC.set(dg, "global", nil, "gen.autostart_role", false); SC.set(dg, "global", nil, "gen.autostart_load", true); put(dg)
 AL.checked, AR.checked = false, true; D.cog()
 eq(AR.checked, false, "cog: file role=false unchecks role box"); eq(AL.checked, true, "cog: file load=true checks load box")
+-- tags box: gen.tags_in_names, absent = checked
+D.cogClose()
+os.remove(SC.FILE); os.remove(SC.FILE .. ".bak")
+local TG = T("Chk_SsTags"); TG.checked = false
+D.cog(); eq(TG.checked, true, "cog: no file -> tags checked")
+D.cogPoll(); eq(slurp(SC.FILE), "", "cog: untouched tags box writes nothing")
+TG.checked = false; D.cogPoll()
+eq(SC.get(fileDoc(), "global", nil, "gen.tags_in_names"), false, "cog: uncheck tags writes false")
+TG.checked = true; D.cogPoll(); eq(SC.get(fileDoc(), "global", nil, "gen.tags_in_names"), true, "cog: re-check tags writes true")
+D.cogClose()
+put(dg); AL.checked = true; D.cog()
 -- write failure clears the marker: box resets to the file value
 SC.FILE = TMP .. "/nodir/FleetShips.json"; hints = {}
 AL.checked = false; D.cogPoll()

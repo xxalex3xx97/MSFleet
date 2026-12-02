@@ -78,17 +78,17 @@ M.NAMES = {
   "Btn_FlChip_1", "Txt_FlChip_1", "Btn_FlChip_2", "Txt_FlChip_2", "Btn_FlChip_3", "Txt_FlChip_3", "Btn_FlChip_4", "Txt_FlChip_4", "Btn_FlChip_5", "Txt_FlChip_5",
   "Btn_FlChip_6", "Txt_FlChip_6", "Btn_FlChip_7", "Txt_FlChip_7", "Btn_FlChip_8", "Txt_FlChip_8", "Btn_FlChip_9", "Txt_FlChip_9", "Btn_FlChip_10", "Txt_FlChip_10",
   "Row_FlListScroll", "Btn_FlPgPrev", "Btn_FlPgNext", "Txt_FlPgInfo", "Btn_FlPgPrev_Sz", "Btn_FlPgNext_Sz", "Sz_FlPgInfo",
-  "Dyn_FlList", "Pnl_FlEmpty", "Btn_FlSelect", "Txt_FlSelect", "Btn_FlRecall", "Btn_FlHold2", "Btn_FlDockBtn", "Btn_FlSend",
+  "Dyn_FlList", "Pnl_FlEmpty", "Btn_FlRecall", "Btn_FlHold2", "Btn_FlDockBtn", "Btn_FlSend",
   "Fg_Root", "Btn_FgHdr", "Sz_FgArrowOpen", "Sz_FgArrowShut", "Txt_FgName", "Txt_FgSummary", "Fr_RowFrame", "Bdr_FrSelOn", "Img_FrHolo",
   "Txt_FrName", "Bdr_FrChip", "Txt_FrRole", "Txt_FrDoing", "PB_FrHull", "Txt_FrHullPct",
   "PB_FrCargo", "Txt_FrCargoPct", "Txt_FrNoCargo",
   "Txt_FlFollowName", "Sel_FlFollow", "Txt_SelFlFollow", "Sel_FlDist", "Txt_SelFlDist", "Btn_FlStopAll",
   "Dyn_FlEscGroups", "Btn_FlEscNew", "Sz_FlEscGroups", "Sb_FlEscGroups", "Bx_FlFollowing", "Sel_FlForm", "Txt_SelFlForm", "Txt_FlStopAll",
   "Bdr_EgRoot", "Row_EgRow", "Btn_EgPick", "Txt_EgName", "Btn_EgDel", "Txt_EgDel",
-  "Dyn_FlTargets", "Txt_FlAssignedTitle", "Dyn_FlAssigned", "Dyn_FlFree",
+  "Dyn_FlTargets", "Txt_FlAssignedTitle", "Dyn_FlAssigned", "Dyn_FlFree", "Sz_FlAsgHHull", "Sz_FlAsgHDist", "Sz_FlFreeHHull", "Sz_FlFreeHDist",
   "Bdr_FlActionBar",
   "Img_FeHolo", "Txt_FeName", "Bdr_FeChip", "Txt_FeRole", "Txt_FeDoing", "PB_FeHull", "Txt_FeHullPct",
-  "Txt_FeDist", "Btn_FeLog", "Txt_FeLog", "Btn_FePin", "Btn_FeAction", "Img_FtHolo", "Txt_FtName", "Btn_FtPick",
+  "Txt_FeDist", "Btn_FeLog", "Txt_FeLog", "Btn_FeCog", "Btn_FeAction", "Img_FtHolo", "Txt_FtName", "Btn_FtPick",
   "Pnl_RlDefend", "Pnl_RlHaul", "Pnl_RlAttack", "Pnl_RlEscort", "Btn_RlRecall", "Btn_RlHold", "Btn_RlDefault",
   "Pnl_RlMine", "Btn_RlMAddDock", "Btn_RlMDockStation", "Txt_RlMDockStation", "Btn_RlMDockPrev", "Btn_RlMDockNext", "Img_RlMFuelHydrogen", "Img_RlMFuelWarp", "Img_RlMFuelDeuterium", "Chk_RlDFight", "Chk_RlAFight",
   "Btn_RlTabMine", "Btn_RlTabHaul", "Btn_RlTabDefend", "Btn_RlTabAttack", "Btn_RlTabEscort",
@@ -111,10 +111,10 @@ M.NAMES = {
   "Txt_SecDist_1", "Row_SecOres_1", "Img_SecOre_1_1",
   "Sel_RlMBelt",
   "Txt_EsMsg", "Fe_Root", "Btn_Cog", "Pnl_Settings", "Btn_StClose", "Btn_StOutside", "Btn_StTsMinus", "Btn_StTsPlus", "Txt_StTsVal", "Btn_StCombat", "Sc_TextSize",
-  "Txt_FePin", "Txt_FeAction", "Txt_FtPick", "Edt_RlEDist", "Chk_RlEWarp",
+  "Txt_FeAction", "Txt_FtPick", "Edt_RlEDist", "Chk_RlEWarp",
   "Btn_FlPill1", "Btn_FlPill2", "Pnl_PillMenu", "Btn_PmOutside", "Txt_PmTitle", "Btn_PmClose", "Txt_PmHint", "Txt_PmEmpty", "Col_PmRows",
   "Row_PmRow_1", "Txt_PmName_1", "Btn_PmDel_1", "Img_PmDelImg_1", "Row_PmRow_12", "Txt_PmName_12", "Btn_PmDel_12", "Img_PmDelImg_12",
-  "Btn_FrSel", "Btn_FrRole", "Sz_FlAdd", "Btn_FlAdd", "Txt_FlAdd", "Btn_FrDetails", "Txt_FrDetails",
+  "Btn_FrSel", "Btn_FrRole", "Sz_FlAdd", "Btn_FlAdd", "Txt_FlAdd", "Btn_FrDetails", "Txt_FrDetails", "Btn_FrCog",
   "Til_DetC_1", "Img_DetCI_1", "Txt_DetCA_1", "Row_DetG_1", "Bdr_DetCS_1", "Txt_ModalEmpty", "Sz_ModalList",
   "Pnl_Detail", "Txt_DetTitle", "Btn_DetClose", "Img_DetHolo", "Txt_DetName", "Bdr_DetChip", "Txt_DetRole",
   "Txt_DetSpeed", "Txt_DetDoing", "PB_DetPower", "Txt_DetPowerPct", "Txt_DetLowPower", "PB_DetHull", "Txt_DetHullPct",
@@ -496,6 +496,7 @@ local function paintRow(r, f, i, entry)
   api.setVis(f("Btn_FrDetails"), 0)
   UI.text(f("Txt_FrDetails"), "Details")
   UI.text(f("Txt_FrLog"), "Log")
+  tip(f("Btn_FrCog"), "Ship settings")
   local addv = S.fleetAssignCaps == "ok" and 0 or 1   -- '+' only when the game's assign window can be opened
   api.setVis(f("Sz_FlAdd"), addv)
   api.setVis(f("Btn_FlAdd"), addv)
@@ -528,12 +529,6 @@ end
 -- select the given ids; ids already selected are skipped (no re-select)
 local function selectAll(ids)
   for _, id in ipairs(ids) do if not S.sel[id] then setSel(id, true) end end
-end
-
-function K.selectCur()
-  if not S.cur then return end
-  if S.sel[S.cur] then setSel(S.cur, nil) else selectAll({ S.cur }) end
-  M.repaint()
 end
 
 function K.sendEscort() FS.escort_set(selIds(), K.escortArgs()) end
@@ -673,6 +668,10 @@ local function bindFleetEntry(e, f, idx)
     local r = S.rowsF[idx()]
     if r and r.item then S.log = r.item.id; M.repaintLog() end
   end)
+  UI.bind_button(f, "Btn_FrCog", function()
+    local r = S.rowsF[idx()]
+    if r and r.item then K.openShip(r.item.id) end
+  end)
   -- rows are not clickable: only the checkbox, the role chip and the + button
   UI.bind_button(f, "Btn_FrSel", function()
     local r = S.rowsF[idx()]
@@ -704,7 +703,7 @@ local function bindFleetEntry(e, f, idx)
 end
 
 -- ===== Escort page lists (Pnl_PageEscort) =====
-local function tip(o, s) if api.ok(o) then pcall(function() o:SetToolTipText(FText(s)) end) end end
+local function tip(o, s) UI.tip(o, s) end
 -- escort groups (FleetEscort.txt through FS, escort_groups.lua), loaded once per open; S.escSel = selected group index
 escEnsure = function()
   if not S.escGroups then
@@ -746,15 +745,14 @@ function K.paintEsc(r, f, assigned)
   local s = r.item
   local og = not assigned and S.escGroups and EG.groupOf(S.escGroups, s.id)
   setBrush(f("Fe_Root"), s.sel and "33291A" or "2A2A2A")
-  UI.text(f("Txt_FePin"), s.sel and "Selected" or "Select")
   UI.text(f("Txt_FeAction"), assigned and "- Remove" or "+ Add")
-  tip(f("Btn_FePin"), "Select this ship")
+  tip(f("Btn_FeCog"), "Ship settings")
   tip(f("Btn_FeAction"), assigned and "Remove from escort" or "Add to escort")
   local RL = LU.rowLimits()
   for k, cell in pairs({ hull = "PB_FeHull_Cell", dist = "Txt_FeDist_Cell" }) do pcall(api.setVis, f(cell), RL.hidden[k] and 1 or 0) end
-  UI.text(f("Txt_FeName"), LU.ell(UI.cname(s.name, s.id), RL.name))
-  UI.chip(f, "Bdr_FeChip", "Txt_FeRole", LU.ell(rname(s.role), RL.role), K.ROLE_COL[s.role] or "A0A0A0")
-  UI.text(f("Txt_FeDoing"), LU.ell(og and ("In Group " .. og) or doingText(s), RL.doing))
+  UI.cell(f("Txt_FeName"), UI.cname(s.name, s.id))
+  UI.chip(f, "Bdr_FeChip", "Txt_FeRole", rname(s.role), K.ROLE_COL[s.role] or "A0A0A0"); tip(f("Txt_FeRole"), rname(s.role))
+  UI.cell(f("Txt_FeDoing"), og and ("In Group " .. og) or doingText(s))
   UI.text(f("Txt_FeDist"), distText(s))
   UI.text(f("Txt_FeLog"), "Log")
   UI.bar(f("PB_FeHull"), (s.hull or 0) / 100, K.hullColour(s.hull))
@@ -768,9 +766,9 @@ function K.bindEsc(assigned, key)
       local r = S[key][idx()]
       if r then M.openLog(r.item.id) end
     end)
-    UI.bind_button(f, "Btn_FePin", function()
+    UI.bind_button(f, "Btn_FeCog", function()
       local r = S[key][idx()]
-      if r then S.cur = r.item.id; selectAll({ r.item.id }); S.escMsg = "Selected: " .. tostring(r.item.name); M.repaint() end
+      if r then K.openShip(r.item.id) end
     end)
     UI.bind_button(f, "Btn_FeAction", function()
       local r = S[key][idx()]
@@ -884,7 +882,6 @@ local function fleetBar(ships)
   for _, n in ipairs({ "Btn_FlStart", "Btn_FlUndock", "Btn_FlRefuel", "Btn_FlRecall", "Btn_FlHold2", "Btn_FlDockBtn", "Btn_FlSend" }) do dim(pbar(n), nSel > 0) end
   api.setVis(pf("Bdr_FlSelBar"), 0)   -- always visible bottom bar
   UI.SHW.bar(nSel)   -- Settings button: dim unless a ship is selected and the ship window is available
-  UI.text(pbar("Txt_FlSelect"), (S.cur and S.sel[S.cur]) and "Unselect ship" or "Select ship")
   return nSel
 end
 
@@ -1030,6 +1027,9 @@ local function repaintEscort(ships)
   UI.list{ key = "escC", anchor = "Pnl_PageEscort", box = "Dyn_FlFree", rows = S.rowsC, rowFn = function(r, f) K.paintEsc(r, f, false) end, bindFn = K.bindEsc(false, "rowsC") }
   UI.list{ key = "escT", anchor = "Pnl_PageEscort", box = "Dyn_FlTargets", rows = S.rowsT, rowFn = K.paintTarget, bindFn = K.bindTarget }
   UI.list{ key = "escG", anchor = "Pnl_PageEscort", box = "Dyn_FlEscGroups", rows = S.rowsG, rowFn = K.paintEscGroup, bindFn = K.bindEscGroup }
+  local RL = LU.rowLimits()   -- header cells of optional columns collapse with paintEsc's row cells
+  LU.applyHidden(api.setVis, pe, RL.hidden, LU.HEADS.escAsg)
+  LU.applyHidden(api.setVis, pe, RL.hidden, LU.HEADS.escFree)
   UI.text(pe("Txt_FlAssignedTitle"), g and string.format("Group %d - %d %s", S.escSel, #assigned, #assigned == 1 and "ship" or "ships") or "No group selected")
   UI.text(pe("Txt_EsMsg"), S.escMsg or "")
   UI.text(pe("Txt_FlEscEmpty"), "No escort group yet. Press + New escort group.")
@@ -1542,6 +1542,7 @@ local function paintMine(pr, pg)
     local key = "M." .. f.w
     local o = m.ov[f.w]
     local v = o and o.disp or MC.display(f, MC.eff(f, sec, glob))
+    -- no dock-tag override: the box shows the INI value (engine still honours the dock tags)
     if not fd then
       -- gen field on the Role card: not here
     elseif f.kind == "sel" then
@@ -1623,13 +1624,13 @@ local function paintMine(pr, pg)
         for k, nm in ipairs({ "Img_RlMDockOre_", "Img_RlMDockChipB_", "Img_RlMDockChipC_" }) do
           rowIcon(pg(nm .. i), (ore and names[k] and names[k].item) or ((k == 1 and fuel) and "ITEM_HydrogenFuel" or nil))
         end
-        local DCH, DHID = LU.colChars("dock")
+        local _, DHID = LU.colChars("dock")
         for k, cell in pairs({ kind = "Sz_RlMDockKind_", ore = "Sz_RlMDockOreTxt_" }) do vis(cell .. i, not DHID[k]) end
-        UI.text(pg("Txt_RlMDockName_" .. i), d.locked and (LU.ell(d.name, DCH.name - 6) .. "  (tag)") or LU.ell(d.name, DCH.name))
+        UI.cell(pg("Txt_RlMDockName_" .. i), d.locked and (d.name .. "  (tag)") or d.name)
         api.setVis(pg("Btn_RlMDockDel_" .. i), d.locked and 1 or 0)   -- tagged docks: no Del (S4: delete any dock)
         -- kind auto-detection label (docks.txt col 8) for every dock; an INI override (kind 1/2) shows plainly
         local ke = MC.pool_kind_eff(c.pr.kind, c.det)
-        UI.text(pg("Txt_RlMDockKindLbl_" .. i), LU.ell((c.pr.kind == 1 or c.pr.kind == 2) and MC.KIND_TEXT[c.pr.kind] or ("Auto (" .. MC.KIND_TEXT[ke] .. ")"), DCH.kind))
+        UI.cell(pg("Txt_RlMDockKindLbl_" .. i), (c.pr.kind == 1 or c.pr.kind == 2) and MC.KIND_TEXT[c.pr.kind] or ("Auto (" .. MC.KIND_TEXT[ke] .. ")"))
         vis("Row_RlMDockCfg_" .. i, ore)   -- line 2 = MAX/REAL (ore docks only); rate/auto/ports/belt live in the edit panel
         vis("Txt_RlMDockMax_" .. i, ore)
         if ore then UI.text(pg("Txt_RlMDockMax_" .. i), MC.pool_text(c.pr, c.det, c.rl)) end
@@ -1680,12 +1681,17 @@ local function mineFlush()
   return true
 end
 -- read the Mine boxes (poll, 1 Hz): typed values are clamped and stored in S.mine.ov. Returns the change count.
-local function pollMine(pr, pg)
+-- fuelOnly: read only the fuel_* keys (General fuel box: on/threshold/amount), used by the fast poll
+local function pollMineFields(pr, pg, fuelOnly)
   local m, n = S.mine, 0
   local hasSel = #selIds() > 0
   for _, f in ipairs(MC.FIELDS) do
-    local fd = fieldPage(f, pr, pg)
+    local fd = (not fuelOnly or f.k:match("^fuel_")) and fieldPage(f, pr, pg)
     local key, prev = "M." .. f.w, S.painted["M." .. f.w]
+    if fd and f.kind == "chk" and f.k:match("^fuel_") and api.reading() and UI.read_check(fd, "Chk_RlM" .. f.w) == nil then   -- reads open but the fuel box cannot be read (a held read is not a fault): once per box, with the reason
+      m.nilSeen = m.nilSeen or {}
+      if not m.nilSeen[f.w] then m.nilSeen[f.w] = true; print("[FleetUI] fuel check unreadable " .. f.w .. ": " .. (api.ok(fd("Chk_RlM" .. f.w)) and "IsChecked failed" or "widget missing")) end
+    end
     if fd and prev ~= nil and f.kind ~= "sel" then   -- not painted yet = nothing to compare with; Belt has no box
       local v, ini
       if f.kind == "chk" then
@@ -1709,6 +1715,7 @@ local function pollMine(pr, pg)
         end
       end
       if v ~= nil and v ~= prev then
+        if f.kind == "chk" and f.k:match("^fuel_") then print("[FleetUI] fuel click " .. f.k .. "=" .. v) end
         S.painted[key] = v
         m.ov[f.w] = { disp = v, ini = ini }
         if hasSel then m.pend[f.w] = selIds(); m.store[f.w] = nil
@@ -1718,7 +1725,17 @@ local function pollMine(pr, pg)
       end
     end
   end
-    if next(m.pend) and os.clock() - m.wAt >= ((m.fails or 0) > 0 and 3 or 1) then mineFlush() end
+    if not fuelOnly and next(m.pend) and os.clock() - m.wAt >= ((m.fails or 0) > 0 and 3 or 1) then mineFlush() end
+  return n
+end
+local function pollMine(pr, pg)
+  return pollMineFields(pr, pg, false)
+end
+-- General fuel boxes, polled every 250 ms (M.tick): a changed box is written at once, no 1 s debounce. A held read is simply read on a later poll (nothing dropped, nothing repainted over it).
+local function pollFuel(pr, pg)
+  local m = S.mine
+  local n = pollMineFields(pr, pg, true)
+  if n > 0 and next(m.pend) and ((m.fails or 0) == 0 or os.clock() - m.wAt >= 3) then mineFlush() end   -- failed write: same 3 s retry gap as pollMine
   return n
 end
 -- Mine role applied to ids: ship_enable each, then write the settings, then mine_start each (400 ms apart)
@@ -2307,7 +2324,6 @@ function M.bind()
     for _, f in ipairs(S.fleets) do o[#o + 1] = { id = f.id, text = string.format("%s (%d)", f.name, #f.ships) } end
     api.modalSelect{ title = "Fleets", options = o, onPick = function(id) setFilter("fleet", id); M.repaint() end }
   end)
-  UI.bind_button(pb, "Btn_FlSelect", K.selectCur)
   UI.bind_button(pf, "Btn_FlFleetsWin", function()
     local okf, why = FS.fleet_open_window()
     if not okf then hint(tostring(why)) end
@@ -2483,15 +2499,17 @@ function M.bind()
     end,
     groupKey = function(id) local gs = escEnsure(); local gi = EG.groupOf(gs, tostring(id)); return gi and tostring(gs[gi].target) or nil end,
     roleOpts = roleOpts, rname = rname, applyRole = applyRole, msg = function() return S.msg end, tip = tip,
+    shipName = function(id) for _, s in ipairs(shipsNow()) do if tostring(s.id) == tostring(id) then return s.name, s.role end end end,
     groups = function() local o = {}; for i, g in ipairs(escEnsure()) do o[#o + 1] = { i = i, target = tostring(g.target), text = EG.label(i, g, function(id) return S.escName and S.escName[id] end) } end return o end,
     withEscSel = function(i, fn) local old = S.escSel; S.escSel = i; local ok, r = pcall(fn); S.escSel = old; if not ok then error(r) end return r end })
   UI.SHW.reg()
+  function K.openShip(id) return UI.SHW.openShip(id) end
   UI.GP = dofile(SRC .. "group_tabs.lua")({ UI = UI, api = api, FS = FS, S = S, SEC = SEC, LU = LU, SRC = SRC, M = M, applyRole = applyRole, shipsNow = shipsNow, ownedRefuse = ownedRefuse,
     secs = secs, meChunk = meChunk, openSectors = openSectors, anchorOpts = function() return fieldOpts({ src = "anchor" }) end, syncBox = syncBox, enable = enable, dim = dim, tip = tip,
     setBrush = setBrush, holo = holo, doingText = doingText, distText = distText, hsPct = hsPct, hullColour = K.hullColour, rname = rname, ROLE_COL = K.ROLE_COL,
-    PICK_OPTS = K.PICK_OPTS, IDLE_OPTS = K.IDLE_OPTS, WARP_OPTS = M.WARP_OPTS, COOP_OPTS = K.COOP_OPTS, EMER_OPTS = K.EMER_OPTS, MC = MC, selectAll = selectAll, selIds = selIds, getS = function() return S end })
+    PICK_OPTS = K.PICK_OPTS, IDLE_OPTS = K.IDLE_OPTS, WARP_OPTS = M.WARP_OPTS, COOP_OPTS = K.COOP_OPTS, EMER_OPTS = K.EMER_OPTS, MC = MC, selectAll = selectAll, selIds = selIds, openShip = K.openShip, getS = function() return S end })
   UI.GP.bind()
-  UI.MT = dofile(SRC .. "miners_tab.lua")({ UI = UI, api = api, FS = FS, S = S, LU = LU, SRC = SRC, M = M, MC = MC, ST = UI.ST, applyRole = applyRole, doingText = doingText, distText = distText, hsPct = hsPct, hullColour = K.hullColour, setBrush = setBrush, holo = holo, selectAll = selectAll, poolNow = K.poolNow, poolReal = K.poolReal, getS = function() return S end, enable = enable, dim = dim, tip = tip, rname = rname, ROLE_COL = K.ROLE_COL, mineLines = K.mineLines })
+  UI.MT = dofile(SRC .. "miners_tab.lua")({ UI = UI, api = api, FS = FS, S = S, LU = LU, SRC = SRC, M = M, MC = MC, ST = UI.ST, applyRole = applyRole, doingText = doingText, distText = distText, hsPct = hsPct, hullColour = K.hullColour, setBrush = setBrush, holo = holo, selectAll = selectAll, poolNow = K.poolNow, poolReal = K.poolReal, getS = function() return S end, enable = enable, dim = dim, tip = tip, rname = rname, ROLE_COL = K.ROLE_COL, mineLines = K.mineLines, dockOpts = K.dockOpts, knownDocks = K.knownDocks, mineDrop = K.mineDrop, openShip = K.openShip })
   UI.MT.bind()
   UI.bindCombat()
   for i = 1, MC.PAGE_N do
@@ -2566,17 +2584,16 @@ local function repaintBody(ships)
   saveSession()
   step("repaint end " .. tostring(S.page))
 end
--- FIXED window size from the configured resolution (LU.winWidth/winHeight: min(DESIGN, 0.9 x min(1080p, screen))), same for every tab and every text size.
--- Box_WinW = the real window (fixed W x H, clipped); Sz_WinVirt (inside the ScaleBox) = W/S x H/S so the scaled content is exactly W x H. Old pak without them = nothing happens
+-- Window size from LU.layout (configured resolution + text scale S; window grows with S, see listutil P.layout).
+-- Box_WinW = the real window (realW x realH, clipped); Sz_WinVirt (inside the ScaleBox) = virtW x virtH = real / S so the scaled content is exactly real. Old pak without them = nothing happens
 function M.applyWinWidth()
-  local px, py = LU.curWinSize()
+  local px, py, vx, vy = LU.curWinSize()
   local bw, vb = api.w("Box_WinW"), api.w("Sz_WinVirt")
-  local key = px .. "x" .. py .. "@" .. LU.pct()
+  local key = px .. "x" .. py .. "@" .. LU.pct()   -- S in the key: window size and virt size both change with it
   if not bw or (S.winKey == key and S.winWo == bw and S.winVo == vb) then return end   -- reopened window = new widget object: set again
   local ok1 = pcall(function() bw:SetMinDesiredWidth(px); bw:SetMaxDesiredWidth(px); bw:SetMinDesiredHeight(py); bw:SetMaxDesiredHeight(py) end)
   if vb then pcall(function()
-    local a, b = math.floor(px / (LU.pct() / 100)), math.floor(py / (LU.pct() / 100))
-    vb:SetMinDesiredWidth(a); vb:SetMaxDesiredWidth(a); vb:SetMinDesiredHeight(b); vb:SetMaxDesiredHeight(b)
+    vb:SetMinDesiredWidth(vx); vb:SetMaxDesiredWidth(vx); vb:SetMinDesiredHeight(vy); vb:SetMaxDesiredHeight(vy)
   end) end
   if ok1 then S.winKey, S.winWo, S.winVo = key, bw, vb end
 end
@@ -2598,7 +2615,7 @@ end
 function M.stepTextSize(dir)
   LU.setPct(LU.stepPct(LU.pct(), dir))
   pcall(function() local fh = io.open(PREF, "w"); if fh then fh:write(LU.fmtPref(LU.pct())); fh:close() end end)
-  S.sig = nil; S.painted = {}   -- row limits changed: force every row/text to repaint
+  S.sig = nil; S.painted = {}; S.mnCache = nil   -- row limits changed: force every row/text to repaint (painted = {} also clears painted.mineRows; mnCache = miners tab data cache)
   M.applyTextSize()
   M.applyWinWidth()   -- Sz_WinVirt = W/S x H/S: the window itself keeps its size
   M.repaint()
@@ -2788,6 +2805,8 @@ end
 function M.openLog(id) S.log = id; M.repaintLog() end  -- Log button on any ship row (fleet, miners, escort, groups)
 
 function M.onClose()
+  pcall(function() if S.page == K.TAB_GEN then pollMine(UI.index("Pnl_PageRole"), UI.index("Pnl_PageGeneral")) end
+    if next(S.mine.pend) then step("fuel flush on hide"); mineFlush() end end)
   saveSession()
   S.log = nil
   if S.detail then FS.ship_detail(0) end
@@ -2801,6 +2820,8 @@ end
 
 -- persistent window: close only hides the instance. State and widgets stay (row signatures, pools, index); panels and engine-side detail are closed.
 function M.onHide()
+  pcall(function() if S.page == K.TAB_GEN then pollMine(UI.index("Pnl_PageRole"), UI.index("Pnl_PageGeneral")) end
+    if next(S.mine.pend) then step("fuel flush on hide"); mineFlush() end end)
   saveSession()
   if S.routeOpen then pcall(UI.routeClose) end
   UI.hlLeave()
@@ -2927,9 +2948,14 @@ end
 
 -- called from the refresh loop: repaints only when the ship list text changed (window open)
 function M.tick()
-  pcall(UI.ST.tick, shipsNow, UI.R)   -- own 3 s throttle, runs with the window closed too
-  pcall(function() UI.SN = UI.SN or dofile(SRC .. "ship_numbers.lua"); UI.SN.tick(shipsNow, UI.R) end)   -- duplicate names -> 'Name 1/2/3' (own throttle)
+  local tc = M.tickCache   -- ship list read at most 1x/s, shared by ST.tick and SN.tick
+  if not tc then tc = { sn = nil, at = -1e9 }; M.tickCache = tc end
+  if os.clock() - tc.at >= 1 then tc.sn = shipsNow(); tc.at = os.clock() end
+  local function snNow() return tc.sn end
+  pcall(UI.ST.tick, snNow, UI.R)   -- own 1 s throttle (T.PERIOD), runs with the window closed too
+  pcall(function() UI.SN = UI.SN or dofile(SRC .. "ship_numbers.lua"); UI.SN.tick(snNow, UI.R) end)   -- duplicate names -> 'Name 1/2/3' (own 1 s throttle)
   if not S.page then return end
+  if S.page == K.TAB_GEN then pcall(function() if pollFuel(UI.index("Pnl_PageRole"), UI.index("Pnl_PageGeneral")) > 0 then M.repaint() end end) end   -- General fuel boxes: 250 ms poll, click written at once
   if S.page == K.TAB_FLEET and not S.fleetPainted and not S.loadFail then   -- loader dots, 250 ms
     S.ld = ((S.ld or 0) % 3) + 1
     api.setText(api.w("Txt_FlLoading"), "Loading Fleet" .. string.rep(".", S.ld))

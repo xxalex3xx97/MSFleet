@@ -1,15 +1,17 @@
 -- Sub-window loader: extra WBP classes with their own widget map. Pure logic, every game call goes through E (fleet_win injects, tests fake).
--- Created ONLY by SW.tick (game thread, prewarm loop, main window closed, never from a click). Close = Collapse. RemoveFromParent only via SW.drop() (caller, later tick).
+-- Created ONLY by SW.tick, called from the prewarm loop (game thread), never from a click stack. Close = Collapse. RemoveFromParent only via SW.drop() (caller, later tick).
+-- SW.want(id): a cog press asked for this window before it existed; on create its spec.onReady runs once.
 -- 2 failures = window OFF = caller keeps the old in-window UI. E: ok try L setVis addr now lib pc cls(spec) walk(win)->nodes,hit wIn(win,name) killed(id) Z
 return function(E)
   local SW, REG, ORDER, STACK, RESUME, SCALE = {}, {}, {}, {}, nil, nil
   local OWNER = setmetatable({}, { __mode = "k" })   -- widget -> window id
   local RETRY, MAXFAIL = 5, 2
+  local WANT = {}   -- id -> true: a cog asked for this window before it was built
   local function fail(win, why)
     win.fails = win.fails + 1
     win.at = E.now()
     E.L(string.format("subwin %s failed (%d/%d): %s", win.id, win.fails, MAXFAIL, tostring(why)))
-    if win.fails >= MAXFAIL then win.off = true; E.L("subwin " .. win.id .. " OFF (" .. tostring(why) .. "): old in-window UI stays") end
+    if win.fails >= MAXFAIL then win.off = true; WANT[win.id] = nil; E.L("subwin " .. win.id .. " OFF (" .. tostring(why) .. "): old in-window UI stays") end
   end
   local function applyScale(win)
     local sc = SCALE and win.spec.scale and E.wIn(win, win.spec.scale)
@@ -51,7 +53,13 @@ return function(E)
     win.built = true
     E.L(string.format("subwin %s created nodes=%d ms=%d", win.id, nodes, math.floor((os.clock() - t0) * 1000 + 0.5)))
     applyScale(win)
+    if WANT[win.id] then WANT[win.id] = nil; if win.spec.onReady then pcall(win.spec.onReady, win) end end
   end
+  function SW.want(id)
+    local win = REG[id]
+    if win and not win.built and not win.off then WANT[id] = true; win.at = -1e9 end
+  end
+  function SW.wanted() return next(WANT) ~= nil end
   function SW.tick()   -- one create attempt per call, never throws
     local now = E.now()
     for _, id in ipairs(ORDER) do
@@ -126,7 +134,7 @@ return function(E)
   function SW.drop()   -- main destroyed / world change: forget every instance, return them for RemoveFromParent on a later tick. Fails/off are kept.
     SW.closeAll()
     local out = {}
-    STACK, RESUME = {}, nil
+    STACK, RESUME, WANT = {}, nil, {}
     for _, id in ipairs(ORDER) do
       local win = REG[id]
       if win.w then out[#out + 1] = win.w end

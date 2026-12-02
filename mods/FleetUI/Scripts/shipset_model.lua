@@ -86,7 +86,7 @@ return function(SC, OPTS)
     if f.key:match("%.upto$") then n.row = nil end   -- fuel max sits inside the Below row (add_ship_win.py fuel_reserve): no own row; paintRow never reads n.row
     return n
   end
-  M.FIXED = { "Btn_FlSettings", "Chk_SsAutoLoad", "Chk_SsAutoRole", "Row_StAutoLoad", "Row_StAutoRole", "Txt_SsAutoLoadLbl", "Txt_SsAutoRoleLbl" }   -- main WBP; the window's own names: ship_win.lua + tests/data/ship_win_widgets.txt
+  M.FIXED = { "Btn_FlSettings", "Chk_SsAutoLoad", "Chk_SsAutoRole", "Row_StAutoLoad", "Row_StAutoRole", "Txt_SsAutoLoadLbl", "Txt_SsAutoRoleLbl", "Row_StTags", "Chk_SsTags", "Txt_SsTagsLbl" }   -- main WBP; the window's own names: ship_win.lua + tests/data/ship_win_widgets.txt
   function M.all_names()   -- FIXED + every field row name
     local o = {}
     for _, n in ipairs(M.FIXED) do o[#o + 1] = n end

@@ -272,8 +272,8 @@ function fleet.stations()
   return out
 end
 
--- DockTags.txt (engine mb_docktags.hpp): "<dock id>|<ore keys comma>|<misc 0/1>|<autofilter 0/1>|<park 0/1>|<refuel 0/1>".
--- Returns tag key (ore ini key | "misc" | "park" | "refuel") -> dock ids tagged in their NAME.
+-- DockTags.txt (engine mb_docktags.hpp): "<dock id>|<ore keys comma>|<misc 0/1>|<autofilter 0/1>|<park 0/1>|<refuel 0/1>|<fuel mask>".
+-- column 7 (fuel mask) is routing only in the engine; not read here. Returns tag key (ore ini key | "misc" | "park" | "refuel") -> dock ids tagged in their NAME.
 function fleet.dock_tags()
   local by = {}
   pcall(function()
@@ -332,12 +332,12 @@ function fleet.ship_fuel()
   return out
 end
 
--- FleetPoolPins.txt (written by pins_save): "sid|orekey|once(0/1)" -> sid -> { ore, once }
+-- FleetPoolPins.txt (written by pins_save): "sid|orekey|once(0/1)|seq" -> sid -> { ore, once, seq }; 3-field rows read as seq 0
 function fleet.pins_load()
   local out = {}
   pcall(function()
     for _, r in ipairs(rdlines("FleetPoolPins.txt")) do
-      if r[1] and r[1] ~= "" and r[2] and r[2] ~= "" then out[r[1]] = { ore = r[2], once = r[3] == "1" } end
+      if r[1] and r[1] ~= "" and r[2] and r[2] ~= "" then out[r[1]] = { ore = r[2], once = r[3] == "1", seq = tonumber(r[4]) or 0 } end
     end
   end)
   return out
@@ -449,7 +449,7 @@ local function atomic_write(name, text)
   return ok
 end
 
--- FleetPoolPins.txt: map sid -> { ore, once } -> "sid|ore|0/1" rows, sid ascending
+-- FleetPoolPins.txt: map sid -> { ore, once, seq } -> "sid|ore|0/1|seq" rows, sid ascending (seq kept as is; engine switches when it changes)
 function fleet.pins_save(map)
   local ids = {}
   for sid in pairs(map) do ids[#ids + 1] = tostring(sid) end
@@ -457,7 +457,7 @@ function fleet.pins_save(map)
   local lines = {}
   for _, sid in ipairs(ids) do
     local p = map[sid] or map[tonumber(sid)]
-    lines[#lines + 1] = sid .. "|" .. p.ore .. "|" .. (p.once and "1" or "0")
+    lines[#lines + 1] = sid .. "|" .. p.ore .. "|" .. (p.once and "1" or "0") .. "|" .. tostring(p.seq or 0)
   end
   return atomic_write("FleetPoolPins.txt", table.concat(lines, "\n") .. (#lines > 0 and "\n" or ""))
 end

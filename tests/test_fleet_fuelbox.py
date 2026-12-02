@@ -1,7 +1,7 @@
 """General-tab fuel boxes (Chk_RlMFuelHydrogenOn / FuelWarpOn / FuelDeuteriumOn): paint from the ini, a click writes fuel_*_on via
 MC.save_general, the paint retry (7ec1c57) reaches a late widget, and no click is silently dropped.
 Runs the real ui_core.lua, mine_cfg.lua and paintMine/fieldPage/mineFlush/pollMine extracted from fleet_ui.lua, with a widget stub.
-The live FleetSettings.ini is copied (read-only) to a temp dir; every scenario works on a fresh copy there.
+Hermetic: the pristine ini is a fixture written to a temp dir (FALLBACK values); the live FleetSettings.ini is never read or written.
 Run: python -I tests\\test_fleet_fuelbox.py"""
 import os
 import shutil
@@ -11,8 +11,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SC = os.path.join(os.path.dirname(HERE), "mods", "FleetUI", "Scripts")
-LIVE = r"F:\SteamLibrary\steamapps\common\Main Sequence\Windows\MainSequence\Binaries\Win64\ue4ss\Mods\MSFleet\dlls\FleetSettings.ini"
-FALLBACK = "fuel_hydrogen_on=1\r\nfuel_warp_on=1\r\nfuel_deuterium_on=0\r\n"   # used only when the live file is absent
+FALLBACK = "fuel_hydrogen_on=1\r\nfuel_warp_on=1\r\nfuel_deuterium_on=0\r\n"   # pristine fixture; matches BOXES pristine values
 
 
 def find_lua():
@@ -43,7 +42,8 @@ end
 MC = dofile(SC .. "mine_cfg.lua")
 MC.INI = INI
 UI = dofile(SC .. "ui_core.lua")
-api = { ok = function(o) return type(o) == "table" and o.ok == true end, reading = function() return true end,
+HELD = false   -- true = the 0.6 s read hold after a tab change (fleet_win.lua holdReads)
+api = { ok = function(o) return type(o) == "table" and o.ok == true end, reading = function() return not HELD end,
         holdReads = function() end, itemIconOn = function() return true end }
 UI.init(api)
 UI.DGU = { paint = function() end, poll = function() return 0 end }
@@ -54,6 +54,8 @@ for _, f in ipairs(MC.FIELDS) do K.MF[f.w] = f end
 M = { repaint = function() end, mineDocks = function() return {} end }
 step = function() end
 SEL = {}
+DOCKTAGS = {}
+FS = { dock_tags = function() return DOCKTAGS end }   -- engine dock tags (fleet_stubs.lua dock_tags)
 function selIds() return SEL end
 F = dofile(FUNCS)
 
@@ -148,6 +150,54 @@ W[boxName(BOXES[1])] = widget(false)   -- engine default, ini says 1
 paint()
 eq(box(BOXES[1]).st, true, "replaced widget: " .. BOXES[1].k .. " repainted from ini")
 
+-- 6. dock tag [DEUTERIUM] (fuel mask 2) with the ini off: the box shows the INI value (unchecked), no dock-tag override; the ini is not written
+session(); for _, o in ipairs(BOXES) do addBox(o) end
+DOCKTAGS = { fuelD = { "1" } }
+paint()
+eq(box(BOXES[3]).st, false, "dock tag: deuterium box shows ini 0 (unchecked)")
+eq(S.painted["M.FuelDeuteriumOn"], "0", "dock tag: deuterium marker 0")
+F.poll(find, find)
+eq(ini("fuel_deuterium_on"), "0", "dock tag: ini stays 0 after paint + poll")
+DOCKTAGS = {}
+
+-- 7. hide/close flush (the M.onHide hook runs this same pollMine + mineFlush): a tick on Deuterium that the 1 Hz poll
+--    has not seen yet is written, and a fresh load of the ini reads 1 (round trip)
+session(); for _, o in ipairs(BOXES) do addBox(o) end
+paint(); click(BOXES[3])
+F.poll(find, find)
+if next(S.mine.pend) then F.flush() end
+eq(ini("fuel_deuterium_on"), "1", "hide flush: deuterium written")
+eq(next(S.mine.pend), nil, "hide flush: queue drained")
+
+-- 8. fast fuel poll (M.tick, 250 ms): click then immediate quit = no hide event, no timer, no full poll. The last flush was just now
+--    (the old 1 s gate would hold the write), and the ini already holds the new value after one fast poll
+session(); for _, o in ipairs(BOXES) do addBox(o) end
+paint(); S.mine.wAt = os.clock()
+click(BOXES[3]); F.fast(find, find)
+eq(ini("fuel_deuterium_on"), "1", "fast: click written at once, no 1 s gate")
+eq(next(S.mine.pend), nil, "fast: queue drained")
+
+-- 9. click during the 0.6 s read hold: not read, not dropped, not repainted over; the first poll after the hold saves it
+session(); for _, o in ipairs(BOXES) do addBox(o) end
+paint(); HELD = true
+click(BOXES[1]); F.fast(find, find); paint()
+eq(ini("fuel_hydrogen_on"), "1", "hold: click not written while reads are held")
+eq(box(BOXES[1]).st, false, "hold: repaint keeps the click")
+HELD = false
+F.fast(find, find)
+eq(ini("fuel_hydrogen_on"), "0", "hold: click saved on the first poll after the hold")
+
+-- 10. unreadable fuel box: no print while reads are held; with reads open a missing box is reported once, with the reason
+local realprint, seenLines = print, {}
+print = function(s) seenLines[#seenLines + 1] = tostring(s) end
+session(); for _, o in ipairs(BOXES) do if o ~= BOXES[1] then addBox(o) end end   -- Hydrogen widget missing
+paint(); HELD = true; F.fast(find, find); HELD = false
+local function count(pat) local c = 0; for _, l in ipairs(seenLines) do if l:find(pat, 1, true) then c = c + 1 end end; return c end
+eq(count("fuel check unreadable"), 0, "held: no unreadable print while reads are held")
+F.fast(find, find); F.fast(find, find)
+eq(count("fuel check unreadable FuelHydrogenOn: widget missing"), 1, "open: missing box reported once with reason")
+print = realprint
+
 print(fails == 0 and ("FUELBOX PASS " .. n) or ("FUELBOX FAIL " .. fails .. " of " .. n))
 os.exit(fails == 0 and 0 or 1)
 '''
@@ -160,17 +210,12 @@ def main():
         return 1
     with open(os.path.join(SC, "fleet_ui.lua"), encoding="utf-8") as fh:
         src = fh.read().replace("\r\n", "\n")
-    funcs = "".join(extract(src, h) for h in ("fieldPage", "paintMine", "mineFlush", "pollMine"))
-    funcs += "\nreturn { paint = paintMine, poll = pollMine, flush = mineFlush }\n"
+    funcs = "".join(extract(src, h) for h in ("fieldPage", "paintMine", "mineFlush", "pollMineFields", "pollMine", "pollFuel"))
+    funcs += "\nreturn { paint = paintMine, poll = pollMine, flush = mineFlush, fast = pollFuel }\n"
     with tempfile.TemporaryDirectory() as td:
         pristine = os.path.join(td, "pristine.ini")
-        if os.path.exists(LIVE):
-            shutil.copyfile(LIVE, pristine)
-            print("note pristine ini = copy of live FleetSettings.ini (read-only)")
-        else:
-            with open(pristine, "w", encoding="utf-8", newline="") as fh:
-                fh.write(FALLBACK)
-            print("note live ini missing: fallback values H=1 warp=1 D=0")
+        with open(pristine, "w", encoding="utf-8", newline="") as fh:
+            fh.write(FALLBACK)
         fpath = os.path.join(td, "funcs.lua")
         with open(fpath, "w", encoding="utf-8") as fh:
             fh.write(funcs)
@@ -184,6 +229,13 @@ def main():
     for line in out:
         print(line)
     bad = [l for l in out if l.startswith("FAIL")]
+    src_ui = open(os.path.join(SC, "fleet_ui.lua"), encoding="utf-8").read().replace("\r\n", "\n")
+    for hook in ("M.onHide", "M.onClose"):   # the real hide/close hooks must flush the fuel boxes (run by the app, not extracted here)
+        body = src_ui[src_ui.index("function " + hook + "()"):]
+        body = body[:body.index("\nend\n")]
+        if "mineFlush()" not in body or 'pollMine(UI.index("Pnl_PageRole")' not in body:
+            print("FAIL " + hook + " has no fuel flush (pollMine + mineFlush)")
+            bad.append(hook)
     if p.returncode != 0 or bad or not any(l.startswith("FUELBOX PASS") for l in out):
         return 1
     return 0

@@ -35,16 +35,51 @@ local sf = fleet.ship_fuel()
 out("sf1", sf["1"].fuel .. "|" .. sf["1"].warp)
 out("sf2", tostring(sf["2"].fuel) .. "|" .. tostring(sf["2"].warp))
 out("pins0", count(fleet.pins_load()))
-out("save", fleet.pins_save({ ["3"] = { ore = "nickel", once = true }, ["1"] = { ore = "titanium", once = false }, ["10"] = { ore = "copper", once = false } }))
+out("save", fleet.pins_save({ ["3"] = { ore = "nickel", once = true, seq = 5 }, ["1"] = { ore = "titanium", once = false, seq = 0 }, ["10"] = { ore = "copper", once = false } }))
 local pl = fleet.pins_load()
 out("pins1", count(pl))
-out("pin3", pl["3"].ore .. "|" .. tostring(pl["3"].once))
-out("pin1", pl["1"].ore .. "|" .. tostring(pl["1"].once))
+out("pin3", pl["3"].ore .. "|" .. tostring(pl["3"].once) .. "|" .. pl["3"].seq)
+out("pin1", pl["1"].ore .. "|" .. tostring(pl["1"].once) .. "|" .. pl["1"].seq)
+local f = io.open("@DLLS@FleetPoolPins.txt", "ab"); f:write("7|cobalt|1\n"); f:close()   -- old 3-field row appended
+local pl2 = fleet.pins_load()
+out("pins2", count(pl2))
+out("old7", pl2["7"].ore .. "|" .. tostring(pl2["7"].once) .. "|" .. pl2["7"].seq)
+out("save2", fleet.pins_save(pl2))   -- rewrite keeps every seq
 local ships = fleet.get_state().ships
 out("wait1", ships[1].wait)
 out("run1", ships[1].run)
 out("wait2", tostring(ships[2].wait))
 out("run2", tostring(ships[2].run))
+local MC = dofile(SRC .. "mine_cfg.lua")
+local mf = io.open(MC.INI, "wb"); mf:write("dock_mode=3\ndock_mode_nickel=4\n"); mf:close()
+out("dm_g", MC.get_dock_mode(MC.read(), nil))
+out("dm_n", MC.get_dock_mode(MC.read(), "nickel"))
+out("dm_t", MC.get_dock_mode(MC.read(), "titanium"))
+MC.cycle_dock_mode(nil)                  -- 3 -> 4
+out("dm_g2", MC.get_dock_mode(MC.read(), nil))
+MC.cycle_dock_mode("nickel")             -- 4 -> 0 (wrap to Global)
+out("dm_n2", MC.get_dock_mode(MC.read(), "nickel"))
+MC.cycle_dock_mode("titanium")           -- 0 -> 1
+out("dm_t2", MC.get_dock_mode(MC.read(), "titanium"))
+MC.cycle_dock_mode(nil); MC.cycle_dock_mode(nil)   -- 4 -> 1 (wrap), 1 -> 2
+out("dm_g3", MC.get_dock_mode(MC.read(), nil))
+out("dm_names", MC.dock_mode_names[0] .. "|" .. MC.dock_mode_names[1] .. "|" .. MC.dock_mode_names[4])
+-- ore docks: titanium has 1 tagged dock (no INI), nickel 2 INI docks (99 unknown -> hidden), misc/refuel/parking never ore cards
+local tg = { titanium = { "9" }, nickel = {} }
+local gl = { unload_docks_nickel = "7,8,99", unload_docks_titanium = "", unload_docks_misc = "11", refuel_docks = "12", parking_docks = "13" }
+local nm = { ["7"] = "[NICKEL] 1 Dock", ["8"] = "[NICKEL] 2 Dock", ["9"] = "[TI] Tagged" }
+local od = MC.ore_docks(gl, tg, nm, { ["7"] = true, ["8"] = true, ["9"] = true })
+out("od", #od .. "|" .. od[1].label .. "|" .. #od[1].docks .. "|" .. od[2].label .. "|" .. #od[2].docks .. "|" .. od[2].docks[1].name)
+local op = MC.dock_pick_opts(od, "nickel")
+out("opt", #op .. "|" .. op[1].id .. "|" .. op[2].text .. "|" .. op[3].id)
+local opa = MC.dock_pick_opts(od, nil)
+out("optall", #opa .. "|" .. opa[2].text)
+MC.set_dock_mode("nickel", 2)
+out("sm_n", MC.get_dock_mode(MC.read(), "nickel"))
+MC.set_dock_mode(nil, 1)
+out("sm_g", MC.get_dock_mode(MC.read(), nil))
+MC.set_dock_mode("nickel", 0)
+out("sm_n0", MC.get_dock_mode(MC.read(), "nickel"))
 '''
 
 FLEET_SHIPS = "1|Alpha|1|0|0|-|100|100|0|\n2|Beta|1|0|0|-|100|100|0|\n"
@@ -55,10 +90,14 @@ MINING_X = "1|0|3\n"
 WANT = {
     "ps1n": "2", "ps1a": "titanium|84.5|10|200", "ps1b": "40|0", "ps2": "nickel|30|0", "ps9": "nil",
     "sf1": "120|3", "sf2": "nil|nil", "pins0": "0", "save": "true", "pins1": "3",
-    "pin3": "nickel|true", "pin1": "titanium|false",
+    "pin3": "nickel|true|5", "pin1": "titanium|false|0", "pins2": "4", "old7": "cobalt|true|0", "save2": "true",
     "wait1": "120", "run1": "0", "wait2": "nil", "run2": "nil",
+    "dm_g": "3", "dm_n": "4", "dm_t": "0", "dm_g2": "4", "dm_n2": "0", "dm_t2": "1", "dm_g3": "2", "dm_names": "Global|Queue|Manual",
+    "od": "2|Titanium|1|Nickel|2|[NICKEL] 1 Dock", "opt": "3|auto|[NICKEL] 1 Dock (7)|8", "optall": "4|Titanium: [TI] Tagged (9)",
+    "sm_n": "2", "sm_g": "1", "sm_n0": "0",
 }
-PINS_FILE = "1|titanium|0\n3|nickel|1\n10|copper|0\n"
+# final file after save2: sid-ascending, 4 fields everywhere (old 3-field row written with seq 0); seq 5 kept on rewrite
+PINS_FILE = "1|titanium|0|0\n3|nickel|1|5\n7|cobalt|1|0\n10|copper|0|0\n"
 
 
 def main():
@@ -80,7 +119,7 @@ def main():
                 fh.write(text)
         drv = os.path.join(base, "drv.lua")
         with open(drv, "w", encoding="utf-8") as fh:
-            fh.write(DRIVER.replace("@SRC@", scr.replace("\\", "/") + "/"))
+            fh.write(DRIVER.replace("@SRC@", scr.replace("\\", "/") + "/").replace("@DLLS@", dlls.replace("\\", "/") + "/"))
         r = subprocess.run([lua, drv], capture_output=True, text=True, encoding="utf-8", timeout=30)
         if r.returncode:
             fails.append("lua: " + r.stderr.strip())

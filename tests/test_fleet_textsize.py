@@ -42,6 +42,29 @@ def test_textsize_maths():
     run(BODY)
 
 
+STEP_BODY = r"""
+local LU = dofile(SRC .. "listutil.lua")
+-- 100 % -> 150 %: window box (Box_WinW real px, Sz_WinVirt virt px) changes, and the esc list hides dist + hull on the next paint
+LU.setPct(100); local r1, _, v1 = LU.curWinSize(); local _, h1 = LU.colChars("esc", 1366, 1.0)
+LU.setPct(150); local r2, _, v2 = LU.curWinSize(); local _, h2 = LU.colChars("esc", 1366, 1.5)
+eq(r1 ~= r2 or v1 ~= v2, true, "box size changes with text size")
+eq(v1 ~= v2, true, "virt size changes with text size")
+eq(h1.dist or h1.hull, nil, "100 % hides no esc column")
+eq(h2.dist and h2.hull, true, "150 % hides dist + hull on esc list")
+LU.setPct(100)
+"""
+
+
+def test_textsize_step_clears():
+    run(STEP_BODY)
+    lua = open(os.path.join(SCR, "fleet_ui.lua"), encoding="utf-8").read()
+    body = lua[lua.index("function M.stepTextSize(dir)"):]
+    body = body[:body.index("\nend\n") + 5]
+    for needle in ("S.sig = nil", "S.painted = {}", "S.mnCache = nil", "M.applyWinWidth()", "M.repaint()"):
+        assert needle in body, needle
+    assert body.index("S.mnCache = nil") < body.index("M.repaint()") and body.index("M.applyWinWidth()") < body.index("M.repaint()")
+
+
 def test_textsize_sources():
     ue = os.path.join(os.path.dirname(HERE), "ue", "MiningUnitUI", "scripts")
     pak = open(os.path.join(ue, "add_fleet_window.py"), encoding="utf-8").read()
@@ -57,4 +80,4 @@ def test_textsize_sources():
 
 
 if __name__ == "__main__":
-    test_textsize_maths(); test_textsize_sources()
+    test_textsize_maths(); test_textsize_sources(); test_textsize_step_clears()

@@ -4,6 +4,7 @@
 local M = {}
 local SRC = debug.getinfo(1, "S").source:match("^@(.*[/\\])") or ""
 local LU = dofile(SRC .. "listutil.lua")
+local UI = dofile(SRC .. "ui_core.lua")
 
 local function L(m) print("[FleetUI] " .. m .. "\n") end
 local function ok(o) if o == nil or type(o) ~= "userdata" then return false end local s, v = pcall(function() return o:IsValid() end) return s and v == true end
@@ -112,9 +113,12 @@ local function nat(name, fn, ...)   -- journal a risky native call (flushed befo
   return pcall(fn, ...)
 end
 local PREN = 0   -- all prepass calls this session (journal every 200)
+local HC, HMS = 0, 0   -- probe (probeTick, one line per 10 s): HC = all prepass calls, HMS = seconds spent in the body while shown
 local function onPrepass(self)
+  HC = HC + 1
   -- gates before ANY native call below: painting, no buttons, window not open. Hook stays registered, never unregistered.
   if PAINTING or next(BTN) == nil or not S.shown then return end
+  local t0 = os.clock()
   npre = npre + 1
   PREN = PREN + 1
   if PREN % 200 == 0 then step("prepass n=" .. PREN) end   -- flushed; a crash after this line is inside the prepass path
@@ -144,6 +148,7 @@ local function onPrepass(self)
       end)
     end
   end)
+  HMS = HMS + (os.clock() - t0)
 end
 -- WHY no UnregisterHook: registering/removing a hook on the same game function from several Lua states crashed the game (seen 2026-11-19).
 local armed, pending = false, {}
@@ -153,8 +158,13 @@ local function armHooks()
   if armed then return end   -- caller (fleet_ui M.repaint) calls this only after a successful paint: fleet_ui's S.anyPainted (fleet_win's S is a different table)
   armed = true
   if not hookIds then
-    local s, pre, post = pcall(RegisterHook, HOOK, onPrepass)
-    if s then hookIds = { pre, post }; hookOpens = hookOpens + 1; L("prepass hook registered ids=" .. pre .. "," .. post .. " n=" .. hookOpens) end
+    local fo = io.open(SRC .. "../../MSFleet/hook_off.txt", "r")   -- A/B kill switch: file present = no hook at all (clicks dead)
+    if fo then
+      fo:close(); L("prepass hook OFF (hook_off.txt): button clicks need the fallback")
+    else
+      local s, pre, post = pcall(RegisterHook, HOOK, onPrepass)
+      if s then hookIds = { pre, post }; hookOpens = hookOpens + 1; L("prepass hook registered ids=" .. pre .. "," .. post .. " n=" .. hookOpens) end
+    end
   end
   local q = pending; pending = {}
   for _, b in ipairs(q) do if ok(b) then bindBtn(b) end end
@@ -536,14 +546,13 @@ local function sectorPaint()
   for i = 1, math.min(#matched, SN) do shown[i] = matched[i] end
   m.shown = shown
   local pending = false
-  local CH = LU.colChars("secsel")
   for i = 1, SN do
     local o = shown[i]
     local b = w("Opt_Sec_" .. i)
     if o then
       local cols, ores = o.cols or { o.text }, o.ores or {}
       setVis(w("Bdr_SecCur_" .. i), (m.id ~= nil and o.id == m.id) and 4 or 1)   -- never 0: a Visible border would swallow the click
-      setText(w("Txt_SecName_" .. i), LU.ell(cols[1] or o.text, CH.name))
+      UI.cell(w("Txt_SecName_" .. i), cols[1] or o.text)
       setText(w("Txt_SecId_" .. i), cols[2] or "")
       setText(w("Txt_SecDist_" .. i), cols[3] or "")
       local rt, rk0 = w("Txt_SecRisk_" .. i), o.risk or -1
@@ -552,7 +561,7 @@ local function sectorPaint()
         m.riskTint[i] = rk0
         try("sec risk tint", function() rt:SetColorAndOpacity({ SpecifiedColor = M.SEC_RISK_COL[rk0] or M.SEC_RISK_COL[-1] }) end)
       end
-      setText(w("Txt_SecSt_" .. i), LU.ell(cols[5] or "", CH.st))
+      UI.cell(w("Txt_SecSt_" .. i), cols[5] or "")
       for k = 1, 6 do
         local im, rk, key = w("Img_SecOre_" .. i .. "_" .. k), i .. ":" .. k, ores[k]
         if key then
@@ -762,9 +771,9 @@ local function pwCreate()
 end
 -- background hologram prewarm, window CLOSED only. One ask per PW_GAP, round robin over the ships; uncached ships only.
 local function pwTick()
-  if not MSC or PW.off or M.isOpen() or M.closing or REOPEN then return end
+  if M.closing or REOPEN then return end
   local now = os.clock()
-  if now - PW.pollAt >= PW_POLL then
+  if MSC and now - PW.pollAt >= PW_POLL then
     PW.pollAt = now
     local pc; pcall(function() pc = FindFirstOf("DMSPlayerController") end)
     PW.ids = (ok(pc) and FLEET and FLEET.shipIds and FLEET.shipIds()) or {}
@@ -773,6 +782,7 @@ local function pwTick()
     local gs = StaticFindObject("/Script/Engine.Default__GameplayStatics")
     if ok(gs) and ok(pc) then local s, v = pcall(function() return gs:IsGamePaused(pc) end); PW.paused = s and v == true end
   end
+  if not MSC or PW.off or M.isOpen() then return end
   if not PW.readyAt or now - PW.readyAt < PW_DELAY or PW.paused or now - PW.askAt < PW_GAP then return end
   if not ok(PW.host) then
     if now - PW.mkAt >= 5 then PW.mkAt = now; PW.askAt = now; pwCreate() end
@@ -793,8 +803,17 @@ local function pwTick()
     end
   end
 end
+-- prepass probe: rides the always-on prewarm loop (runs closed too). One line per 10 s, rates over the last window.
+local PRB = { t0 = os.clock(), hc = 0, hms = 0 }
+local function probeTick()
+  local now = os.clock(); local dt = now - PRB.t0
+  if dt < 10 then return end
+  L(string.format("prepass calls/s=%.0f ms/s=%.2f shown=%s", (HC - PRB.hc) / dt, (HMS - PRB.hms) * 1000 / dt, S.shown and "1" or "0"))
+  PRB.t0, PRB.hc, PRB.hms = now, HC, HMS
+end
 local function startPrewarm()
   M.loopGT(PW_LOOP, function()
+    probeTick()
     if PW.off then return true end
     local s, e = pcall(pwTick)
     if not s then PW.errs = PW.errs + 1; L("prewarm error: " .. tostring(e)); if PW.errs >= 3 then PW.off = true; L("prewarm disabled") end end
@@ -806,6 +825,8 @@ local function startPrewarm()
         if PB.errs >= 2 then PB.state = "off"; PERSIST_OFF = true; L("window persist OFF (prebuild errors)") end
       end
     end
+    -- sub-windows are created here (prewarm loop), not from prebuildTick: prebuild returns early while the main window is open; also while the main window is open: create paints nothing
+    if ((PW.readyAt and os.clock() - PW.readyAt >= PW_DELAY) or (M.opens or 0) > 0) and not M.closing and not REOPEN then pcall(SW.tick) end
     return false
   end)
 end
@@ -947,7 +968,7 @@ local api = { popupFlow = popupFlow, w = w, setVis = setVis, setText = setText, 
     return nil, s and why or "error"
   end,
   itemIconOn = itemIconOn,
-  subReg = SW.register, subOpen = SW.open, subClose = SW.close, subAvail = SW.avail, subPending = SW.pending, subFind = SW.find, subShown = SW.isShown, subScale = SW.scale }
+  subReg = SW.register, subOpen = SW.open, subClose = SW.close, subAvail = SW.avail, subPending = SW.pending, subWant = SW.want, mainOpen = function() return M.isOpen() end, subFind = SW.find, subShown = SW.isShown, subScale = SW.scale }
 local okF, F = pcall(dofile, SRC .. "fleet_ui.lua")
 if okF and type(F) == "table" then
   FLEET = F
@@ -1207,7 +1228,6 @@ prebuildTick = function()
     local d = S.dyn and S.dyn.fleet
     if not (d and d.partial) then PB.state = "done"; step("window persist painted ticks=" .. PB.ticks) end
   end
-  if PB.state == "done" then pcall(SW.tick) end
 end
 
 pcall(startPrewarm)
