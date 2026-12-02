@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.2
+
+- **Fuel column.** The Miners tab Fuel/Warp column counts hydrogen plus deuterium. Shows "-" only when both are unreadable.
+- **No crawl handling.** Fleet no longer shows crawling status or ETA, caps ship speed, or reroutes when the warp read is 0. The game handles it.
+
 ## 0.9.1
 
 - **Row cog fix.** The ship row paint called an undefined function for the cog tooltip. Fixed.
