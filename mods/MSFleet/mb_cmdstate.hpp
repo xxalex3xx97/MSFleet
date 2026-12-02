@@ -52,7 +52,7 @@ namespace
         double stall_t = -1.0;         // dock leg: seconds the ship moved < 1 m (-1 = not started); at 10 s the leg is retried
         double p_stall[3] = {0, 0, 0}; // position the stall timer measures from
         int retries = 0;               // stall retries done (max DOCK_STALL_MAX)
-        double dist0_m = -1.0;         // distance to the dock at job start (total cap basis, dock_timeout_s; -1 = unknown)
+        double dist0_m = -1.0;         // distance to the dock at job start (log only; -1 unknown)
         double prog_t = 0.0, p_prog[3] = {0, 0, 0};   // no-progress clock: job t of the last reset; position at that reset
     };
 

@@ -3221,13 +3221,8 @@ namespace
 
     // WHAT: far dock trip (dock job stage 2, once per job): a ship more than warp_trip_km from its dock warps to 300 m out from the dock when it has warp fuel. Else it keeps flying. Returns true when the teleport was sent.
     // WHY: a slow flight over a long distance hit the dock timeout (live case: 10 km). The warp shortens the trip; the timeout clock resets on progress (jobs_tick).
-    // WHAT: far dock trip with no warp fuel (a crawl): its dock, per ship. st_trip shows the ETA while the job runs. Cleared at each trip start.
-    std::map<int, int> g_nofuel_dock;
-    constexpr double DOCK_CRAWL_MS = 10.0;   // speed of a no-fuel crawl for the ETA text (ships without warp fuel fly about 10 m/s)
-
     bool trip_warp_try(UObject* ship, int sid, int dock)
     {
-        g_nofuel_dock.erase(sid);
         const std::wstring who = STR("TRIPWARP ship=") + std::to_wstring(sid) + STR(" skip: ");
         const auto skip = [&](const std::wstring& why) { log_line(who + why); mlog(sid, STR("Far trip, no warp: ") + why); };   // skip reasons also reach the MiningLog
         const auto pi = g_net_dockpos.find(dock);
@@ -3251,7 +3246,7 @@ namespace
         if (drive < 0 || !warp_fuel_ok(true, dist / DOCK_CHUNK_M, 0, drive))
         {
             skip(STR("no warp fuel, flying drive=") + std::to_wstring(drive) + STR(" need=") + std::to_wstring(warp_fuel_need(dist / DOCK_CHUNK_M)));
-            g_nofuel_dock[sid] = dock;   // not a failure: the crawl keeps its job, st_trip shows the ETA
+            // no warp fuel: the ship just flies
             return false;
         }
         double off[3], tch_loc[3];
@@ -3410,13 +3405,6 @@ namespace
     // WHAT: MS_TRIP: dock trip (job result).
     void st_trip(UObject* ship, int sid, MineSt& m, double dt, const Config& c)
     {
-        // no-fuel crawl: honest status with the ETA while its dock job runs (overrides the trip start text each tick)
-        if (const auto nf = g_nofuel_dock.find(sid); nf != g_nofuel_dock.end())
-        {
-            const double d = trip_dock_dist_m(ship, nf->second);
-            if (!job_running(sid)) g_nofuel_dock.erase(nf);
-            else if (d > 0.0) mset(sid, m, STR("no fuel: crawling to dock, ETA ") + widen(fl_eta_text(d / DOCK_CRAWL_MS)));
-        }
         // dock busy: no job runs; the ship waits in the dock queue (mb_net.hpp). The grant starts the job; a 60 s poll is the safety net.
         if (m.dwait)
         {
@@ -4499,7 +4487,7 @@ namespace
         catch (...) { log_line(STR("FleetShipDetail.txt write failed")); }
     }
 
-    // WHAT: ShipFuel.txt, one row per mining ship: sid|hydrogen items|warp items (-1 = unknown). Throttled 2 s, written only on change. Never throws.
+    // WHAT: ShipFuel.txt, one row per mining ship: sid|hydrogen+deuterium items|warp items (-1 = unknown). Throttled 2 s, written only on change. Never throws.
     void fleet_fuel_write()
     {
         static double last_t = -1e9;
@@ -4517,9 +4505,10 @@ namespace
                 std::wstring w;
                 UObject* fit = item_c(FUEL_ITEM[0], w);
                 const int hv = alive(fit) ? static_cast<int>(inv_total(ship, fit)) : -1;
+                UObject* dit = item_c(FUEL_ITEM[2], w); const int dv = alive(dit) ? static_cast<int>(inv_total(ship, dit)) : -1; const int tank = (hv < 0 && dv < 0) ? -1 : std::max(hv, 0) + std::max(dv, 0);
                 UObject* wit = item_c(FUEL_ITEM[1], w);   // warp items = ITEM_WarpFuel count
                 const int wf = alive(wit) ? static_cast<int>(inv_total(ship, wit)) : -1;
-                s += std::to_string(sid) + "|" + std::to_string(hv) + "|" + std::to_string(wf) + "\n";
+                s += std::to_string(sid) + "|" + std::to_string(tank) + "|" + std::to_string(wf) + "\n";
             }
             if (s != last) { write_atomic(get_dll_dir() / "ShipFuel.txt", s); last = s; }
         }

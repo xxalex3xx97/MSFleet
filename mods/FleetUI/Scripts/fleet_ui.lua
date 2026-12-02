@@ -2718,7 +2718,7 @@ local function repaintDetailBody()
   if not S.fuelAt or os.clock() - S.fuelAt > 2 then local okf, fm = pcall(FS.ship_fuel); S.fuel, S.fuelAt = (okf and type(fm) == "table") and fm or {}, os.clock() end
   local fu = (S.fuel or {})[tostring(ship.id)]
   api.setVis(f("Txt_DetFuel"), fu and 0 or 1)
-  if fu then UI.text(f("Txt_DetFuel"), "Hydrogen " .. tostring(fu.fuel or "-") .. "    Warp " .. tostring(fu.warp or "-")) end
+  if fu then UI.text(f("Txt_DetFuel"), "Fuel " .. tostring(fu.fuel or "-") .. "    Warp " .. tostring(fu.warp or "-")) end
   api.setVis(f("Txt_DetLowPower"), d.lowpower and 0 or 1)
   local its = d.items or {}
   local GRID_COLS, GRID_N = 8, 48

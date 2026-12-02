@@ -320,7 +320,7 @@ function fleet.pool_ships()
   return out
 end
 
--- ShipFuel.txt (engine): "id|hydrogen items|warp items" (-1 = unknown) -> id -> { fuel, warp } (nil = unknown)
+-- ShipFuel.txt (engine): "id|hydrogen+deuterium items|warp items" (-1 = unknown) -> id -> { fuel, warp } (nil = unknown)
 function fleet.ship_fuel()
   local out = {}
   pcall(function()

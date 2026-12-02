@@ -235,7 +235,8 @@ return function(X)
     UI.text(f("Txt_FmCargoPct"), s.cargo and (tostring(s.cargo) .. "%") or "-")
     -- fuel/warp: % of the refuel target (INI fuel_*_amount, 0-100); red below the INI threshold
     local fc = cache().fcfg or {}
-    local hamt, hthr = tonumber(fc.fuel_hydrogen_amount) or 300, tonumber(fc.fuel_hydrogen_threshold) or 50
+    local hamt = (tonumber(fc.fuel_hydrogen_amount) or 300) + (tonumber(fc.fuel_deuterium_amount) or 0)
+    local hthr = (tonumber(fc.fuel_hydrogen_threshold) or 50) + (tonumber(fc.fuel_deuterium_threshold) or 0)
     local wamt, wthr = tonumber(fc.fuel_warp_amount) or 300, tonumber(fc.fuel_warp_threshold) or 50
     local function pc(v, amt) return (v and amt > 0) and tostring(math.min(100, math.floor(v * 100 / amt + 0.5))) or "-" end
     UI.text(f("Txt_FmFuel"), pc(s.fuel, hamt) .. "/" .. pc(s.warp, wamt))
