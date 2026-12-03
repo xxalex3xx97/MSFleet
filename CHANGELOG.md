@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.3
+
+- **Pool ore beats leftover INI items.** A ship with a leftover per-ship `items=` key in FleetSettings.ini now takes its Fleet pool ore. Fixes waterice miners mining silica.
+
 ## 0.9.2
 
 - **Fuel column.** The Miners tab Fuel/Warp column counts hydrogen plus deuterium. Shows "-" only when both are unreadable.
