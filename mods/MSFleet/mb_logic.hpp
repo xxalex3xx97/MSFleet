@@ -475,10 +475,10 @@ namespace
     std::map<int, std::pair<int, int>> g_fleet_assign;
     std::set<int> g_pool_noore;   // subset of g_pool_idle: ships whose allowed ores (role.ores) match no live pool row. Filled by fleet_assign_tick.
     std::set<int> g_pool_idle;   // Fleet Mine miners the pool keeps idle (no rate and no Auto, or leftover). Filled by fleet_assign_tick.
-    // WHAT: gives sid its assigned ore (items {ore, 0 = unlimited}) unless tags or INI items already set a queue. true = applied (eff_cfg then puts the dock first).
+    // WHAT: gives sid its pool ore (items {ore, 0 = unlimited}), overriding a leftover INI items= key. Ships not in g_fleet_assign keep their INI items. true = applied (eff_cfg then puts the dock first).
     bool fleet_apply(Config& c, int sid) {
         const auto a = g_fleet_assign.find(sid);
-        if (a == g_fleet_assign.end() || c.has_items || a->second.first < 0 || a->second.first >= N_ORE) return false;
+        if (a == g_fleet_assign.end() || a->second.first < 0 || a->second.first >= N_ORE) return false;
         c.items.clear(); c.items.push_back({ORE_ITEM[a->second.first], 0}); c.has_items = true; return true; }
     // WHAT: per-ship settings doc (FleetShips.json), loaded by ss_refresh (mod_mine.hpp). Empty = every setting inherits. ss_* role/group defined in mod_mine.hpp.
     SsDoc g_ss;

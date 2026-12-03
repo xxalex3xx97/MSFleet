@@ -1856,7 +1856,7 @@ static void t_fleet_assign()
     CHECK(c.items.size() == 1 && c.items[0].first == std::string(ORE_ITEM[1]) && c.ore_docks[1][0] == 31);   // ship name is display only: pool ore kept
     g_ship_names.clear(); g_ship_kv[5]["items"] = "ITEM_Silica:9";
     c = eff_cfg(5);
-    CHECK(c.items[0].first == "ITEM_Silica" && c.ore_docks[1][0] == 30);   // INI items win
+    CHECK(c.items.size() == 1 && c.items[0].first == std::string(ORE_ITEM[1]) && c.ore_docks[1][0] == 31);   // pool ore beats a leftover INI items=
 }
 
 static void t_ship_tags()
