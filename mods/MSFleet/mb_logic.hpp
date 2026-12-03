@@ -770,8 +770,8 @@ namespace
         return low ? low : on;
     }
 
-    // WHAT: thruster fuel group (hydrogen idx0 + deuterium idx2 = one tank) is low: every readable member (have>=0) is below its own threshold and at least one of the two is enabled. Unenabled fuel still counts as held.
-    // WHY: a ship holding hydrogen must keep working when the chosen fuel is deuterium and the deuterium stock is empty.
+    // WHAT: thruster fuel group (hydrogen idx0 + deuterium idx2 = one tank) is low: no readable member (have>=0) is really held (have>0) and not low, and at least one of the two is enabled. A member with have==0 never counts as held.
+    // WHY: a ship holding hydrogen must keep working when the chosen fuel is deuterium and the deuterium stock is empty. But hydrogen 0 / threshold 0 (hydrogen off) must not hide deuterium 22 < 50 (2026-12-03 ship never refuelled).
     inline bool fuel_group_low(const Config& c, const int64_t have[N_FUEL])
     {
         bool any_on = false, any_read = false;
@@ -779,7 +779,7 @@ namespace
             if (c.fuel[i].on) any_on = true;
             if (have[i] < 0) continue;
             any_read = true;
-            if (!fuel_low(c.fuel[i], have[i])) return false; }
+            if (have[i] > 0 && !fuel_low(c.fuel[i], have[i])) return false; }
         return any_on && any_read;
     }
 
