@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.4 (2026-12-03)
+
+- **Fixed: low-fuel group.** A low-fuel group with a fuel the ship holds 0 of is now refuelled (fuel_group_low).
+- **Fixed: repair at refuel dock.** Repair no longer waits for refuel to finish. Adds a `[FLEET] repair decision` diagnostic log line.
+- **Fixed: Settings tabs.** Global Settings tab chips shortened so the row fits the modal.
+
 ## 0.9.3
 
 - **Pool ore beats leftover INI items.** A ship with a leftover per-ship `items=` key in FleetSettings.ini now takes its Fleet pool ore. Fixes waterice miners mining silica.
