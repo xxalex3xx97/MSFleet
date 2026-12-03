@@ -155,13 +155,14 @@ namespace
 
     // WHAT: repair-on-refuel for ships NOT in the mining loop (escort/attacker/defender). Docked at a refuel dock, flag on, MSCore exports present: send MSCore creative repair, verify later (retry <= 2 more, then give up). true = still repairing (caller must keep the ship docked).
     // WHY: the generic dock job ends at "docked", the mining st_hold repair never runs for these roles. Same texts/rules as mb_mining.hpp st_hold.
-    struct RepSt { bool pend = false, fin = false; int tries = 0, h0 = 0; ULONGLONG t = 0; };
+    struct RepSt { bool pend = false, fin = false, logged = false; int tries = 0, h0 = 0; ULONGLONG t = 0; };
     std::map<int, RepSt> g_rep;
     bool dock_repair_step(int sid, UObject* ship, std::wstring& txt)
     {
         if (!ship_docked(ship) || esc_mining_busy(sid)) { g_rep.erase(sid); return false; }
         for (const DockJob& j : g_jobs) if (j.sid == sid) return false;
         const Config c = eff_cfg(sid);
+        if (!g_rep[sid].logged && (g_rep[sid].logged = true)) mlog(sid, STR("[FLEET] repair decision ship=") + std::to_wstring(sid) + STR(" flag=") + std::to_wstring(c.fleet_repair_on_refuel ? 1 : 0) + STR(" refuel=1 exports=") + std::to_wstring(ms_repair_ok() ? 1 : 0) + STR(" need=") + std::to_wstring(ms_ship_repair_need(sid)));
         if (!fl_repair_wanted(c.fleet_repair_on_refuel, true, ms_repair_ok()))
         {
             if (c.fleet_repair_on_refuel && !g_repair_off_logged) { g_repair_off_logged = true; mlog(sid, STR("[FLEET] repair on refuel off: MSCore too old (no ship_repair)")); }

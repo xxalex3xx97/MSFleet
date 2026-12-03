@@ -1969,7 +1969,12 @@ static void t_dock_tags()
       Config gd = gc; gd.fuel[0].on = 0;    // only deuterium enabled, hydrogen still counts as held
       CHECK(!fuel_group_low(gd, a) && fuel_group_low(gd, b));
       Config gw = gc; gw.fuel[0].on = 0; gw.fuel[2].on = 0;   // only warp enabled: group never low
-      CHECK(!fuel_group_low(gw, b)); }
+      CHECK(!fuel_group_low(gw, b));
+      Config gh = gc; gh.fuel[0] = {0, 0, 0}; gh.fuel[2] = {1, 50, 300};   // 2026-12-03: H off thr 0, D on thr 50
+      int64_t h0d22[N_FUEL] = {0, 0, 22}, h0d60[N_FUEL] = {0, 0, 60}, h100d22[N_FUEL] = {100, 0, 22};
+      CHECK(fuel_group_low(gh, h0d22));     // H 0 not held, D 22 < 50: low
+      CHECK(!fuel_group_low(gh, h0d60));    // D 60 held, not low
+      CHECK(!fuel_group_low(gh, h100d22)); }  // H 100 held (thr 0): keeps working
     { // dock tags only route: [DEUTERIUM] dock, fuel_deuterium_on=0 -> NO deuterium need, no refuel
       std::vector<DockTag> dt = {dock_tag_parse(70, "[REFUEL] [DEUTERIUM]")};
       Config dc; dc.fuel[0] = {0, 300, 300}; dc.fuel[1] = {1, 300, 300}; dc.fuel[2] = {0, 300, 300}; dc.refuel_docks = {70};

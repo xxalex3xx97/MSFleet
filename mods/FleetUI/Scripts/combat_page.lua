@@ -10,6 +10,7 @@ local M = { TAB = 5, N = 16, GAP = 50 }   -- TAB = tab number (fleet_ui TAB_*, P
 M.NOTE = "Changes apply within about a second; Dev chip probes need a game restart."
 M.KILL = "Kill switch ON: the mod stops until set back to 0"
 M.LABEL = { escort = "Escort", range = "Fight range", aim = "Aim and fire", drive = "Drive", safety = "Safety", attacker = "Attacker", mining = "Mining", dev = "Dev" }
+M.CHIP = { range = "Range", aim = "Aim" }   -- short chip text so the 8 chips + Reset fit the 760 px modal row (section title keeps the long label)
 local ON, OFF = "#C38800", "#2A2A2A"   -- chip highlight (same gold as the tab bar)
 
 local BY, SEC = {}, {}
@@ -86,7 +87,7 @@ function M.paint(st, force)
   once(st, "title", st.sec, function() d.text(find("Txt_CbTitle"), M.LABEL[CD.SECTIONS[st.sec]]) end)
   for s, id in ipairs(CD.SECTIONS) do
     once(st, "chip" .. s, s == st.sec and 1 or 0, function()
-      d.text(find("Txt_CbSec_" .. s), M.LABEL[id]); d.tint(find("Txt_CbSec_" .. s), "#FFFFFF"); d.bg(find("Btn_CbSec_" .. s), s == st.sec and ON or OFF)
+      d.text(find("Txt_CbSec_" .. s), M.CHIP[id] or M.LABEL[id]); d.tint(find("Txt_CbSec_" .. s), "#FFFFFF"); d.bg(find("Btn_CbSec_" .. s), s == st.sec and ON or OFF)
     end)
   end
   once(st, "secreset", 1, function() d.text(find("Txt_CbSecReset"), "Reset section") end)
