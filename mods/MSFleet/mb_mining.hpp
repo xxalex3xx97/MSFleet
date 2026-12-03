@@ -3632,9 +3632,10 @@ namespace
         }
         if (!done && left != m.left_last) { m.left_last = left; mlog(sid, std::wstring(is_refuel(m) ? STR("Refueling") : STR("Unloading")) + STR(", left: ") + left); }
         if (done && !m.hold_seen) { m.hold_seen = true; mlog(sid, std::wstring(is_refuel(m) ? STR("Refuel") : STR("Unload")) + STR(" done, waiting ") + std::to_wstring(c.wait_seconds) + STR(" s")); }
-        if (done && m.hold_seen && !m.rep_seen)
+        if (!m.rep_seen)
         {
             m.rep_seen = true;
+            mlog(sid, STR("[FLEET] repair decision ship=") + std::to_wstring(sid) + STR(" flag=") + std::to_wstring(c.fleet_repair_on_refuel ? 1 : 0) + STR(" refuel=") + std::to_wstring(is_refuel(m) ? 1 : 0) + STR(" exports=") + std::to_wstring(ms_repair_ok() ? 1 : 0) + STR(" need=") + std::to_wstring(ms_ship_repair_need(sid)));
             if (fl_repair_wanted(c.fleet_repair_on_refuel, is_refuel(m), ms_repair_ok()))
             {
                 const int need = ms_ship_repair_need(sid);
