@@ -2929,6 +2929,8 @@ static void t_log_pass()
     CHECK(log_pass(L"[FLEET] PROBE station_gate ship=1", false, true));
     CHECK(log_pass(L"[FLEET] PROBE station_gate ship=1", true, false));
     CHECK(log_pass(L"PROBE ledger/Dock mismatch: ship 1", false, false));
+    CHECK(!log_pass(L"PROBE ghost-heal ship=1 at=job_start r=1 ghost-dock healed ship=1 dockid=79791 parent=BP_StationObjectActor_C_5", false, false));
+    CHECK(log_pass(L"PROBE ghost-heal ship=1 at=job_start r=1 ghost-dock healed ship=1 dockid=79791 parent=BP_StationObjectActor_C_5", false, true));
     CHECK(!log_pass(L"WARPREAL watch variant=A", false, false));
     CHECK(log_pass(L"WARPFLIGHT start x", false, false));
     CHECK(!log_pass(L"DOCKDIAG id=1 name='x'", false, false));

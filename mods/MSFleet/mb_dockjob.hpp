@@ -411,6 +411,7 @@ namespace
         const int at = net_docked_at(sid, ship);
         if (at > 0 && alive(ship) && !alive(get_obj_prop(ship, STR("Dock"))))
         {
+            ms_heal_ship_dock(sid, STR("ledger-mismatch"));
             static std::set<int> probed;
             if (probed.insert(sid).second)
                 log_line(STR("PROBE ledger/Dock mismatch: ship ") + std::to_wstring(sid) + STR(" ledger says dock ") + std::to_wstring(at) + STR(", Dock property null"));
@@ -534,6 +535,7 @@ namespace
         // 2. ship
         UObject* ship = find_by_id(STR("DMSPlayerShipObject"), sid);
         if (!alive(ship)) return STR("error: ship not found");
+        ms_heal_ship_dock(sid, STR("job_start"));
         std::string cmd = cmd0;
         if (cmd == "dock_auto") { std::wstring aw; cmd = auto_rule(sid, ship, aw); tlog(STR("auto rule -> ") + widen(cmd) + STR(" (") + aw + STR(")")); }
         std::wstring why;
@@ -879,6 +881,7 @@ namespace
                         continue;
                     }
                     ++j.retries; j.stall_t = 0.0;
+                    if (j.retries >= 2) ms_heal_ship_dock(j.sid, STR("dock-retry"));
                     int32_t dprop_id = 0; get_int_prop(ship, STR("DockID"), dprop_id);
                     if (j.retries >= 2 && alive(get_obj_prop(ship, STR("Dock"))) && dprop_id != 0 && net_docked_at(j.sid, ship) > 0)   // ship_docked(ship) inline (declared later): the ledger claim alone is set for any non-undock dock job
                     {

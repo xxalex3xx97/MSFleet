@@ -268,6 +268,7 @@ namespace
                 g_compat.add(F_CHUNKHOLD, "MSCore chunk natives", rd, u8(std::wstring(w)));
             }
         }
+        g_compat.add(F_DOCK, "MSCore ghost-dock heal export (optional)", true, g_ms.heal_ship_dock ? "present" : "missing: no heal");
 
         for (const CompatRow& r : g_compat.rows)
             if (!r.ok) out(STR("COMPAT ") + widen(feature_name(r.f)) + STR(" disabled: ") + widen(r.what) + STR(": ") + widen(r.why));
