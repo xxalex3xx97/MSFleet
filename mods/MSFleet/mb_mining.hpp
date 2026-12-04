@@ -130,6 +130,7 @@ namespace
         bool flee = false;                     // hull hit: the dock trip ends in HALT (trip_end)
         int qpark = 0;   // queue-wait park: 0 none, 1 parking job running, 2 parked in a parking dock (queue place kept), 3 done / not possible (once per trip)
         int64_t unl_prev = -1;                 // unload chain: docked-ore cargo after the last dock trip (-1 = first hop)
+        int float_dock = 0;                    // dock just left with no parking dock: HALT/DLWAIT ship floats at that dock's float point (mine_step), 0 = none
         bool unl_undock = false;               // MS_UNDOCK: the undock is the unload chain's (then dock_mining trip), not the seek undock
         double since_stop = 1e9;               // seconds since STOP ALL (mine_halt)
         double empty_t = 0.0;                  // CHECK: sum of check periods with no rock in range in a row (belt hop at MINE_BELT_EMPTY_S); reset on rock found / loop start / stop
@@ -1283,14 +1284,24 @@ namespace
         return true;
     }
 
+    // WHAT: ship sid just undocked from dock d with no parking dock: it floats at d's float point (mine_step drives float_flight), never hovers at the exit point.
+    void float_leave(int sid, MineSt& m, int d)
+    {
+        if (d <= 0) return;
+        m.float_dock = d; m.hold_ph = 0; m.hold_t = 0.0; m.hold_warp = false; m.hold_pt_ok = false; m.hold_fly_only = false;
+        log_line(STR("DOCKLEAVE ship=") + std::to_wstring(sid) + STR(" dock=") + std::to_wstring(d) + STR(" -> float"));
+    }
+
     // WHAT: idle ship still docked at an ore (unload) dock and no parking dock: undock and float (never wait at an ore dock). Returns true when the undock started (caller returns).
     bool float_off_dock(UObject* ship, int sid, MineSt& m, const std::wstring& txt, const std::wstring& shown)
     {
-        if (!fl_float_off_dock(m.btn, m.err, m.flee, net_docked_at(sid, ship), eff_cfg(sid).park_docks)) return false;
+        const int at = net_docked_at(sid, ship);
+        if (!fl_float_off_dock(m.btn, m.err, m.flee, at, eff_cfg(sid).park_docks)) return false;
         cancel_dock_job(ship, sid);
         g_job_res.erase(sid);
         const std::wstring ur = job_start(sid, "undock", -1);
         if (undock_failed(ur)) return false;
+        float_leave(sid, m, at);
         m.t = 0.0; m.st = MS_HALT;
         mlog(sid, STR("Idle: no parking dock, undocking"));
         mset(sid, m, txt, shown);
@@ -3579,9 +3590,11 @@ namespace
                 return;
             }
             ++m.dl_n;
+            const int at_d = dock_of(ship);
             const std::wstring ur = job_start(sid, "undock", -1);
             if (undock_failed(ur)) { m.st = MS_HALT; m.err = true; mset(sid, m, STR("ERROR: undock failed: ") + ur, STR("ERROR: undock failed: ") + ur); return; }
-            const std::wstring n = std::to_wstring(m.dl_n) + STR("/") + std::to_wstring(MINE_DOCK_RETRIES);
+            if (fl_float_off_dock(false, false, false, at_d, eff_cfg(sid).park_docks)) float_leave(sid, m, at_d);
+            const std::wstring n =std::to_wstring(m.dl_n) + STR("/") + std::to_wstring(MINE_DOCK_RETRIES);
             m.st = MS_DLWAIT; m.dl_wait_t = 0.0; m.left_last.clear();
             mset(sid, m, STR("Dock time limit, waiting ") + std::to_wstring(static_cast<int>(MINE_DOCK_RETRY_WAIT_S)) + STR(" s (") + n + STR(")"),
                  STR("Dock time limit (") + N + STR(" s), undocking to free the dock, retry ") + n);
@@ -3767,6 +3780,11 @@ namespace
         chunk_hold_tick(sid);
         resume_tick(ship, sid, m, dt);
         if (step_pre(ship, sid, m, dt, on2)) return;
+        if (m.float_dock > 0)   // just undocked, no parking dock: float at the dock's float point once the undock job is over (else clear)
+        {
+            if (m.st != MS_HALT && m.st != MS_DLWAIT) { m.float_dock = 0; m.hold_ph = 0; m.hold_pt_ok = false; m.hold_fly_only = false; }
+            else if (!job_running(sid)) float_flight(ship, sid, m.float_dock, m, dt);
+        }
         if (g_ore_switch.count(sid)) { ore_switch_now(ship, sid, m); if (g_ore_switch.count(sid) == 0) return; }   // applied: next tick runs the new state (c is from before the switch)
         switch (m.st)
         {
@@ -4956,7 +4974,11 @@ namespace
             mlog(h, STR("Control: ") + widen(net_ship_label(h)) + STR(" asked to leave ") + widen(net_dock_label(d.id)) + STR(" (") + widen(why) + STR(")"));
             const std::wstring who = STR("Leaving dock for ship ") + widen(net_ship_label(d.queue.front()));
             // a holding ship the ledger undocked: the hold clock stops, it retries the dock trip after the 30 s dock time limit wait (no dock limit round)
-            if (st == HS_WORKING && g_mine[h].st == MS_HOLD) { g_mine[h].st = MS_DLWAIT; g_mine[h].dl_wait_t = 0.0; g_mine[h].left_last.clear(); }
+            if (st == HS_WORKING && g_mine[h].st == MS_HOLD)
+            {
+                g_mine[h].st = MS_DLWAIT; g_mine[h].dl_wait_t = 0.0; g_mine[h].left_last.clear();
+                if (fl_float_off_dock(false, false, false, d.id, c.park_docks)) float_leave(h, g_mine[h], d.id);
+            }
             mset(h, g_mine[h], who, who);
             log_line(STR("NET dock=") + std::to_wstring(d.id) + STR(" UNDOCK holder=") + std::to_wstring(h) + STR(" for=") + std::to_wstring(d.queue.front()));
         }
