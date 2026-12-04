@@ -405,7 +405,7 @@ inline bool fl_station_walk_due(unsigned long long now_ms, unsigned long long la
 }
 
 // WHAT: true when one dock may be written to docks.txt: it has a class (object not torn down) and its reads did not fault. Unreachable-but-readable docks stay listed (unchanged behaviour).
-inline bool fl_dock_row_ok(bool has_class, bool read_faulted, bool alive = true) { return has_class && !read_faulted && alive; }   // alive=false: a removed dock object lingering until GC is dropped
+inline bool fl_dock_row_ok(bool has_class, bool read_faulted, bool alive = true, int listed = -1) { return has_class && !read_faulted && alive && listed != 0; }   // alive=false: removed dock lingering until GC; listed=0 (MSCore dock_listed): parent station loaded and lacks it = removed. -1/1 = keep
 
 // WHAT: true when a faulted dock scan keeps the previous docks.txt content (the dock walk itself faulted: the list is unreliable).
 inline bool fl_dock_scan_keep_prev(bool walk_faulted) { return walk_faulted; }

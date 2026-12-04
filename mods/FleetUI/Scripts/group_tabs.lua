@@ -116,7 +116,7 @@ return function(X)
 
   local function assign(r, g, id)   -- Add: role first (applyRole refuses with a reason), then the group
     if X.applyRole({ id }, r, RG.vals(g)) then
-      RG.add(groups(), S.rgSel[r], id)
+      RG.add(groups(), S.rgSel[r], id); push(g)
       if type(g.set.warpkm) == "number" then pcall(X.MC.set_warpkm, { id }, g.set.warpkm) end
       save(); X.M.repaint()
     end
@@ -128,7 +128,10 @@ return function(X)
   -- called by applyRole for every role change: leaves its group first
   function GP.leave(ids)
     local gs, changed = groups(), false
-    for _, id in ipairs(ids) do if RG.groupOf(gs, id) then RG.remove(gs, id); changed = true end end
+    for _, id in ipairs(ids) do
+      local gi = RG.groupOf(gs, id)
+      if gi then RG.remove(gs, id); changed = true; print("[FLEET] group leave id=" .. tostring(id) .. " group=" .. tostring(gi) .. "\n") end
+    end
     if changed then save() end
   end
 
@@ -328,7 +331,7 @@ return function(X)
   end
 
   local function paintGroup(rw, f)
-    UI.text(f("Txt_EgName"), RG.label(rw.n, rw.item, X.secs(), stationsNow()))
+    UI.text(f("Txt_EgName"), RG.label(rw.n, rw.item, X.secs(), stationsNow(), rw.cnt))
     X.setBrush(f("Bdr_EgRoot"), rw.i == (S.rgSel or {})[role()] and "5A4410" or "2A2A2A")
     UI.text(f("Txt_EgDel"), "X")
   end
@@ -362,20 +365,26 @@ return function(X)
     local inG = {}
     if g then for _, id in ipairs(g.ids) do inG[id] = true end end
     local assigned, free = {}, {}
+    local live = {}
     for _, s in ipairs(ships or {}) do
+      live[s.id] = true
       if inG[s.id] then assigned[#assigned + 1] = s
       elseif OFFER[s.role] and FS.role_ok(s, r) then free[#free + 1] = s end
     end
     S.rgRowsA, S.rgRowsC = items(assigned), items(free)
     S.rgRowsG = {}
-    for n, e in ipairs(RG.ofRole(gs, r)) do S.rgRowsG[n] = { k = "item", item = e.g, i = e.i, n = n } end
+    for n, e in ipairs(RG.ofRole(gs, r)) do
+      local c = 0
+      for _, id in ipairs(e.g.ids) do if live[id] then c = c + 1 end end
+      S.rgRowsG[n] = { k = "item", item = e.g, i = e.i, n = n, cnt = (next(live) and c or nil) }
+    end
     UI.list{ key = "gpG", anchor = "Pnl_PageGroups", box = "Dyn_GpGroups", rows = S.rgRowsG, rowFn = paintGroup, bindFn = bindGroup }
     UI.list{ key = "gpA", anchor = "Pnl_PageGroups", box = "Dyn_GpAssigned", rows = S.rgRowsA, rowFn = function(rw, f) paintShip(rw, f, true) end, bindFn = bindShip(true, "rgRowsA") }
     UI.list{ key = "gpC", anchor = "Pnl_PageGroups", box = "Dyn_GpFree", rows = S.rgRowsC, rowFn = function(rw, f) paintShip(rw, f, false) end, bindFn = bindShip(false, "rgRowsC") }
     local RL = LU.rowLimits()   -- header cells of optional columns collapse with paintShip's row cells
     LU.applyHidden(api.setVis, pg, RL.hidden, LU.HEADS.groupAsg)
     LU.applyHidden(api.setVis, pg, RL.hidden, LU.HEADS.groupFree)
-    UI.text(pg("Txt_GpAssignedTitle"), g and string.format("Group %d - %d %s", roleNo(gi), #g.ids, #g.ids == 1 and "ship" or "ships") or "No group selected")
+    UI.text(pg("Txt_GpAssignedTitle"), g and string.format("Group %d - %d %s", roleNo(gi), #assigned, #assigned == 1 and "ship" or "ships") or "No group selected")
     UI.text(pg("Txt_GpFreeTitle"), FREE_TITLE[r])
     local set = g and g.set or RG.new(r).set
     api.setVis(pg("Row_GpTgt"), r == "Haul" and 1 or 0)

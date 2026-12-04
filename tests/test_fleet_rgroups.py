@@ -74,6 +74,7 @@ check("del", r"""local g = {RG.new("Attack"), RG.new("Defend")} RG.add(g,2,"1") 
 check("ofRole", r"""local g = RG.parse("Attack|whole||1\nDefend|none||2\nAttack|hold||3\n") local o = RG.ofRole(g,"Attack") io.write(#o, o[1].i, o[2].i, o[2].g.target)""", "213hold")
 check("label", r"""local a = RG.new("Clean") a.ids = {"1","2"} local b = RG.new("Defend") b.target = "sector:12" b.ids = {"3"} io.write(RG.label(1,b,{{id="12",name="Alpha"}}), "|", RG.label(2,a,{}))""",
       "Group 1: Alpha (12), 1 ship|Group 2: any, 2 ships")
+check("label cnt", r"""local a = RG.new("Clean") a.ids = {"1","2"} io.write(RG.label(1,a,{},nil,1))""", "Group 1: any, 1 ship")
 check("vals attack", r"""local v = RG.vals(RG.new("Attack")) io.write(v.search, v.searchKm, v.pick, v.flee, v.idle)""", "current30closest30hold")
 check("vals fight flee 0", r"""local g = RG.new("Attack") g.set.fight = 1 io.write(RG.vals(g).flee)""", "0")
 check("vals attack sector", r"""local g = RG.new("Attack") g.target = "3" local v = RG.vals(g) io.write(v.search, v.mission, v.warp, v.after)""", "311return")

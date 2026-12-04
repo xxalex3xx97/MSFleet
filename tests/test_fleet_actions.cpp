@@ -408,6 +408,8 @@ int main()
     // refuel done: any_short = enabled && have < amount (hydrogen 46/300, 299/300, 300/300, fuel disabled); stall limit 60 s
     CHECK(!fl_refuel_done(46 < 300, 0.0, 0, 60)); CHECK(!fl_refuel_done(299 < 300, 0.0, 0, 60)); CHECK(fl_refuel_done(300 < 300, 0.0, 0, 60));
     CHECK(fl_refuel_done(false, 0.0, 0, 60)); CHECK(fl_refuel_done(46 < 300, 61.0, 0, 60)); CHECK(!fl_refuel_done(46 < 300, 59.0, 0, 60));
+    // repair on refuel: flag && refuel dock && exports present
+    CHECK(fl_repair_wanted(true,true,true)); CHECK(!fl_repair_wanted(false,true,true)); CHECK(!fl_repair_wanted(true,false,true)); CHECK(!fl_repair_wanted(true,true,false));
     std::printf("test_fleet_actions: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

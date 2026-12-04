@@ -186,7 +186,8 @@ namespace
                 const bool rd_ok = dock_read(o, d);
                 if (!rd_ok) dock_fault_log(STR("dock read"));
                 if (!fl_dock_row_ok(d.has_class, !rd_ok)) continue;   // faulting dock: skipped, not written
-                if (!fl_dock_row_ok(d.has_class, !rd_ok, d.alive_)) { last_rows.erase(d.id); last_station.erase(d.id); g_dock_station.erase(d.id); g_dock_kind.erase(d.id); g_dock_name_cache.erase(d.id); continue; }   // dead object (removed dock until GC): gone
+                const int listed = d.alive_ ? ms_dock_listed(o) : -1;   // MSCore 30+: 0 = parent station loaded and lacks this dock (removed, object lingers)
+                if (!fl_dock_row_ok(d.has_class, !rd_ok, d.alive_, listed)) { last_rows.erase(d.id); last_station.erase(d.id); g_dock_station.erase(d.id); g_dock_kind.erase(d.id); g_dock_name_cache.erase(d.id); continue; }   // dead or unlisted dock (removed, object lingers): gone
                 const int id = d.id;
                 g_dock_name_cache[id] = u8(d.dname);
                 const int dk_kind = ms_dock_kind(o); g_dock_kind[id] = dk_kind;
@@ -229,7 +230,7 @@ namespace
                     if (g_cfg.fleet_station_names != 0 && !g_station_off && !dock_parent(o, dpar)) { dpar = -1; station_fault(); }
                     log_line(STR("DOCKDIAG id=") + std::to_wstring(d.id) + STR(" name='") + d.dname + STR("' obj=") + d.oname +
                              STR(" alive=") + std::to_wstring(d.alive_ ? 1 : 0) + STR(" unreachable=") + std::to_wstring(d.unreach ? 1 : 0) +
-                             STR(" outer=") + d.outer + STR(" parent=") + std::to_wstring(dpar));
+                             STR(" outer=") + d.outer + STR(" parent=") + std::to_wstring(dpar) + STR(" listed=") + std::to_wstring(ms_dock_listed(o)));
                 }
             }
             if (dk != g_sig_dock_file)

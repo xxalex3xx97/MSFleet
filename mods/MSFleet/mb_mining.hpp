@@ -1100,6 +1100,7 @@ namespace
         mset(sid, m, STR("Dock full, undocking to try the next dock"), STR("Dock full, next dock"));
     }
 
+    int cargo_pct(UObject* ship, int& slots, int& fuel_s, int& other_s);   // defined below (cargo fill %)
     // WHAT: cargo sum of ores that have an unload dock (names = those ores); nodock = ores in cargo with no dock list.
     int64_t unload_pending(UObject* ship, const Config& c, std::wstring& names, std::wstring& nodock)
     {
@@ -1336,7 +1337,15 @@ namespace
         {
             std::wstring names, nodock;
             const int64_t now = unload_pending(ship, c, names, nodock);
-            const bool more = unload_chain_more(m.unl_prev, now);
+            // unload pass plan: dock_busy ignores this ship, so the ore just unloaded (its dock is free for us) never makes WAIT
+            std::map<int, long long> cg; std::map<int, std::vector<int>> dl; std::set<int> dn; std::vector<int> sk;
+            for (int i = 0; i < N_ORE; ++i) { std::wstring w; UObject* it = item_c(ORE_ITEM[i], w); cg[i] = alive(it) ? inv_total(ship, it) : 0; dl[i] = c.ore_docks[i]; }
+            const FlUnloadStep ps = fl_unload_next(cg, dl, [&](int d) { return dock_busy(d, sid); }, dn, sk, [&](int d) { return trip_dock_dist_m(ship, d); });
+            int kslots = 0, kfuel = 0, kother = 0;
+            const int kpct = cargo_pct(ship, kslots, kfuel, kother);
+            const bool keep = now > 0 && unload_leftover_keep(kpct, ps.k == FlUnloadStep::WAIT);
+            const bool more = !keep && unload_chain_more(m.unl_prev, now);
+            if (keep) mlog(sid, STR("Unload: leftover ") + names + STR("(") + std::to_wstring(kpct) + STR("% of cargo) kept, its docks are busy, back to mining"));
             {   // pool learning at the leg that unloads the ASSIGNED ore (items = snapshot amount minus remaining, secs since undock), once per trip; ore/dock from the undock snapshot
                 const auto pt = g_pl_trip.find(sid);
                 if (pt == g_pl_trip.end()) { if (!m.leave) pl_skip(sid, "no-assign"); }
@@ -1355,12 +1364,7 @@ namespace
             {
                 m.unl_prev = now;
                 mlog(sid, STR("Unload: undock before next dock, ore: ") + names);
-                {   // unload pass plan (log only): the pick (unload_pick/net_pick) already takes a free dock of any carried ore and waits when all are busy
-                    std::map<int, long long> cg; std::map<int, std::vector<int>> dl; std::set<int> dn; std::vector<int> sk;
-                    for (int i = 0; i < N_ORE; ++i) { std::wstring w; UObject* it = item_c(ORE_ITEM[i], w); cg[i] = alive(it) ? inv_total(ship, it) : 0; dl[i] = c.ore_docks[i]; }
-                    const FlUnloadStep ps = fl_unload_next(cg, dl, [&](int d) { return dock_busy(d, sid); }, dn, sk, [&](int d) { return trip_dock_dist_m(ship, d); });
-                    mlog(sid, STR("Unload pass: ") + (ps.k == FlUnloadStep::NEXT ? STR("next ") + widen(ORE_KEY[ps.ore]) + STR(" dock ") + std::to_wstring(ps.dock) : ps.k == FlUnloadStep::WAIT ? std::wstring(STR("all docks busy, waiting")) : std::wstring(STR("done"))) + (sk.empty() ? std::wstring() : STR(", skipped ") + std::to_wstring(sk.size())));
-                }
+                mlog(sid, STR("Unload pass: ") + (ps.k == FlUnloadStep::NEXT ? STR("next ") + widen(ORE_KEY[ps.ore]) + STR(" dock ") + std::to_wstring(ps.dock) : ps.k == FlUnloadStep::WAIT ? std::wstring(STR("all docks busy, waiting")) : std::wstring(STR("done"))) + (sk.empty() ? std::wstring() : STR(", skipped ") + std::to_wstring(sk.size())));
                 cancel_dock_job(ship, sid);
                 g_job_res.erase(sid);
                 const std::wstring r = job_start(sid, "undock", -1);
@@ -3289,12 +3293,11 @@ namespace
         MsFlight sfs;
         const bool sfs_ok = ms_flight_read(sid, FL_STATE, sfs) == 1;
         const bool trav = sfs_ok && (sfs.flags & FF_TRAVELLING) != 0;
-        const bool ap = sfs_ok && (sfs.flags & FF_AUTOPILOT) != 0;
         const bool dap = sfs_ok && (sfs.flags & FF_DOCK_AP) != 0;
         int32_t getter = -1;
         const int32_t drive = warp_drive(ship, &getter);   // getter read 0 or failed: the ITEM_WarpFuel cargo count is used (mb_dockjob.hpp)
         if (getter <= 0) log_line(STR("WARPFLIGHT ship=") + std::to_wstring(sid) + STR(" jump fuel getter=") + std::to_wstring(getter) + STR(" drive=") + std::to_wstring(drive));
-        return flight_warp_why(dist_m, c.warp_trip_km, ssys == dsys, w.ssec, w.dsec, ship_docked(ship), trav, ap || dap, player_flies(ship),
+        return flight_warp_why(dist_m, c.warp_trip_km, ssys == dsys, w.ssec, w.dsec, ship_docked(ship), trav, dap, player_flies(ship),
                                drive, dist_m / DOCK_CHUNK_M);
     }
 
@@ -3375,6 +3378,7 @@ namespace
         }
         chunk_hold_target(sid, dsys, lch);
         std::wstring e;
+        { std::wstring ae; set_autopilot(sid, false, ae); }
         if (!warp_send(sid, dsys, lch, lloc, false, e))
         {
             chunk_hold_target_clear(sid);
@@ -3413,8 +3417,7 @@ namespace
             m.dwait_total += dt;
             if (dwait_halt(m.dwait_total))   // longest dock wait of this trip (MINE_DWAIT_MAX_S): HALT, not an error
             {
-                net_leave_slot(sid); m.dwait = false; m.flee = false; m.flee_t = -1.0; g_flee_pick.erase(sid); g_park_pick.erase(sid);   // a flee that waited out: no flee left running
-                m.st = MS_HALT; mset(sid, m, STR("waited 15 min for a dock"));
+                net_leave_slot(sid); m.dwait = false; m.qpark = 0; g_job_res.erase(sid); mlog(sid, STR("Waited 15 min for a dock, queueing again in ") + std::to_wstring(g_cfg.dock_retry_seconds) + STR(" s")); m.st = MS_DLWAIT; m.dl_wait_t = dwait_requeue_start(MINE_DOCK_RETRY_WAIT_S, static_cast<double>(g_cfg.dock_retry_seconds)); mset(sid, m, STR("waiting to queue again"));
                 return;
             }
             const auto gi = g_net_ships.find(sid);
@@ -4815,6 +4818,7 @@ namespace
     // WHAT: cleaner start (command clean_on, plan stop_all + FS_CLEAN): the collect sweep plus sector rounds. Area from FleetClean.txt: any = start in the current sector, then the dirtiest ones; a sector id = go there, sweep it, done.
     std::wstring clean_cmd(int sid)
     {
+        if (!clean_grouped(sid)) return STR("error: cleaner not in a group (add it to a group first)");
         const std::wstring r = sweep_cmd(sid);
         if (!ok_res(r)) return r;
         MineSt& m = g_mine[sid];
@@ -4950,10 +4954,13 @@ namespace
                 }
                 continue;
             }
-            if (job_running(h)) continue;   // the holder's own dock job runs: let it finish
+            const bool job_on = job_running(h);   // the holder's own dock job runs: let it finish, unless it is stalled (below)
             UObject* ship = find_by_id(STR("DMSPlayerShipObject"), h);
             if (!alive(ship)) continue;
             const Config c = eff_cfg(h);
+            // stalled holder: no MS_HOLD clock and not moving (< 1 m/s). Released after dock_hold_limit, with or without a job running
+            const bool stalled = g_mine[h].st != MS_HOLD && c.dock_hold_limit > 0 && spd_get(h).v / g_raw_per_m < 1.0;
+            if (job_on && !stalled) continue;
             bool has_ore = false;
             for (int i = 0; i < N_ORE && !has_ore; ++i)
             {
@@ -4977,7 +4984,12 @@ namespace
             const HolderState st = net_holder_working(h) ? HS_WORKING : HS_PARKED;
             // dwell = docked time of a holding ship (MS_HOLD clock), not the dock job start (the flight counted as docked before)
             const double docked_s = g_mine[h].st == MS_HOLD ? net_hold_s(h) : g_now - d.occ_since;
-            if (!net_bad_holder(st, has_ore, d.full, static_cast<int>(d.queue.size()), docked_s)) continue;
+            if (!net_bad_holder(st, has_ore, d.full, static_cast<int>(d.queue.size()), docked_s, stalled ? static_cast<double>(c.dock_hold_limit) : 0.0)) continue;
+            if (stalled)
+            {
+                cancel_dock_job(ship, h);
+                log_line(STR("NET dock=") + std::to_wstring(d.id) + STR(" RELEASE stale holder=") + std::to_wstring(h));
+            }
             g_job_res.erase(h);
             const std::wstring ur = job_start(h, "undock", -1);
             if (undock_failed(ur))

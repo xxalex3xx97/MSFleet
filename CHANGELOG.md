@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.5 (2026-12-04)
+
+- **Attackers need a group.** Attackers, escorts, defenders, haulers and cleaners do not start until they are in a group. Start is refused with a message.
+- **Attacker warps.** A new attacker warps instead of flying after undock. The game autopilot no longer blocks warp.
+- **Recall on foot.** Recall works when you are on foot.
+- **Group header count.** The group header count matches the listed ships.
+- **Repair at refuel.** Repair at refuel works for every ship, not only attackers.
+- **Two-dock refuel.** Refuel with warp and deuterium at separate stations goes to the next fuel's dock instead of stalling.
+- **Dock-idle fixes.** Ghost dock clear, stale holder release, leftover <=10% keeps mining, max 2 miners per ore row. Removed docks no longer linger once MSCore exposes dock_listed (MSCore API 30, optional; no filter until then).
+
 ## 0.9.4 (2026-12-03)
 
 - **Fixed: low-fuel group.** A low-fuel group with a fuel the ship holds 0 of is now refuelled (fuel_group_low).

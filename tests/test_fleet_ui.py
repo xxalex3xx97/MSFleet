@@ -1101,6 +1101,18 @@ def check_mine_cfg():  # S4: mine_cfg.lua (INI, dock lists), Mine card bindings
     if "UI.SC.role_start(" not in ar or "FS.clean_go(cgo)" not in ar or "FS.escort_set(rsm)" not in ar or "tostring(id)" not in ar: pr.append("applyRole lacks role_start autostart")
     report("s4_role_autostart", pr)
 
+    # A6: group roles never start without a group
+    pr = []
+    rgt = read(os.path.join(SCR, "role_groups.lua"))
+    gtt = read(os.path.join(SCR, "group_tabs.lua"))
+    if "function fleet.group_missing(" not in stubs or "function fleet.ungrouped_role(" not in stubs: pr.append("stubs group_missing/ungrouped_role")
+    if "FS.group_missing(id, role)" not in ar: pr.append("applyRole autostart not gated")
+    if "FS.group_missing(ids[1], role)" not in ui or "K.ungroupedText(" not in ui: pr.append("fleet_ui gate/message")
+    if stubs.count('{ "grp", 0 }') < 3: pr.append("ROLE_FILES grp")
+    if rgt.count("grp = RG.lowId(g)") < 3: pr.append("RG.vals grp")
+    if "RG.add(groups(), S.rgSel[r], id); push(g)" not in gtt: pr.append("assign does not push")
+    report("a6_group_gate", pr)
+
     # bindings and names
     pr = []
     for pat in ('UI.bind_button(pg, "Btn_RlMAddDock", mineAddDock)', 'UI.bind_button(pg, "Btn_RlMDockStation", function() M.pickDockStation() end)', 'DK.by_station(docks, S.dockStation, stns)','tostring(S.dockStation)','pcall(FS.dock_stations)','"Other docks"','"No station found."','UI.bind_button(pg, "Btn_RlMDockDel_" .. i', 'if role == "Mine" then if not FS.mine_blocked() then mineDefault() end; return end',
@@ -2470,7 +2482,7 @@ def check_role_files():  # FleetAttack.txt / FleetDefend.txt written by the stub
     got, err = run_lua(ROLE_FILE_DRIVER, os.path.join(SCR, ""))
     if got is None: print("info role_files: lua.exe not found, run skipped")
     else:
-        want = ["A 7|hold|40|closest|0|hold|1|0|return|0|0|0|0;9|hold|40|closest|30|hold|1|0|return|0|0|0|0;", "D 7|ship:3|20|25|30|closest|1|hold|0;",
+        want = ["A 7|hold|40|closest|0|hold|1|0|return|0|0|0|0;9|hold|40|closest|30|hold|1|0|return|0|0|0|0;", "D 7|ship:3|20|25|30|closest|1|hold|0|0;",
                 "A2 9|hold|40|closest|30|hold|1|0|return|0|0|0|0;", "D2 "]
         if got[-4:] != want: pr.append("role files run: %r (%s)" % (got, err))
     report("role_files", pr)

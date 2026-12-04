@@ -22,6 +22,7 @@ inline int pl_port_cap(int kind_eff) { return kind_eff == 1 ? 8 : 2; }
 inline int pl_ports_eff(const PlRow& r, int detected) { const int cap = pl_port_cap(pl_kind_eff(r.kind, detected)); return r.ports > 0 ? (std::min)(r.ports, cap) : cap; }
 inline int pl_belt_eff(int belt) { return (belt == 60 || belt == 120 || belt == 180) ? belt : 180; }
 inline int pl_max(const PlRow& r, int detected) { return pl_ports_eff(r, detected) * pl_belt_eff(r.belt); }
+constexpr int PL_MAX_SHIPS_PER_ROW = 2;   // Auto rows take at most 2 ships; surplus goes to another Auto row of the same ore, idle only when all have 2
 // WHAT: default row of an ore dock with no stored pool row: rate 0, Auto on, kind auto-detect, ports 0 (kind default), belt 180. Lua twin: mine_cfg.lua M.POOL_DEFAULT (tests keep them equal).
 inline PlRow pl_default_row(const std::string& ore, int dock) { PlRow r; r.ore = ore; r.dock = dock; r.rate = 0; r.autom = 1; r.kind = 0; r.ports = 0; r.belt = 180; return r; }
 inline bool pl_active(const PlRow& r) { return r.autom != 0 || r.rate > 0; }
@@ -121,6 +122,14 @@ inline PlOut pl_plan(const std::vector<PlRow>& rows, const std::vector<int>& det
     std::vector<int> pool;
     for (int i = 0; i < N; ++i) { if (isact(ships[i].prev) && okr(i, ships[i].prev)) { asg[i] = ships[i].prev; ++cnt[ships[i].prev]; } else pool.push_back(i); }
     auto sumof = [&](int r) { double s = 0; for (int i = 0; i < N; ++i) if (asg[i] == r) s += ships[i].y[r]; return s; };
+    for (int a : autos) {   // cap: release surplus (lowest y first, never pin/jolly) back to the pool
+        while (cnt[a] > PL_MAX_SHIPS_PER_ROW) {
+            int lo = -1;
+            for (int i = 0; i < N; ++i) if (asg[i] == a && !ships[i].pin && !ships[i].jolly && (lo < 0 || ships[i].y[a] < ships[lo].y[a])) lo = i;
+            if (lo < 0) break;
+            asg[lo] = -1; --cnt[a]; released[lo] = true; pool.push_back(lo);
+        }
+    }
     auto takepool = [&](int r) {
         int best = -1;   // best ship of the pool that may serve row r (highest y)
         for (size_t j = 0; j < pool.size(); ++j) if (okr(pool[j], r) && (best < 0 || ships[pool[j]].y[r] > ships[pool[best]].y[r])) best = static_cast<int>(j);
@@ -166,6 +175,7 @@ inline PlOut pl_plan(const std::vector<PlRow>& rows, const std::vector<int>& det
         double best = 0;
         for (int a : autos) {
             if (dead[a]) continue;
+            if (cnt[a] >= PL_MAX_SHIPS_PER_ROW) continue;
             if (sumof(a) >= pl_max(rows[a], det(a))) continue;
             const double fill = static_cast<double>(cnt[a]) / (std::max)(1, pl_max(rows[a], det(a)));
             if (pick < 0 || fill < best) { pick = a; best = fill; }
@@ -197,7 +207,9 @@ inline int pl_next_row(int mode, const std::vector<PlRow>& rows, const std::vect
     std::vector<int> el;
     for (int r = 0; r < R; ++r) {
         const bool allowed = s.ok.empty() || (r < static_cast<int>(s.ok.size()) && s.ok[r]);
-        if (rows[r].ore == rows[prev].ore && rows[r].autom == 1 && allowed) el.push_back(r);
+        int n = 0;
+        for (const PlShip& o : ships) if (o.sid != s.sid && o.prev == r) ++n;
+        if (rows[r].ore == rows[prev].ore && rows[r].autom == 1 && allowed && (r == prev || n < PL_MAX_SHIPS_PER_ROW)) el.push_back(r);
     }
     if (el.size() < 2) return prev;
     if (mode == PM_MANUAL) {
@@ -268,6 +280,7 @@ inline int pl_jolly_row(const std::vector<PlRow>& rows, const std::vector<int>& 
     for (int r = 0; r < R; ++r) {
         if (!cand(r) || rows[r].autom != 1) continue;
         const double u = sup(r, n);
+        if (n >= PL_MAX_SHIPS_PER_ROW) continue;
         if (pick < 0 || u < best_sup || (u == best_sup && n < best_n)) { pick = r; best_sup = u; best_n = n; }
     }
     return (pick >= 0 && best_sup < cur_sup) ? pick : s.prev;

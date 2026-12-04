@@ -110,14 +110,29 @@ namespace
         if (nd <= 0) return STR("error: no dock configured");
         return act_dock_to(sid, "dock_to:" + std::to_string(nd), seq);
     }
+    // player_sector_id: sector of the piloted ship; on foot, the sector of the DMSPlayerObject chunk (system = fallback_sys when MSCore cannot read it). UNVERIFIED mapping: logged.
+    int player_sector_id(int fallback_sys)
+    {
+        UObject* pship = find_by_id(STR("DMSPlayerShipObject"), current_ship_id());
+        if (alive(pship)) { const int s = cur_sector_id(pship); if (s > 0) return s; }
+        UObject* po = first_of(STR("DMSPlayerObject"));
+        if (!alive(po)) return 0;
+        int64_t ch[3] = {0, 0, 0};
+        if (!get_chunk(po, ch) && !sec_axes(po, STR("CurrentChunk"), ch)) { log_line(STR("RECALL on foot: player object has no chunk")); return 0; }
+        int sys = sys_id(po);
+        if (sys <= 0) sys = fallback_sys;   // ponytail: assumes player is in the recalled ship's system
+        const std::vector<SecInfo> secs = sectors_read();
+        const SecInfo* s = sector_of(secs, sys, ch);
+        log_line(STR("RECALL on foot: chunk=") + trio_text(ch) + STR(" sys=") + std::to_wstring(sys) + STR(" sector=") + std::to_wstring(s ? s->id : 0));
+        return s ? s->id : 0;
+    }
     // act_recall = Recall (one ship): stop came first (plan). Undock if docked (waiting = warp follows via g_wr_wait); warp to the player's sector
     //   (warp_real_cmd undocks by itself); already there = no warp. The best-effort dock after it settles is in actions_tick (mb_actions.hpp).
     std::wstring act_recall(int sid, int seq)
     {
         UObject* ship = find_by_id(STR("DMSPlayerShipObject"), sid);
         if (!alive(ship)) return STR("error: ship not found");
-        UObject* pship = find_by_id(STR("DMSPlayerShipObject"), current_ship_id());
-        const int target = alive(pship) ? cur_sector_id(pship) : 0;
+        const int target = player_sector_id(sys_id(ship));
         if (target <= 0) return STR("error: player sector unknown");
         g_dock_pick.erase(sid); g_park_pick.erase(sid); g_dock_plain.erase(sid);
         const bool same = cur_sector_id(ship) == target;
@@ -413,6 +428,7 @@ namespace
             set_last_step(STR("haul_tick")); haul_tick(step);
             set_last_step(STR("actions_tick")); actions_tick(step);
             set_last_step(STR("autostart_tick")); autostart_tick(step);
+            set_last_step(STR("repair_all_tick")); repair_all_tick(step);
             set_last_step(STR("registry_frame"));   // rock registry (mb_registry.hpp): one updater per 0.25 s
             registry_frame();
             set_last_step(STR("station_destroy_tick"));

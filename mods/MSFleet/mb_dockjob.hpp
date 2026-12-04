@@ -70,7 +70,7 @@ namespace
         {
             const std::string next = pend->second;
             g_dock_after_undock.erase(pend);
-            if (!ok_res(res)) return;
+            if (!ok_res(res)) { g_job_res[j.sid] = res; return; }   // failed undock: its result is kept, not lost
             const std::wstring r = job_start_run(j.sid, next, j.seq);
             if (r == STR("waiting")) g_job_res.erase(j.sid);   // dock job running: its result comes later
             else g_job_res[j.sid] = r;
@@ -148,6 +148,16 @@ namespace
                 set_autopilot(j.sid, false, err);
                 if (!dock_leg_start(ship, STR("test cmd: "), err) || !skip_to(ship, j.new_index, err)) log_line(STR("undock stall retry failed: ") + err);
             }
+        }
+        // ghost: Dock object gone and the exit timer is 0 after the dwell -> undocked, do not wait for the timeout
+        if (undock_ghost_clear(alive(dock_obj), exit_t, j.t))
+        {
+            std::wstring err;
+            set_autopilot(j.sid, false, err);
+            zero_all_dual(ship);
+            log_line(STR("GHOST undock: ship ") + std::to_wstring(j.sid) + STR(" Dock null for ") + std::to_wstring(static_cast<int>(j.t)) + STR(" s, treated as undocked"));
+            job_finish(i, STR("ok undocked"));
+            return true;
         }
         // 4. timeout
         if (j.t >= MV_UNDOCK_TIMEOUT_S)
@@ -237,7 +247,7 @@ namespace
             int32_t did = 0;
             get_int_prop(s, STR("DockID"), did);
             UObject* d = get_obj_prop(s, STR("Dock"));
-            if (did == dk || (alive(d) && obj_id(d) == dk)) return true;
+            if (alive(d) && (did == dk || obj_id(d) == dk)) return true;   // DockID counts only with a live Dock object
         }
         return false;
     }
@@ -405,8 +415,13 @@ namespace
             if (probed.insert(sid).second)
                 log_line(STR("PROBE ledger/Dock mismatch: ship ") + std::to_wstring(sid) + STR(" ledger says dock ") + std::to_wstring(at) + STR(", Dock property null"));
         }
+        if (at > 0 && alive(ship) && !alive(get_obj_prop(ship, STR("Dock"))) && !alive(find_by_id(STR("Dock"), at)))
+        {
+            log_line(STR("GHOST dock: ship ") + std::to_wstring(sid) + STR(" ledger dock ") + std::to_wstring(at) + STR(" no longer exists, skipping undock first"));
+            return STR("");
+        }
         if (!dock_undock_first(at, target)) return STR("");
-        { const std::vector<int> pk = eff_cfg(sid).park_docks; if (std::find(pk.begin(), pk.end(), at) == pk.end()) net_release_ship(g_net_docks, g_net_ships, sid); }   // the pick's reservation and queue place go (a parking dock keeps them)
+        { const std::vector<int> pk = eff_cfg(sid).park_docks; if (alive(find_by_id(STR("Dock"), at)) && std::find(pk.begin(), pk.end(), at) == pk.end()) net_release_ship(g_net_docks, g_net_ships, sid); }   // the pick's reservation and queue place go (a parking dock keeps them; a dead dock is not released here)
         tlog(STR("undock first: ship ") + std::to_wstring(sid) + STR(" docked at ") + std::to_wstring(at) + STR(", target ") + std::to_wstring(target));
         g_dock_after_undock[sid] = cmd;
         const std::wstring r = job_start_run(sid, "undock", seq);
@@ -560,7 +575,8 @@ namespace
                 Config nc = c;   // need = settings only; tags never switch a fuel on
                 if (!dock_offers_fuel(c, g_dock_tags, 1, nveto)) nc.fuel[1].on = 0;   // warp nobody serves never gates the dock choice
                 const int need = fuel_need_mask(nc, hv);
-                cands = refuel_by_fuel(cands, g_dock_tags, need);
+                const int pk1 = fuel_pick_bit(cands, g_dock_tags, need);
+                cands = refuel_by_fuel(cands, g_dock_tags, pk1 ? pk1 : need);
                 if (cands.empty()) { tlog(STR("no refuel dock offers the needed fuel mask=") + std::to_wstring(need)); return STR("error: no refuel dock offers the needed fuel"); }
             }
             if (cands.empty()) return why == STR("no dock configured") ? why : STR("error: ") + why;

@@ -2241,13 +2241,14 @@ local function applyRole(ids, role, vals)
     local okd, sdoc = pcall(UI.SC.read)
     local d, cgo, rsm = (okd and sdoc) or UI.SC.empty(), {}, {}
     for _, id in ipairs(ids) do
-      local act = UI.SC.role_start(d, role, tostring(id))
+      local act = (not FS.group_missing(id, role)) and UI.SC.role_start(d, role, tostring(id)) or nil
       if act == "clean" then cgo[#cgo + 1] = id elseif act == "resume" then rsm[#rsm + 1] = id end
     end
     if #cgo > 0 then FS.clean_go(cgo) end
     if #rsm > 0 then FS.escort_set(rsm) end
   end
-  S.msg = "Role " .. rname(tostring(role)) .. " sent" .. ((role ~= "Escort" and left > 0) and (", removed from escort group" .. (left > 1 and "s" or "")) or "")
+  local nogrp = FS.group_missing(ids[1], role)
+  S.msg = "Role " .. rname(tostring(role)) .. " sent" .. ((role ~= "Escort" and left > 0) and (", removed from escort group" .. (left > 1 and "s" or "")) or "") .. (nogrp and ", add it to a group to start" or "")
   M.repaint()
   return true
 end
@@ -2290,9 +2291,14 @@ function M.bind()
     for _, id in ipairs(ids) do if tostring(id) ~= p then return false end end
     return true
   end
+  K.GROUP_TAB = { Attack = "Attackers", Defend = "Defenders", Clean = "Cleaners", Haul = "Haulers", Escort = "Escort" }
+  function K.ungroupedText(role) return "Add the " .. (K.RNAME[role] or role):lower() .. " to a group first (" .. K.GROUP_TAB[role] .. " tab)" end
   act(pb, "Btn_FlStart", function(ids)
     if K.onlyPiloted(ids) then hint(K.PILOT_TEXT); S.pilotMsgAt = os.clock(); return end
-    FS.start(ids)
+    local go, bad, why = {}, 0, nil
+    for _, id in ipairs(ids) do local ur = FS.ungrouped_role(id); if ur then bad = bad + 1; why = why or ur else go[#go + 1] = id end end
+    if bad > 0 then hint(K.ungroupedText(why)) end
+    if #go > 0 then FS.start(go) end
   end)
   act(pb, "Btn_FlUndock", FS.undock)
   act(pb, "Btn_FlRefuel", FS.refuel)
@@ -2483,7 +2489,6 @@ function M.bind()
         c = { at = os.clock(), rg = okg and rg or {}, dg = DGm.read() }; K.gsetsC = c
       end
       local gsets, LET = {}, { Attack = "A", Defend = "D", Haul = "H" }
-      for r, L in pairs(LET) do gsets[L] = RGm.new(r).set end
       local ri = RGm.groupOf(c.rg, id)
       if ri and LET[c.rg[ri].role] then gsets[LET[c.rg[ri].role]] = c.rg[ri].set end
       gsets.E = { flee = gi and gs[gi].flee or 30, dist = gi and gs[gi].dist or M.ESC_DIST_DEF, stance = gi and gs[gi].stance or "stay", lite = gi and gs[gi].lite or 2 }

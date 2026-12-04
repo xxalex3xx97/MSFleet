@@ -107,7 +107,7 @@ namespace
 
     // WHAT: enabled fuels still below their amount (unreadable item = short). txt = "hydrogen 46/300" of the short ones.
     // WHY: an escort refuel holds the ship at the dock until this is false (mining hold rule: have < amount), not until the low threshold.
-    bool esc_fuel_short(int sid, UObject* ship, std::wstring& txt)
+    bool esc_fuel_short(int sid, UObject* ship, std::wstring& txt, int* mask = nullptr)
     {
         const Config c = eff_cfg(sid);
         bool any = false;
@@ -122,6 +122,7 @@ namespace
             if (any) txt += STR(", ");
             txt += widen(FUEL_KEY[i]) + STR(" ") + i64w(have) + STR("/") + std::to_wstring(c.fuel[i].amount);
             any = true;
+            if (mask) *mask |= FUEL_BIT[i];
         }
         return any;
     }
@@ -198,6 +199,18 @@ namespace
         if (act == 1) { std::wstring rerr; ms_ship_repair(sid, need > 0 ? need : 1, true, rerr); r.t = now; ++r.tries; }
         txt = STR("refuelling: repairing hull at dock");
         return true;
+    }
+    // WHAT: repair-on-refuel sweep for EVERY role (1 s pass): docked, not piloted ships at a refuel dock get dock_repair_step.
+    // WHY: dock_repair_step only ran inside the escort/attack job paths; a plain docked miner or idle ship never got repaired.
+    double g_rep_sweep_t = 0.0;
+    void repair_all_tick(double dt)
+    {
+        g_rep_sweep_t += dt;
+        if (g_rep_sweep_t < 1.0) return;
+        g_rep_sweep_t = 0.0;
+        std::vector<UObject*> ships;
+        if (!find_all_seh(STR("DMSPlayerShipObject"), ships)) return;
+        for (UObject* s : ships) { if (!alive(s)) continue; const int sid = obj_id(s); if (sid <= 0 || is_piloted(sid)) continue; std::wstring t; dock_repair_step(sid, s, t); }
     }
     // WHAT: role-agnostic "ship has a job" hook. Docked ship: refuel first when auto_rule says dock_refuel (existing thresholds), then undock, then READY.
     //       txt = status text for the UI (note prefixes refuelling / undocking / blocked are read by esc_write_state). Piloted ship: never touched.

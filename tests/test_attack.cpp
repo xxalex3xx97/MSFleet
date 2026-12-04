@@ -309,6 +309,7 @@ int main()
         CHECK(v[0].id == 12); CHECK(v[0].search == "center"); NEAR(v[0].km, 50, 1e-9);
         CHECK(v[0].pick == 3); CHECK(v[0].flee == 40); CHECK(v[0].idle == 1); CHECK(!v[0].big);
         // defaults
+        CHECK(!atk_has_group(0)); CHECK(atk_has_group(42361));
         CHECK(atk_parse_attack("7", v));
         CHECK(v[0].id == 7); CHECK(v[0].search == "whole"); NEAR(v[0].km, 30, 1e-9); CHECK(v[0].pick == 0);
         CHECK(v[0].flee == 30); CHECK(v[0].idle == 0); CHECK(v[0].big);
@@ -377,6 +378,10 @@ int main()
         CHECK(atk_parse_defend("30", v));
         CHECK(v[0].anchor_kind == 0);
         CHECK(!atk_parse_defend("bad|none", v));
+        CHECK(atk_parse_defend("40|none|15|25|30|closest|1|hold|0|77\n", v));
+        CHECK(v[0].grp == 77);
+        CHECK(atk_parse_defend("41|none", v));
+        CHECK(!atk_has_group(v[0].grp));
     }
 
     // glue helpers

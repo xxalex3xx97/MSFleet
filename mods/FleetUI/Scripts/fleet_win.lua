@@ -969,6 +969,7 @@ local api = { popupFlow = popupFlow, w = w, setVis = setVis, setText = setText, 
   end,
   itemIconOn = itemIconOn,
   subReg = SW.register, subOpen = SW.open, subClose = SW.close, subAvail = SW.avail, subPending = SW.pending, subWant = SW.want, mainOpen = function() return M.isOpen() end, subFind = SW.find, subShown = SW.isShown, subScale = SW.scale }
+UI.init(api)   -- this file's own ui_core copy (sector list rows use UI.cell): without it api is nil and the selector click errors
 local okF, F = pcall(dofile, SRC .. "fleet_ui.lua")
 if okF and type(F) == "table" then
   FLEET = F
