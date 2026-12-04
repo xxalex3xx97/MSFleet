@@ -122,6 +122,7 @@ namespace
             if (a.wait_dock)
             {   // queued refuel: re-send every dock_retry_seconds until the dock is free; the pause stays until then
                 if (a.t >= ACT_MAX_S) { net_leave_slot(sid); reason_push(sid, a.act, "error: Took too long, gave up"); act_restore(sid, a.prev); it = g_act.erase(it); continue; }
+                wait_float(sid, dt);   // never hover in front of the busy dock
                 a.acc += dt;
                 if (a.acc < static_cast<double>(g_cfg.dock_retry_seconds)) { ++it; continue; }
                 a.acc = 0.0;

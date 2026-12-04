@@ -3187,6 +3187,22 @@ namespace
         return float_flight(ship, sid, gi->second.waits_dock, m, dt);
     }
 
+    // WHAT: attacker/escort/hauler queued for a busy dock (net waits_dock) floats at the float point, never hovers in front of the dock. Call every tick from the waiting sites; no-op for miners (mine_step does it) and while a job runs.
+    std::map<int, MineSt> g_wait_float;
+    void wait_float(int sid, double dt)
+    {
+        const auto mi = g_mine.find(sid);
+        const auto gi = g_net_ships.find(sid);
+        if (mi != g_mine.end() && mi->second.run) return;
+        if (gi == g_net_ships.end() || gi->second.waits_dock == 0) { g_wait_float.erase(sid); return; }
+        if (job_running(sid)) return;
+        UObject* ship = find_by_id(STR("DMSPlayerShipObject"), sid);
+        if (!ship) return;
+        const bool first = !g_wait_float.count(sid);
+        if (first) log_line(STR("WAITFLOAT ship=") + std::to_wstring(sid) + STR(" dock=") + std::to_wstring(gi->second.waits_dock) + STR(" -> float"));
+        float_flight(ship, sid, gi->second.waits_dock, g_wait_float[sid], dt);
+    }
+
     constexpr double WARP_TRIP_STANDOFF_M = 300.0;   // a far dock trip warps to this distance from the dock
 
     // WHAT: far dock trip (dock job stage 2, once per job): a ship more than warp_trip_km from its dock warps to 300 m out from the dock when it has warp fuel. Else it keeps flying. Returns true when the teleport was sent.

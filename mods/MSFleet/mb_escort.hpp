@@ -850,6 +850,7 @@ namespace
                 if (fl_retreat_log_due(again, s.ret_last, rr)) log_line(std::wstring(again ? STR("ESCORT retreat retry ship=") : STR("ESCORT retreat ship=")) + std::to_wstring(sid) + STR(" dock_refuel -> ") + rr);
                 s.ret_last = rr;
             }
+            if (!settled) wait_float(sid, dt);   // refuel dock busy: float, never hover in front of it
             esc_note(sid, s, STR("retreating: docking"));
             return;
         }

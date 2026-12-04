@@ -1258,6 +1258,7 @@ namespace
                         }
                     }
                 }
+                if (!docked) wait_float(sid, dt);   // dock busy: float away from the dock approach, not in front of it
                 s.m_text = s.m_dk_text;
                 atk_note(sid, s, widen(s.m_dk_text));
                 return;
