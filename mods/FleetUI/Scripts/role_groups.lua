@@ -92,13 +92,13 @@ function RG.ofRole(groups, role)
 end
 
 -- row text: "Group n: <target text>, k ships". secs = Sectors list (sector ids, "sector:<id>" allowed); stations = { {id,name} } for "station:<id>"
-function RG.label(i, g, secs, stations)
+function RG.label(i, g, secs, stations, cnt)
   local t = tostring(g.target)
   local sid = t:match("^sector:(.+)$") or t
   for _, s in ipairs(secs or {}) do if s.id == sid then t = s.name .. " (" .. sid .. ")" end end
   local stid = t:match("^station:(%d+)")
   if stid then for _, st in ipairs(stations or {}) do if tostring(st.id) == stid then t = st.name end end end
-  local n = #g.ids
+  local n = cnt or #g.ids
   if g.role == "Haul" then return string.format("Convoy %d: route %s, %d %s", i, tostring(g.set.rid), n, n == 1 and "ship" or "ships") end
   return string.format("Group %d: %s, %d %s", i, t, n, n == 1 and "ship" or "ships")
 end
@@ -113,9 +113,9 @@ function RG.vals(g)
     local sec = tostring(g.target):match("^%d+$") ~= nil   -- numeric target = sector mission (always warps)
     return { search = g.target, searchKm = s.km, pick = s.pick, flee = flee, idle = s.idle, warp = (sec and 1 or s.warp), mission = sec and 1 or 0, after = "return", coop = (s.coop == 1 or s.coop == true) and 1 or 0, emer = (s.emer == 1 or s.emer == true) and 1 or 0, grp = RG.lowId(g) }
   end
-  if g.role == "Defend" then return { anchor = g.target, R = s.R, giveup = s.giveup, flee = flee, pick = s.pick, ["return"] = s.ret, loiter = s.loiter, lkm = s.lkm } end
+  if g.role == "Defend" then return { anchor = g.target, R = s.R, giveup = s.giveup, flee = flee, pick = s.pick, ["return"] = s.ret, loiter = s.loiter, lkm = s.lkm, grp = RG.lowId(g) } end
   if g.role == "Haul" then return { route = s.rid, spacing = s.sp } end
-  return { area = g.target, kinds = ((s.ores == 0) and 0 or 1) + ((s.shards == 0) and 0 or 2) + ((s.cores == 0) and 0 or 4) }
+  return { area = g.target, kinds = ((s.ores == 0) and 0 or 1) + ((s.shards == 0) and 0 or 2) + ((s.cores == 0) and 0 or 4), grp = RG.lowId(g) }
 end
 
 return RG

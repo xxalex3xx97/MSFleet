@@ -703,12 +703,29 @@ function fleet.rgroups_save(groups)
   local ok, e = pcall(function() return atomic_write("FleetRoleGroups.txt", dofile(SRC .. "role_groups.lua").serialize(groups)) end)
   return ok and e ~= false
 end
+function fleet.in_group(id)
+  id = tostring(id)
+  for _, g in ipairs(fleet.rgroups_load() or {}) do for _, x in ipairs(g.ids) do if x == id then return true end end end
+  return false
+end
+function fleet.attacker_ungrouped(id) return fleet.roles_load()[tostring(id)] == "Attack" and not fleet.in_group(id) end
+-- true when role needs a group (Attack/Defend/Clean/Haul = FleetRoleGroups.txt, Escort = FleetEscort.txt groups) and ship id is in none
+function fleet.group_missing(id, role)
+  id = tostring(id)
+  if role == "Attack" or role == "Defend" or role == "Clean" or role == "Haul" then return not fleet.in_group(id) end
+  if role == "Escort" then
+    for _, g in ipairs(fleet.escort_load_groups() or {}) do for _, x in ipairs(g.ids or {}) do if tostring(x) == id then return false end end end
+    return true
+  end
+  return false
+end
+function fleet.ungrouped_role(id) local r = fleet.roles_load()[tostring(id)]; return fleet.group_missing(id, r) and r or nil end
 
 -- FleetAttack.txt / FleetDefend.txt: one row per ship, columns {value key, default}. set merges only the keys present in v (km stay km), then un-pauses like escort
 local ROLE_FILES = {
   attack = { "FleetAttack.txt", { { "search", "current" }, { "searchKm", 30 }, { "pick", "closest" }, { "flee", 30 }, { "idle", "hold" }, { "big", 1 }, { "mission", 0 }, { "after", "return" }, { "warp", 0 }, { "coop", 0 }, { "emer", 0 }, { "grp", 0 } } },
-  defend = { "FleetDefend.txt", { { "anchor", "none" }, { "R", 15 }, { "giveup", 25 }, { "flee", 30 }, { "pick", "closest" }, { "return", 0 }, { "loiter", "hold" }, { "lkm", 0 } } },
-  clean = { "FleetClean.txt", { { "area", "any" }, { "kinds", 7 } } },
+  defend = { "FleetDefend.txt", { { "anchor", "none" }, { "R", 15 }, { "giveup", 25 }, { "flee", 30 }, { "pick", "closest" }, { "return", 0 }, { "loiter", "hold" }, { "lkm", 0 }, { "grp", 0 } } },
+  clean = { "FleetClean.txt", { { "area", "any" }, { "kinds", 7 }, { "grp", 0 } } },
 }
 local function role_rows(spec)
   local rows = {}
