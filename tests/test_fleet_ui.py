@@ -2482,7 +2482,7 @@ def check_role_files():  # FleetAttack.txt / FleetDefend.txt written by the stub
     got, err = run_lua(ROLE_FILE_DRIVER, os.path.join(SCR, ""))
     if got is None: print("info role_files: lua.exe not found, run skipped")
     else:
-        want = ["A 7|hold|40|closest|0|hold|1|0|return|0|0|0|0;9|hold|40|closest|30|hold|1|0|return|0|0|0|0;", "D 7|ship:3|20|25|30|closest|1|hold|0;",
+        want = ["A 7|hold|40|closest|0|hold|1|0|return|0|0|0|0;9|hold|40|closest|30|hold|1|0|return|0|0|0|0;", "D 7|ship:3|20|25|30|closest|1|hold|0|0;",
                 "A2 9|hold|40|closest|30|hold|1|0|return|0|0|0|0;", "D2 "]
         if got[-4:] != want: pr.append("role files run: %r (%s)" % (got, err))
     report("role_files", pr)
