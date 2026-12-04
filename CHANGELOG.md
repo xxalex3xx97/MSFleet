@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.6 (2026-12-04)
+
+- **Fixed: picked dock.** A ship sent to a specific (picked) dock no longer fails with "no ore lists this dock".
+
 ## 0.9.5 (2026-12-04)
 
 - **Attackers need a group.** Attackers, escorts, defenders, haulers and cleaners do not start until they are in a group. Start is refused with a message.
