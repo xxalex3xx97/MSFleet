@@ -624,7 +624,7 @@ namespace
             { const std::wstring u = undock_first(sid, ship, v.dock, cmd, seq); if (!u.empty()) return u; }
             if (v.k == NetVerdict::WAIT) { tlog(STR("unload dock busy, ship ") + std::to_wstring(sid) + STR(" waits")); return STR("waiting dock"); }
             dk = v.dock;
-            if (unl.empty() && unlm.empty() && !use_near && !g_flee_pick.count(sid) && !g_park_pick.count(sid) && !g_dock_plain.count(sid)) return STR("error: no ore lists this dock");
+            if (unl.empty() && unlm.empty() && !use_near && fixed == 0 && !g_flee_pick.count(sid) && !g_park_pick.count(sid) && !g_dock_plain.count(sid)) return STR("error: no ore lists this dock");
         }
         // 4b. checks dock_order_issue would fail on: a job that would fail must not warp
         if (!int_array(ship, STR("OrderIDs"))) return STR("error: OrderIDs unreadable");
