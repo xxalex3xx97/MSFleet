@@ -2966,19 +2966,20 @@ namespace
     // WHAT: the dock's line is set on its first slot: direction from the dock toward this ship (+X when the ship is in another system), turned by net_line_dir_fix.
     // WHAT: close in the same system (sweep_fly_back) = point flight (approach_rock with PtTarget); else warp_send. Holding = zero_all, hold_ph 2.
     // WHY: waiting ships keep out of the dock; the grant (st_trip) takes them from the slot. A docked ship is not a waiter (no slot).
-    bool slot_flight(UObject* ship, int sid, MineSt& m, double dt)
+    // WHAT: ship sid floats at the float point (net_float_point) away from every dock approach corridor of dock d: real warp or point flight, then hold. Shared by every waiter (busy dock, flee).
+    // WHY: a waiter must never hover in front of a dock; s = the ship's NetShip (a ship without one uses a local slot 1).
+    bool float_flight(UObject* ship, int sid, int d, MineSt& m, double dt)
     {
-        const auto gi = g_net_ships.find(sid);
-        if (gi == g_net_ships.end() || gi->second.waits_dock == 0) return true;
         if (ship_docked(ship)) return true;
-        NetShip& s = gi->second;
-        const int d = s.waits_dock;
+        const auto gi = g_net_ships.find(sid);
+        NetShip tmp_s;
+        NetShip& s = gi != g_net_ships.end() ? gi->second : tmp_s;
         const auto pi = g_net_dockpos.find(d);
         const auto di = g_net_docks.find(d);
         if (pi == g_net_dockpos.end() || !pi->second.known || di == g_net_docks.end()) return false;
         DockPos& dp = pi->second;
         NetDock& nd = di->second;
-        if (s.slot == 0) s.slot = net_slot_assign(nd, sid);
+        if (s.slot == 0) s.slot = gi != g_net_ships.end() ? net_slot_assign(nd, sid) : 1;
         const int sys = sys_id(ship);
         int64_t ch[3] = {0, 0, 0};
         double loc[3] = {0, 0, 0};
@@ -2986,7 +2987,7 @@ namespace
         const bool same = readable && sys == dp.sys;
         double dk[3];
         dock_abs_m(dp.ch, dp.loc, dk);
-        if (m.flee && !m.hold_pt_ok)   // a flee's hold point: once per flee, outside the station, out from the station origin (or the dock)
+        if (!m.hold_pt_ok)   // the float point: once per wait/flee, outside the station, out from the station origin (or the dock)
         {
             std::vector<double> od;   // other docks of this system: distance (m) from dock d
             for (const auto& kv : g_net_dockpos)
@@ -3004,7 +3005,6 @@ namespace
             int64_t och[3] = {dp.ch[0], dp.ch[1], dp.ch[2]};
             double oloc[3] = {dp.loc[0], dp.loc[1], dp.loc[2]};
             if (ook) { std::copy(sch, sch + 3, och); std::copy(sloc, sloc + 3, oloc); }
-            const double hd = flee_hold_dist_m(ext, od) + (s.slot - 1) * NET_SLOT_STEP_M;
             double dir[3] = {1.0, 0.0, 0.0};   // other system or unreadable ship: +X
             if (same)
             {
@@ -3015,8 +3015,9 @@ namespace
                 const double len = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
                 if (len > 0.0) for (int i = 0; i < 3; ++i) dir[i] = v[i] / len;
             }
-            double off[3];
-            for (int i = 0; i < 3; ++i) off[i] = dir[i] * hd;
+            const std::array<double, 3> fp = net_float_point(ext, od, dir, s.slot);
+            const double off[3] = {fp[0], fp[1], fp[2]};
+            const double hd = std::sqrt(off[0] * off[0] + off[1] * off[1] + off[2] * off[2]);
             dock_add_m(och, oloc, off, m.hold_ch, m.hold_loc);
             m.hold_pt_ok = true;
             log_line(STR("FLEE hold station=") + std::to_wstring(spid) + STR(" extent_m=") + std::to_wstring(ext) + STR(" blocks=") + std::to_wstring(nblk) +
@@ -3052,15 +3053,11 @@ namespace
             for (int i = 0; i < 3; ++i) dp.dir[i] = dir[i];
             dp.dir_known = true;
         }
-        const std::wstring slot_no = std::to_wstring(s.slot);
         const std::wstring dname = widen(net_dock_label(d));
         const std::wstring who = widen(net_ship_label(sid));
         // the hold target: the flee's hold point (m.hold_ch / m.hold_loc); a dock wait uses its slot on the dock line
         auto target_of = [&](int64_t tch[3], double tch_loc[3]) {
-            if (m.flee) { std::copy(m.hold_ch, m.hold_ch + 3, tch); std::copy(m.hold_loc, m.hold_loc + 3, tch_loc); return; }
-            double off[3];
-            net_slot_pos(dp.dir, s.slot, off);
-            dock_add_m(dp.ch, dp.loc, off, tch, tch_loc);
+            std::copy(m.hold_ch, m.hold_ch + 3, tch); std::copy(m.hold_loc, m.hold_loc + 3, tch_loc);
         };
         // same system and within DOCK_SLOT_ARRIVE_M of the target
         auto at_target = [&]() -> bool {
@@ -3076,31 +3073,21 @@ namespace
         if (m.hold_ph == 2) return true;   // holding
         if (m.hold_ph == 1)
         {
-            if (m.flee && m.hold_warp && warp_real_running(sid)) return true;   // a flee's real warp runs: no timers, no move job
+            if (m.hold_warp && warp_real_running(sid)) return true;   // a real warp runs: no timers, no move job
             m.hold_t += dt;
             if (m.hold_warp)
             {
                 if (at_target()) { slot_arrive(ship, sid, m, s, d); return true; }
-                if (m.flee)   // real warp over and not at the hold point: fly the rest
-                {
-                    m.hold_fly_only = true; m.hold_ph = 0; m.hold_t = 0.0; s.phase = 0;
-                    log_line(STR("FLEE hold real warp ended short ship=") + std::to_wstring(sid) + STR(", flying the rest"));
-                    return true;
-                }
-                if (m.hold_t < DOCK_SLOT_WARP_WAIT_S) return true;
-                m.hold_ph = 0; m.hold_t = DOCK_SLOT_RETRY_S / 2.0;   // not arrived in time: warp again after the retry wait
-                s.phase = 0;
+                // warp over and not at the float point: fly the rest
+                m.hold_fly_only = true; m.hold_ph = 0; m.hold_t = 0.0; s.phase = 0;
+                log_line(STR("FLEE hold real warp ended short ship=") + std::to_wstring(sid) + STR(", flying the rest"));
                 return true;
             }
             if (mv_active(sid) && m.hold_t < SWEEP_FLY_TIMEOUT_S) return true;
             if (mv_active(sid)) mv_cancel(sid);   // flight timed out: hold where it is
-            if (m.flee)   // a flee's point flight ended: hold only at the hold point, else fly the rest
-            {
-                if (at_target()) { slot_arrive(ship, sid, m, s, d); return true; }
-                m.hold_fly_only = true; m.hold_ph = 0; m.hold_t = 0.0; s.phase = 0;
-                return true;
-            }
-            slot_arrive(ship, sid, m, s, d);
+            // point flight ended: hold only at the float point, else fly the rest
+            if (at_target()) { slot_arrive(ship, sid, m, s, d); return true; }
+            m.hold_fly_only = true; m.hold_ph = 0; m.hold_t = 0.0; s.phase = 0;
             return true;
         }
         // hold_ph 0: start the flight or warp (retry wait after a failure)
@@ -3111,7 +3098,6 @@ namespace
             m.hold_t = 0.0;
         }
         if (!readable) return false;   // no position to fly to: the caller's flee fallback keeps the ship moving
-        if (m.flee)
         {
             // flee: the hold point is a real warp (flee_move_kind) or a point flight; never the cheat teleport (warp_send)
             int64_t tch[3] = {0, 0, 0};
@@ -3180,45 +3166,14 @@ namespace
             log_line(STR("CONTROL ship=") + std::to_wstring(sid) + STR(" flee hold flight not started same=") + std::to_wstring(same ? 1 : 0));
             return true;
         }
-        {
-            double off[3], tch_loc[3];
-            int64_t tch[3];
-            net_slot_pos(dp.dir, s.slot, off);
-            dock_add_m(dp.ch, dp.loc, off, tch, tch_loc);
-            double a[3], t[3];
-            dock_abs_m(ch, loc, a);
-            dock_abs_m(tch, tch_loc, t);
-            const double dist = std::sqrt((a[0] - t[0]) * (a[0] - t[0]) + (a[1] - t[1]) * (a[1] - t[1]) + (a[2] - t[2]) * (a[2] - t[2]));
-            if (sweep_fly_back(same, dist))
-            {
-                PtTarget pt;
-                pt.sys = dp.sys;
-                std::copy(tch, tch + 3, pt.ch);
-                std::copy(tch_loc, tch_loc + 3, pt.loc);
-                if (move_start(sid, "approach_rock", -1, nullptr, &pt) == STR("waiting"))
-                {
-                    m.hold_ph = 1; m.hold_warp = false; m.hold_t = 0.0; s.phase = 1;
-                    mlog(sid, STR("Control: ") + who + STR(" flying to holding slot ") + slot_no + STR(" near ") + dname);
-                    log_line(STR("CONTROL ship=") + std::to_wstring(sid) + STR(" flying to holding slot ") + slot_no + STR(" dock=") + std::to_wstring(d));
-                    return true;
-                }
-            }
-            chunk_hold_target(sid, dp.sys, tch);
-            const int64_t arr[3] = {static_cast<int64_t>(tch_loc[0]), static_cast<int64_t>(tch_loc[1]), static_cast<int64_t>(tch_loc[2])};
-            std::wstring e;
-            if (warp_send(sid, dp.sys, tch, arr, false, e))
-            {
-                m.hold_ph = 1; m.hold_warp = true; m.hold_t = 0.0; s.phase = 1;
-                mlog(sid, STR("Control: ") + who + STR(" flying to holding slot ") + slot_no + STR(" near ") + dname);
-                log_line(STR("CONTROL ship=") + std::to_wstring(sid) + STR(" warping to holding slot ") + slot_no + STR(" dock=") + std::to_wstring(d));
-            }
-            else
-            {
-                m.hold_t = dt > 0.0 ? dt : 1.0;   // retry after DOCK_SLOT_RETRY_S
-                log_line(STR("CONTROL ship=") + std::to_wstring(sid) + STR(" holding slot warp failed: ") + e);
-            }
-            return true;
-        }
+    }
+
+    // WHAT: waiting ship sid goes to its float point near its dock and holds there. Returns false only when the dock position is unknown.
+    bool slot_flight(UObject* ship, int sid, MineSt& m, double dt)
+    {
+        const auto gi = g_net_ships.find(sid);
+        if (gi == g_net_ships.end() || gi->second.waits_dock == 0) return true;
+        return float_flight(ship, sid, gi->second.waits_dock, m, dt);
     }
 
     constexpr double WARP_TRIP_STANDOFF_M = 300.0;   // a far dock trip warps to this distance from the dock
