@@ -153,6 +153,7 @@ namespace
         int (*sim_rate)(double*, int*, double*, wchar_t*, int) = nullptr;                        // optional (MSCore API 25): missing = sim rate fallback 22.4
         int (*enemy_aim)(int, double*, wchar_t*, int) = nullptr;                                 // optional (MSCore API 23): missing = no enemy_aim calibration probe
         int (*dock_kind)(void*) = nullptr;   // optional (MSCore 18+): missing = docks count as Normal
+        int (*dock_listed)(void*) = nullptr;   // optional (MSCore API 30): missing = no removed-dock filter
         int (*presence_step)(int, int, int, int*) = nullptr;   // optional (MSCore 15+): missing = mining laser gate off
         // optional (MSCore 16+, 0.8.15): rock registry. Any missing = registry unavailable (mb_registry.hpp logs it once)
         int (*rockreg_feed)(int, const MsRegShip*, int, const int*, int) = nullptr;
@@ -235,6 +236,7 @@ namespace
             m.ship_guns = reinterpret_cast<int (*)(int, double*, wchar_t*, int)>(GetProcAddress(h, "MSCore_ship_guns"));   // optional (25)
             m.sim_rate = reinterpret_cast<int (*)(double*, int*, double*, wchar_t*, int)>(GetProcAddress(h, "MSCore_sim_rate"));   // optional (25)
             m.dock_kind = reinterpret_cast<int (*)(void*)>(GetProcAddress(h, "MSCore_dock_kind"));   // optional (18+)
+            m.dock_listed = reinterpret_cast<int (*)(void*)>(GetProcAddress(h, "MSCore_dock_listed"));   // optional (30+)
             m.presence_step = reinterpret_cast<int (*)(int, int, int, int*)>(GetProcAddress(h, "MSCore_presence_step"));   // optional (15+): missing = mining laser gate off
             m.rockreg_feed = reinterpret_cast<int (*)(int, const MsRegShip*, int, const int*, int)>(GetProcAddress(h, "MSCore_rockreg_feed"));
             m.rockreg_state = reinterpret_cast<int (*)(MsRegState*)>(GetProcAddress(h, "MSCore_rockreg_state"));
@@ -498,6 +500,9 @@ namespace
         const int r = g_ms.dock_kind(static_cast<void*>(dock));
         return r >= 0 ? r : -1;
     }
+    // WHAT: MSCore_dock_listed (30+): 1 listed, 0 parent station loaded and lacks it (removed dock lingering in memory), -1 unknown. Missing MSCore/export, null dock, module off = -1 (no filter).
+    int ms_dock_listed(UObject* dock)
+    { std::wstring why; if (!dock || !ms_load(why) || !g_ms.dock_listed) return -1; const int r = g_ms.dock_listed(static_cast<void*>(dock)); return r == 0 || r == 1 ? r : -1; }
 
     // WHAT: one debounce step of the mining laser gate (MSCore_presence_step, 15+). Returns the accepted flag; bad_out gets the absent count.
     // WHY: the debounce lives in MSCore; without the export the gate accepts nothing (mining off), and the count is kept.

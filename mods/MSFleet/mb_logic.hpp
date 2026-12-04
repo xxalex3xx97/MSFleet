@@ -405,6 +405,10 @@ namespace
             for (const DockTag& t : tags) if (t.id == d && t.refuel) mask = t.fuel;
             if (mask == 0 || (mask & need) != 0) o.push_back(d); }
         return o; }
+    // WHAT: first fuel bit in `need` that some candidate serves (order D, H, W); 0 = none.
+    inline int fuel_pick_bit(const std::vector<int>& cands, const std::vector<DockTag>& tags, int need) { for (int b : {2, 1, 4}) if ((need & b) && !refuel_by_fuel(cands, tags, b).empty()) return b; return 0; }
+    // WHAT: bits of `need` no candidate serves.
+    inline int fuel_unserved(const std::vector<int>& cands, const std::vector<DockTag>& tags, int need) { int u = 0; for (int b : {1, 2, 4}) if ((need & b) && refuel_by_fuel(cands, tags, b).empty()) u |= b; return u; }
     // WHAT: parking ids nearest first (dist_m parallel to ids); dist < 0 (unknown) last; ties keep order. Sizes differ = unchanged.
     inline std::vector<int> park_order(std::vector<int> ids, const std::vector<double>& dist_m) {
         if (ids.size() != dist_m.size()) return ids;
@@ -611,9 +615,9 @@ namespace
             s += std::to_string(r.id) + "|" + std::to_string(r.count) + "|" + std::to_string(r.sys) + "," + std::to_string(r.ch[0]) + "," + std::to_string(r.ch[1]) + "," + std::to_string(r.ch[2]) + "\n";
         return s;
     }
-    // WHAT: FleetClean.txt line `id|area|kindsmask`. area "any" (default, also for anything unknown) or digits = one sector id (area "sector", sector = n). kindsmask = digits, bit0 ores, bit1 relic shards, bit2 relic cores (& 7); missing/invalid = 7.
+    // WHAT: FleetClean.txt line `id|area|kindsmask|grp`. area "any" (default, also for anything unknown) or digits = one sector id (area "sector", sector = n). kindsmask = digits, bit0 ores, bit1 relic shards, bit2 relic cores (& 7); missing/invalid = 7.
     constexpr const char* CLEAN_KIND[3] = {"ores", "shards", "cores"};
-    struct CleanLine { int id = 0; std::string area = "any"; int sector = 0; int kinds = 7; };
+    struct CleanLine { int id = 0; std::string area = "any"; int sector = 0; int kinds = 7; int grp = 0; };
     std::vector<CleanLine> clean_parse(const std::string& text)
     {
         std::vector<CleanLine> out;
@@ -630,13 +634,16 @@ namespace
             const size_t b2 = b1 == std::string::npos ? std::string::npos : ln.find('|', b1 + 1);
             const std::string a = b1 == std::string::npos ? ln : ln.substr(0, b1);
             const std::string b = b1 == std::string::npos ? std::string() : (b2 == std::string::npos ? ln.substr(b1 + 1) : ln.substr(b1 + 1, b2 - b1 - 1));
-            const std::string k = b2 == std::string::npos ? std::string() : ln.substr(b2 + 1);
+            const size_t b3 = b2 == std::string::npos ? std::string::npos : ln.find('|', b2 + 1);
+            const std::string k = b2 == std::string::npos ? std::string() : (b3 == std::string::npos ? ln.substr(b2 + 1) : ln.substr(b2 + 1, b3 - b2 - 1));
+            const std::string gs = b3 == std::string::npos ? std::string() : ln.substr(b3 + 1);
             if (a.empty() || a.find_first_not_of("0123456789") != std::string::npos) continue;
             CleanLine l;
             l.id = std::atoi(a.c_str());
             if (l.id <= 0) continue;
             if (!b.empty() && b.find_first_not_of("0123456789") == std::string::npos) { l.sector = std::atoi(b.c_str()); if (l.sector > 0) l.area = "sector"; }
             if (!k.empty() && k.size() <= 3 && k.find_first_not_of("0123456789") == std::string::npos) l.kinds = std::atoi(k.c_str()) & 7;
+            if (!gs.empty() && gs.size() <= 9 && gs.find_first_not_of("0123456789") == std::string::npos) l.grp = std::atoi(gs.c_str());
             out.push_back(l);
         }
         return out;
@@ -690,7 +697,7 @@ namespace
     constexpr double WARP_LAND_M = 300.0;            // a flight warp lands this far short of its destination (m)
     constexpr double WARP_LAND_SIDE_M = 200.0;       // landing candidates 2 and 3: this far sideways from the base landing point (m)
     // WHAT: why a flight of ours warps or flies. Order: off (km 0), near (inside the trip distance), autopilot, travelling, docked, piloted (player flies),
-    //       other system, no warp fuel, else warp (distance over the trip km = warp; sectors do not matter). Autopilot and travel never warp. Unknown sectors do not block.
+    //       other system, no warp fuel, else warp (distance over the trip km = warp; sectors do not matter). Docking autopilot and travel never warp (game autopilot is ignored: our mission takes over). Unknown sectors do not block.
     enum FlightWhy { FW_WARP = 0, FW_NEAR = 1, FW_OFF = 2, FW_AUTOPILOT = 3, FW_DOCKED = 4, FW_TRAVEL = 5, FW_PILOTED = 6,
                      FW_OTHER_SYSTEM = 7, FW_OTHER_SECTOR = 8, FW_NO_FUEL = 9, FW_LANDING = 10 };
     inline FlightWhy flight_warp_why(double dist_m, int km, bool same_sys, int ship_sec, int dest_sec, bool docked, bool travelling,
@@ -802,6 +809,13 @@ namespace
         std::vector<int> ds = c.refuel_docks;
         if (c.refuel_dock_id > 0) ds.push_back(c.refuel_dock_id);
         for (int d : ds) { const std::vector<int> v = dock_fuel_idx(c, tags, d, veto_mask); if (std::find(v.begin(), v.end(), i) != v.end()) return true; }
+        return false;
+    }
+    // WHAT: dock serves some fuel bit in `need` (unknown dock or need 0 = true). WHY: a ship docked at a dock that cannot supply a missing fuel moves on.
+    inline bool fl_dock_serves(const Config& c, const std::vector<DockTag>& tags, int dock, int need)
+    {
+        if (dock <= 0 || need == 0) return true;
+        for (int i : dock_fuel_idx(c, tags, dock)) if (FUEL_BIT[i] & need) return true;
         return false;
     }
 
@@ -1268,6 +1282,13 @@ namespace
         return now > 0 && (prev < 0 || now < prev);
     }
 
+    // WHAT: a small cargo leftover is kept aboard (ship goes back to mining) when every dock for it is busy: all_busy and cargo_pct 0..UNLOAD_KEEP_PCT (-1 unknown = no keep).
+    constexpr int UNLOAD_KEEP_PCT = 10;
+    inline bool unload_leftover_keep(int cargo_pct, bool all_busy)
+    {
+        return all_busy && cargo_pct >= 0 && cargo_pct <= UNLOAD_KEEP_PCT;
+    }
+
     // WHAT: unload candidates for a dock trip: ORE indices that are in cargo AND have an unload dock list (ore order).
     // WHY: a trip only picks a dock for an ore it carries. An ore not in cargo must never pick the dock: the ship docks, unloads nothing, the cargo check fails.
     std::vector<int> unload_cand(const std::vector<bool>& in_cargo, const std::vector<bool>& has_docks)
@@ -1603,6 +1624,10 @@ namespace
     // WHY: a dock order from a dock does not move the ship (stuck retries, live log 16:03): undock, then dock.
     inline bool dock_undock_first(int docked_at, int target) { return docked_at > 0 && target > 0 && docked_at != target; }
 
+    // WHAT: an undock is done when the ship has no Dock object (ghost ledger), the exit timer is 0 and the dwell has passed.
+    // WHY: a ghost dock (ledger says docked, Dock gone) never gets the clear-of-dock move, so the undock hung forever.
+    inline bool undock_ghost_clear(bool dock_obj_alive, int exit_timer, double t) { return !dock_obj_alive && exit_timer == 0 && t >= NET_DWELL_S; }
+
     // WHAT: ship must unload before it refuels: only a refuel trip with ore of this dock in cargo.
     inline bool net_unload_first(bool has_dock_ore, Purpose purpose) { return has_dock_ore && purpose == P_REFUEL; }
 
@@ -1668,9 +1693,11 @@ namespace
     // WHAT: holder of a dock is bad (send it away) only when a ship waits for it and: the dock is FULL, or the holder is parked (HALT/OFF),
     //       or after the dwell (docked_s >= NET_DWELL_S) the holder is not working or has no ore of this dock in cargo.
     // WHY: a holder that is unloading (working, ore still in cargo) is never sent away; a just-docked ship gets its dwell first.
-    inline bool net_bad_holder(HolderState st, bool has_ore, bool full, int waiters, double docked_s)
+    // stall_limit > 0: a stalled holder (not moving, no MS_HOLD clock) is sent away once docked_s >= stall_limit (dock_hold_limit).
+    inline bool net_bad_holder(HolderState st, bool has_ore, bool full, int waiters, double docked_s, double stall_limit = 0.0)
     {
         if (waiters <= 0) return false;
+        if (stall_limit > 0 && docked_s >= stall_limit) return true;
         if (full || st == HS_PARKED) return true;
         if (docked_s < NET_DWELL_S) return false;
         return st != HS_WORKING || !has_ore;
@@ -1791,6 +1818,9 @@ namespace
     // WHY: a dock that never frees up must not hold the loop forever (not an error).
     constexpr double MINE_DWAIT_MAX_S = 900.0;
     inline bool dwait_halt(double waited_s) { return waited_s > MINE_DWAIT_MAX_S; }
+    // WHAT: dl_wait_t start after a dwait_halt re-queue: the wait is retry_s in total (MS_DLWAIT waits to MINE_DOCK_RETRY_WAIT_S).
+    // WHY: the ship re-queues for a dock after retry_s, not after the full dock time limit wait.
+    inline double dwait_requeue_start(double wait_s, double retry_s) { return wait_s - retry_s; }
 
     // WHAT: refuel amount is never below its own threshold (a refuel to amount ends at or above threshold).
     // WHY: a refuel that stops at amount below threshold would make the next CHECK refuel again at once.

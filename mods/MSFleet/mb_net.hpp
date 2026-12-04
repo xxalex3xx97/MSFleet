@@ -62,8 +62,8 @@ namespace
         if (!alive(ship)) return 0;
         int32_t did = 0;
         get_int_prop(ship, STR("DockID"), did);
-        if (did > 0) return did;
         UObject* d = get_obj_prop(ship, STR("Dock"));
+        if (did > 0 && alive(d)) return did;   // a ghost DockID with no live Dock object is not docked
         return alive(d) ? obj_id(d) : 0;
     }
     constexpr double NET_FULL_S = 300.0;  // a FULL mark clears after this long (s), or earlier when the ore cargo shrinks there
@@ -286,7 +286,7 @@ namespace
             get_int_prop(sh, STR("DockID"), did);
             UObject* d = get_obj_prop(sh, STR("Dock"));
             if (did <= 0 && alive(d)) did = obj_id(d);
-            if (did > 0) { occupant[did] = sid; net_learn_dockpos(did, sh); }
+            if (did > 0 && alive(d) && obj_id(d) == did) { occupant[did] = sid; net_learn_dockpos(did, sh); }   // occupancy needs a live Dock object (ghost DockID does not occupy)
         }
         for (const DockJob& j : g_jobs)
         {
@@ -301,6 +301,7 @@ namespace
         {
             UObject* dobj = find_by_id(STR("Dock"), d);
             if (!alive(dobj)) continue;
+            if (ms_dock_listed(dobj) == 0) { g_net_dock_names.erase(d); g_net_dockpos.erase(d); continue; }   // removed dock: not existing, no name, no cached position
             existing.insert(d);
             {
                 // a dock with no docked ship yet: learn its position from the dock object; with a stored position, log the object's position once (diagnostic only)

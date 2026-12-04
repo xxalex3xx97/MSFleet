@@ -503,6 +503,9 @@ static void t_loop_guards()
     CHECK(MINE_DWAIT_MAX_S == 900.0);
     CHECK(!dwait_halt(900.0));
     CHECK(dwait_halt(900.5));
+    CHECK(dwait_requeue_start(30.0, 10.0) == 20.0);
+    CHECK(dwait_requeue_start(30.0, 30.0) == 0.0);
+    CHECK(dwait_requeue_start(30.0, 45.0) < 0.0);
     // every rock in range skipped: a rock exists ignoring the skip list but none with it
     CHECK(all_rocks_skipped(true, false));
     CHECK(!all_rocks_skipped(true, true));
@@ -588,6 +591,15 @@ static void t_unload_chain_more()
     CHECK(!unload_chain_more(5, 5));
     CHECK(!unload_chain_more(5, 0));
     CHECK(!unload_chain_more(-1, 0));
+}
+
+static void t_unload_leftover_keep()
+{
+    CHECK(unload_leftover_keep(4, true));
+    CHECK(unload_leftover_keep(10, true));
+    CHECK(!unload_leftover_keep(11, true));
+    CHECK(!unload_leftover_keep(4, false));
+    CHECK(!unload_leftover_keep(-1, true));
 }
 
 static void t_unload_cand()
@@ -831,6 +843,10 @@ static void t_net_bad_holder()
     CHECK(!net_bad_holder(HS_WORKING, false, false, 1, NET_DWELL_S - 0.5));
     CHECK(net_bad_holder(HS_PARKED, false, false, 1, 0.0));    // halted and empty
     CHECK(!net_bad_holder(HS_WORKING, true, false, 3, 60.0));  // refuel holder with fuel still needed (guard sets has_ore): never kicked
+    CHECK(net_bad_holder(HS_WORKING, true, false, 1, 300.0, 300.0));   // stalled holder, dock_hold_limit reached: released
+    CHECK(!net_bad_holder(HS_WORKING, true, false, 1, 299.0, 300.0));  // stalled, limit not yet reached
+    CHECK(!net_bad_holder(HS_WORKING, true, false, 0, 900.0, 300.0));  // no waiter: never
+    CHECK(!net_bad_holder(HS_WORKING, true, false, 1, 900.0, 0.0));   // no stall limit, ore in cargo: never
 }
 
 static void t_unload_stalled()
@@ -1060,6 +1076,14 @@ static void t_dock_undock_first()
     CHECK(!dock_undock_first(2, 2));          // docked at the target: continue there
     CHECK(dock_undock_first(2, 1));           // docked elsewhere: undock first
     CHECK(!dock_undock_first(1, 0));          // no target: nothing to do
+}
+
+static void t_undock_ghost()
+{
+    CHECK(undock_ghost_clear(false, 0, NET_DWELL_S));      // Dock gone, timer 0, dwell passed: clear
+    CHECK(!undock_ghost_clear(false, 0, NET_DWELL_S - 0.5)); // dwell not passed yet
+    CHECK(!undock_ghost_clear(true, 0, 100.0));            // Dock still alive: not a ghost
+    CHECK(!undock_ghost_clear(false, 3, 100.0));           // exit timer running
 }
 
 static void t_combat_flee()
@@ -1543,6 +1567,7 @@ static void t_flight_warp()
     CHECK(!point_blocked(20.0, 8.0, 8.0));    // 20 m from an 8 m rock with 8 m clearance: block radius 14.4
     CHECK(point_blocked(10.0, 8.0, 8.0));
     CHECK(point_blocked(30.0, 35.0, 8.0));    // big rock: block radius 36
+    CHECK(flight_warp_why(10000.0, 5, true, 3, 3, false, false, false, false, 100, 4.88) == FW_WARP);
 }
 
 // tuning (fix/0.2.3-tune): block radius, leg clearance, waypoint candidates and pick, retarget score, 60 s approach cap
@@ -1993,6 +2018,15 @@ static void t_dock_tags()
     int64_t h1[N_FUEL] = {500, 0, 100}, h2[N_FUEL] = {500, 0, 500};
     CHECK(fuel_need_mask(fc, h1) == 2 && fuel_need_mask(fc, h2) == 3);
     using IV = std::vector<int>;
+    { std::vector<DockTag> t2 = {dock_tag_parse(218053, "[REFUEL] [WARP]"), dock_tag_parse(515506, "[REFUEL] [WARP]"),
+                                 dock_tag_parse(522502, "[REFUEL] [DEUTERIUM]"), dock_tag_parse(522504, "[REFUEL] [DEUTERIUM]")};
+      const IV c2 = {218053, 515506, 522502, 522504};
+      CHECK(fuel_pick_bit(c2, t2, 6) == 2); CHECK(fuel_pick_bit(c2, t2, 4) == 4); CHECK(fuel_pick_bit(IV{218053}, t2, 2) == 0);
+      CHECK((refuel_by_fuel(c2, t2, 2) == IV{522502, 522504}));
+      CHECK(fuel_unserved(IV{218053, 515506}, t2, 6) == 2); CHECK(fuel_unserved(c2, t2, 6) == 0);
+      Config k2; k2.fuel[1] = {1, 400, 400}; k2.fuel[2] = {1, 400, 400};
+      CHECK(!fl_dock_serves(k2, t2, 218053, 2)); CHECK(fl_dock_serves(k2, t2, 218053, 4));
+      CHECK(fl_dock_serves(k2, t2, 522502, 6)); CHECK(fl_dock_serves(k2, t2, 0, 2)); }
     std::vector<DockTag> ft = {dock_tag_parse(50, "[REFUEL] [DEUTERIUM]"), dock_tag_parse(51, "[REFUEL]"),
                                dock_tag_parse(52, "[REFUEL] [HYDROGEN] [DEUTERIUM]"), dock_tag_parse(53, "[REFUEL] [WARP]")};
     Config uc; uc.fuel[0] = {1, 300, 300}; uc.fuel[1] = {1, 300, 300}; uc.fuel[2] = {0, 300, 300};
@@ -2345,6 +2379,7 @@ static void t_dock_known()
     CHECK(fl_dock_gone(true, false));      // unseen + station loaded = gone
     CHECK(!fl_dock_gone(false, false));    // unseen + station unloaded = kept (stale)
     CHECK(!fl_dock_row_ok(true, false, false)); CHECK(fl_dock_row_ok(true, false, true));   // dead object = dropped
+    CHECK(!fl_dock_row_ok(true, false, true, 0)); CHECK(fl_dock_row_ok(true, false, true, 1)); CHECK(fl_dock_row_ok(true, false, true, -1));   // unlisted (MSCore 30) = dropped
     CHECK(!fl_dock_known_valid(false, false, 1));   // first empty scan = keep everything
     CHECK(fl_dock_known_valid(false, false, 2));    // second empty scan = valid (all docks removed)
     CHECK(fl_dock_known_valid(false, true, 0)); CHECK(fl_dock_known_valid(true, false, 0));
@@ -2716,6 +2751,8 @@ static void t_clean()
     CHECK(c3.size() == 6);
     CHECK(c3[0].kinds == 2 && c3[1].sector == 12 && c3[1].kinds == 5 && c3[2].kinds == 7);
     CHECK(c3[3].sector == 3 && c3[3].kinds == 0 && c3[4].kinds == 7 && c3[5].kinds == 7);
+    const std::vector<CleanLine> cg = clean_parse("5|any|7|9\n6|any|7\n8|12\n");
+    CHECK(cg.size() == 3 && cg[0].grp == 9 && cg[0].kinds == 7 && cg[1].grp == 0 && cg[2].sector == 12 && cg[2].grp == 0);
     CHECK((fl_action_plan("clean_on", true) == Plan{FS_STOP_ALL, FS_CLEAN}));
     CHECK((fl_action_plan("clean_on", false) == Plan{FS_STOP_ALL, FS_CLEAN}));
     CHECK(fl_role_mask(3) == (1 | 2 | 4 | 32) && fl_role_mask(7) == 63 && fl_role_mask(1) == 7 && fl_role_mask(2) == (2 | 4 | 32) && fl_role_mask(-1) == 7 && fl_role_mask(6) == 62);
@@ -3008,7 +3045,7 @@ int main()
         {"belt", t_belt}, {"csq", t_csq}, {"sector_contains", t_sector_contains}, {"warp_fuel", t_warp_fuel},
         {"cargo_pct", t_cargo_pct}, {"fuel_low", t_fuel_low}, {"got_delta", t_got_delta}, {"row_done", t_row_done},
         {"item_next", t_item_next}, {"collect_verdict", t_collect_verdict}, {"sweep", t_sweep}, {"ore_scan_due", t_ore_scan_due}, {"idle_limit", t_idle_limit}, {"hull_dropped", t_hull_dropped}, {"dead_scan", t_dead_scan},
-        {"dock_limit_giveup", t_dock_limit_giveup}, {"loop_guards", t_loop_guards}, {"setting_clamp", t_setting_clamp},{"unload_chain_more", t_unload_chain_more}, {"unload_cand", t_unload_cand}, {"unload_misc", t_unload_misc},{"refuel_stalled", t_refuel_stalled}, {"mine_radius", t_mine_radius},
+        {"dock_limit_giveup", t_dock_limit_giveup}, {"loop_guards", t_loop_guards}, {"setting_clamp", t_setting_clamp},{"unload_chain_more", t_unload_chain_more}, {"unload_leftover_keep", t_unload_leftover_keep},{"unload_cand", t_unload_cand}, {"unload_misc", t_unload_misc},{"refuel_stalled", t_refuel_stalled}, {"mine_radius", t_mine_radius},
         {"station", t_station}, {"mining_world_ready", t_mining_world_ready},
         {"net_free_go", t_net_free_go}, {"net_busy_wait", t_net_busy_wait}, {"net_second_dock", t_net_second_dock},
         {"net_fifo", t_net_fifo}, {"net_go_drops_other_grant", t_net_go_drops_other_grant}, {"net_not_configured", t_net_not_configured}, {"net_dock_gone", t_net_dock_gone},
@@ -3018,7 +3055,7 @@ int main()
         {"watchdog", t_watchdog}, {"probe", t_probe}, {"probe_collision", t_probe_collision},
         {"net_score_order", t_net_score_order}, {"net_higher_cargo_wins", t_net_higher_cargo_wins}, {"net_non_preempt", t_net_non_preempt},
         {"net_flee_no_slot", t_net_flee_no_slot}, {"net_slots", t_net_slots}, {"net_slot_pos", t_net_slot_pos}, {"net_offset_carry", t_net_offset_carry}, {"net_line_spacing", t_net_line_spacing},
-        {"net_clear_expired", t_net_clear_expired}, {"net_reconcile_expiry", t_net_reconcile_expiry}, {"net_unload_first", t_net_unload_first}, {"dock_undock_first", t_dock_undock_first},
+        {"net_clear_expired", t_net_clear_expired}, {"net_reconcile_expiry", t_net_reconcile_expiry}, {"net_unload_first", t_net_unload_first}, {"dock_undock_first", t_dock_undock_first}, {"undock_ghost", t_undock_ghost},
         {"combat_flee", t_combat_flee}, {"combat_log", t_combat_log},
         {"hazard_flee", t_hazard_flee}, {"targett_entry", t_targett_entry},
         {"path_block", t_path_block}, {"path_perf", t_path_perf}, {"path_waypoint", t_path_waypoint}, {"shield_drop", t_shield_drop}, {"safety_net", t_safety_net}, {"flee_guard_shield_units", t_flee_guard_shield_units}, {"flee_fallback_docks", t_flee_fallback_docks}, {"attack_dist_and_flee_class", t_attack_dist_and_flee_class}, {"flee_idle_move", t_flee_idle_move}, {"flee_real_warp_hold", t_flee_real_warp_hold},{"fast_sample", t_fast_sample},

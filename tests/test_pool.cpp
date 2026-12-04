@@ -73,6 +73,7 @@ static void t_rotate()
     CHECK(pl_ore_index("x", K, 9) == -1);
 }
 
+static int count_on(const PlOut& o, int r);
 static void t_plan()
 {
     // no active rows: all idle, nothing active
@@ -92,10 +93,27 @@ static void t_plan()
         PlOut o = pl_plan(rows, {1, 1, 1}, ships);
         CHECK(o.row[1] == 0);
         CHECK(o.row[2] == 1);
-        CHECK(o.row[3] == 2 && o.row[4] == 2 && o.row[5] == 2 && o.row[6] == 2);
+        CHECK(o.row[3] == 2 && o.row[4] == 2 && o.row[5] == -1 && o.row[6] == -1);   // cap 2 per Auto row; surplus idle (only one Auto row)
         CHECK(!o.rotation);
         CHECK(std::fabs(o.sum[0] - 1000) < 1e-9);
         CHECK(std::fabs(o.sum[1] - 500) < 1e-9);
+    }
+    // cap: 6 ships, 3 Auto rows same ore -> 2/2/2, none idle
+    {
+        std::vector<PlRow> rows = { row(1, 8, 180, 0, 1), row(1, 8, 180, 0, 1), row(1, 8, 180, 0, 1) };
+        std::vector<PlShip> ships;
+        for (int i = 0; i < 6; ++i) ships.push_back(PlShip{i + 1, std::vector<double>(3, 100)});
+        PlOut o = pl_plan(rows, {1, 1, 1}, ships);
+        CHECK(count_on(o, 0) == 2 && count_on(o, 1) == 2 && count_on(o, 2) == 2);
+        CHECK(count_on(o, -1) == 0);
+    }
+    // cap: 4 sticky ships on Auto row 0, row 1 empty -> 2/2
+    {
+        std::vector<PlRow> rows = { row(1, 8, 180, 0, 1), row(1, 8, 180, 0, 1) };
+        std::vector<PlShip> ships;
+        for (int i = 0; i < 4; ++i) ships.push_back(PlShip{i + 1, std::vector<double>(2, 100), 0, 0});
+        PlOut o = pl_plan(rows, {1, 1}, ships);
+        CHECK(count_on(o, 0) == 2 && count_on(o, 1) == 2);
     }
     // rotation: 1 ship, 3 active rows
     {
@@ -251,7 +269,7 @@ static void t_plan_priority()
         std::vector<PlShip> ships = mk(4, 2, 100);
         ships[0].prev = 1; ships[1].prev = 1; ships[2].prev = 0; ships[3].prev = 1;
         PlOut o = pl_plan(rows, std::vector<int>(2, 1), ships, true);
-        CHECK(o.row[1] == 1 && o.row[2] == 1 && o.row[3] == 0 && o.row[4] == 1);
+        CHECK(o.row[1] == 0 && o.row[2] == 1 && o.row[3] == 0 && o.row[4] == 1);   // cap: row1 had 3, lowest-index ship moves to row0
     }
 }
 
@@ -281,7 +299,7 @@ static void t_sticky()
         std::vector<int> det(3, 1);
         for (int i = 0; i < 6; ++i) ships[i].prev = i < 1 ? 0 : (i < 4 ? 1 : 2);
         PlOut o = pl_plan(rows, det, ships, true);
-        CHECK(count_on(o, 0) == 2 && o.why.size() == 1 && o.why.begin()->second == std::string("growth"));
+        CHECK(count_on(o, 0) == 2 && o.why.size() == 1 && o.why.begin()->second == std::string("release"));   // cap releases one from row1 (was growth)
         feed(ships, o);
         o = pl_plan(rows, det, ships, false);   // no step: nothing moves
         CHECK(o.why.empty() && count_on(o, 0) == 2);
@@ -295,8 +313,8 @@ static void t_sticky()
         for (int i = 0; i < 4; ++i) ships[i].prev = i < 2 ? 0 : 1;
         rows[1].autom = 0; rows[1].rate = 0;   // row 1 inactive
         PlOut o = pl_plan(rows, {1, 1}, ships, true);
-        CHECK(o.row[1] == 0 && o.row[2] == 0 && o.row[3] == 0 && o.row[4] == 0);
-        CHECK(o.why.size() == 2 && o.why.at(3) == std::string("inactive"));
+        CHECK(o.row[1] == 0 && o.row[2] == 0 && o.row[3] == -1 && o.row[4] == -1);   // cap: row0 full, no other Auto row -> idle
+        CHECK(o.why.empty());
     }
     // persistence round trip
     {
@@ -407,7 +425,7 @@ static void t_dock_mode()
         std::vector<PlRow> rows = { ore_row("ice", 11), ore_row("ice", 12), ore_row("ice", 13) };
         std::vector<PlShip> ships = { ship_on(1, 0, 100, 3), ship_on(2, 0, 300, 3), ship_on(3, 1, 200, 3), ship_on(4, 2, 50, 3), ship_on(5, 2, 50, 3) };
         int cur = -1;
-        CHECK(pl_next_row(PM_LEAST, rows, ships, ships[0], cur, {}) == 2);
+        CHECK(pl_next_row(PM_LEAST, rows, ships, ships[0], cur, {}) == 1);   // row2 already has 2 (cap), row1 sup 200 < row0 300
     }
     // Least supplied: all empty -> rotation order after cursor 1 -> row2
     {

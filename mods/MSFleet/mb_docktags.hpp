@@ -25,7 +25,7 @@ namespace
                 int real = 0;
                 for (UObject* o : v)
                 {
-                    if (!alive(o)) continue;
+                    if (!alive(o) || ms_dock_listed(o) == 0) continue;
                     auto* cls = o->GetClassPrivate();
                     const std::wstring cn = cls ? std::wstring(cls->GetName()) : std::wstring();
                     if (cn.find(STR("Abandoned")) != std::wstring::npos || cn.find(STR("NPC")) != std::wstring::npos || cn.find(STR("ShipBlockDock")) != std::wstring::npos) continue;
