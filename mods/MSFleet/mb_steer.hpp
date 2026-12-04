@@ -434,7 +434,7 @@ namespace
         if (is_piloted(sid)) return STR("error: you are piloting this ship");
         // 1. one move job at a time, and no dock job for the same ship
         if (mv_active(sid)) return STR("error: move job already running");
-        for (const DockJob& j : g_jobs) if (j.sid == sid) return STR("error: dock job already running for this ship");
+        for (const DockJob& j : g_jobs) if (j.sid == sid && j.stage != 5) return STR("error: dock job already running for this ship");
         // 2. ship
         UObject* ship = find_by_id(STR("DMSPlayerShipObject"), sid);
         if (!alive(ship)) return STR("error: ship not found");

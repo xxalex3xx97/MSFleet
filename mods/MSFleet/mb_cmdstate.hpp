@@ -39,7 +39,7 @@ namespace
         int sid = 0, dock = 0, seq = 0;   // ship id; target dock id; seq of the command that started the job
         std::string cmd;               // dock_mining | dock_refuel | undock (dock_auto is resolved to one of these)
         std::string kind;              // command as sent: dock_mining | dock_refuel | dock_auto | undock (MiningStatusX job column)
-        int stage = 0;                 // 0 = wait OrderIDs growth, 1 = apply dock (UpdateShipOrderInput), 2 = watch autopilot, 3 = order build, 4 = far trip warp settle, then the dock order (see mb_dockjob.hpp)
+        int stage = 0;                 // 0 = wait OrderIDs growth, 1 = apply dock (UpdateShipOrderInput), 2 = watch autopilot, 3 = order build, 4 = far trip warp settle, then the dock order (see mb_dockjob.hpp), 5 = manual flight to a close point (zero-fuel / autopilot not moving), then the dock order again
         std::vector<int> unl;          // dock_mining: ore indices unloaded at dock (set at job start, used when the order is issued)
         std::vector<UObject*> unlm;    // misc trip: non-ore items unloaded at dock
         int base = 0, new_order = 0, new_index = 0;   // base = OrderIDs count before the new order; new_order = id of the new DeliverOrder; new_index = its index in Orders (SkipToOrder target)
@@ -54,6 +54,9 @@ namespace
         int retries = 0;               // stall retries done (max DOCK_STALL_MAX)
         double dist0_m = -1.0;         // distance to the dock at job start (log only; -1 unknown)
         double prog_t = 0.0, p_prog[3] = {0, 0, 0};   // no-progress clock: job t of the last reset; position at that reset
+        int manual = 0;                // manual-flight rounds done (stage 5, max 2)
+        bool man_claim = false;        // stage 5: this job made the ShipControl claim, release it at the end
+        double man_t = 0.0;            // job t when the manual flight started
     };
 
     // WHAT: the active dock jobs, one entry per ship that has a job running. WHY: the job state machine lives here, and jobs_tick walks the list each tick.

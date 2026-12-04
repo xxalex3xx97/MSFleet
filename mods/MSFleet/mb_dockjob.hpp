@@ -688,6 +688,7 @@ namespace
     // WHY: the code waits for the order to show the target dock (stage 1, up to 3 s), then turns the autopilot on and sends SkipToOrder
     //      (brief Updates 23-26). Why the wait is needed is unknown (ported as is). Work is split over poll steps so the engine tick stays short.
     constexpr int DOCK_STALL_MAX = 5;   // stall retries per dock job before it ends with "error: cannot move"
+    constexpr double DOCK_MANUAL_STOP_M = 100.0;   // manual flight stops this far from the dock, then the autopilot docks (= DOCK_SLOT_ARRIVE_M; tune)
 
     void jobs_tick(double dt)
     {
@@ -790,6 +791,22 @@ namespace
                 ++i;
                 continue;
             }
+            // stage 5: manual flight to a close point (autopilot cannot move the ship, e.g. 0 fuel); then the autopilot dock order again
+            if (j.stage == 5)
+            {
+                j.prog_t = j.t;   // the dock timeout clock must not run during the flight
+                if (mv_active(j.sid) && j.t - j.man_t < 300.0) { ++i; continue; }
+                if (mv_active(j.sid)) mv_cancel(j.sid);
+                g_mv_res.erase(j.sid);
+                if (j.man_claim) { sc_release_ship(j.sid); j.man_claim = false; }
+                std::wstring err;
+                log_line(STR("DOCK manual-flight ship=") + std::to_wstring(j.sid) + STR(" done, autopilot dock again"));
+                if (!dock_leg_start(ship, STR("test cmd: "), err) || !skip_to(ship, j.new_index, err)) tlog(STR("dock after manual flight failed: ") + err);
+                j.stage = 2; j.skip_wait = -1.0; j.skip_t = -1.0; j.fb_done = true;
+                j.stall_t = -1.0; j.log_acc = 0.0; j.prog_t = j.t;
+                ++i;
+                continue;
+            }
             // stage 2: SkipToOrder MV_SKIP_WAIT_S after start (+ one fallback), then watch (dock_mining: until docked; undock: see undock_tick)
             // 4. the SkipToOrder that starts the leg
             if (j.skip_wait >= 0.0 && j.t >= j.skip_wait)
@@ -875,6 +892,34 @@ namespace
                         if (r == STR("waiting")) g_job_res.erase(sid);
                         else { g_dock_after_undock.erase(sid); g_job_res[sid] = r; }
                         continue;
+                    }
+                    if (j.retries >= 2 && j.manual < 2)
+                    {
+                        const auto dpi = g_net_dockpos.find(j.dock);
+                        const double dm = trip_dock_dist_m(ship, j.dock);
+                        if (dpi != g_net_dockpos.end() && dpi->second.known && dm > DOCK_MANUAL_STOP_M + 20.0)
+                        {
+                            PtTarget pt;
+                            pt.sys = dpi->second.sys;
+                            std::copy(dpi->second.ch, dpi->second.ch + 3, pt.ch);
+                            std::copy(dpi->second.loc, dpi->second.loc + 3, pt.loc);
+                            int64_t fsum = 0;   // thruster fuel: hydrogen/deuterium [0] + enriched [2]; warp fuel [1] is not thrust
+                            for (int fi = 0; fi < N_FUEL; fi += 2) { std::wstring fw; UObject* fit = item_c(FUEL_ITEM[fi], fw); if (alive(fit)) fsum += inv_total(ship, fit); }
+                            const bool held = g_sc_held.count(j.sid) > 0;
+                            std::wstring ae;
+                            set_autopilot(j.sid, false, ae);
+                            j.stage = 5;   // lets move_start run for this ship (mb_steer.hpp)
+                            const std::wstring mr = move_start(j.sid, "approach_rock", j.seq, nullptr, &pt, nullptr, DOCK_MANUAL_STOP_M);
+                            if (mr == STR("waiting"))
+                            {
+                                ++j.manual; j.man_claim = !held; j.man_t = j.t; j.stall_t = -1.0;
+                                log_line(STR("DOCK manual-flight ship=") + std::to_wstring(j.sid) + STR(" fuel=") + std::to_wstring(fsum) + STR(" dist_m=") + std::to_wstring(static_cast<int>(dm)) + STR(" stop_m=") + std::to_wstring(static_cast<int>(DOCK_MANUAL_STOP_M)) + STR(" round=") + std::to_wstring(j.manual));
+                                ++i;
+                                continue;
+                            }
+                            j.stage = 2;
+                            log_line(STR("DOCK manual-flight ship=") + std::to_wstring(j.sid) + STR(" not started: ") + mr + STR(", plain retry"));
+                        }
                     }
                     std::wstring err;
                     log_line(STR("DOCK retry ") + std::to_wstring(j.retries) + STR(" ship=") + std::to_wstring(j.sid) + STR(": not moving for 10 s, repeat job, autopilot off/on, repeat job"));
