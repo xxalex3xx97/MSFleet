@@ -688,7 +688,7 @@ namespace
     // WHY: the code waits for the order to show the target dock (stage 1, up to 3 s), then turns the autopilot on and sends SkipToOrder
     //      (brief Updates 23-26). Why the wait is needed is unknown (ported as is). Work is split over poll steps so the engine tick stays short.
     constexpr int DOCK_STALL_MAX = 5;   // stall retries per dock job before it ends with "error: cannot move"
-    constexpr double DOCK_MANUAL_STOP_M = 100.0;   // manual flight stops this far from the dock, then the autopilot docks (= DOCK_SLOT_ARRIVE_M; tune)
+    constexpr double DOCK_MANUAL_STOP_M = 15.0;   // manual flight stops this far from the dock, then the autopilot docks (user 2026-12-04: 10-20 m; at 84 m a 0-fuel autopilot did not move)
 
     void jobs_tick(double dt)
     {
@@ -897,7 +897,7 @@ namespace
                     {
                         const auto dpi = g_net_dockpos.find(j.dock);
                         const double dm = trip_dock_dist_m(ship, j.dock);
-                        if (dpi != g_net_dockpos.end() && dpi->second.known && dm > DOCK_MANUAL_STOP_M + 20.0)
+                        if (dpi != g_net_dockpos.end() && dpi->second.known && dm > DOCK_MANUAL_STOP_M + 10.0)
                         {
                             PtTarget pt;
                             pt.sys = dpi->second.sys;
