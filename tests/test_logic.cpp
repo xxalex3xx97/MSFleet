@@ -1271,6 +1271,15 @@ static void t_flee_real_warp_hold()
     CHECK(flee_hold_dist_m(50000.0, {}) == 6000.0);
     CHECK(flee_hold_dist_m(-1.0, {900.0}) == 1200.0);
     CHECK(flee_hold_dist_m(-1.0, {5000.0}) == 1000.0);
+    {
+        const double up[3] = {0.0, 0.0, 1.0};
+        const auto f1 = net_float_point(2000.0, {}, up, 1);
+        const auto f3 = net_float_point(2000.0, {}, up, 3);
+        CHECK(f1[0] == 0.0 && f1[1] == 0.0 && f1[2] == 2300.0);
+        CHECK(f3[2] == 2500.0);
+        const double dx[3] = {-1.0, 0.0, 0.0};
+        CHECK(net_float_point(-1.0, {900.0}, dx, 2)[0] == -1300.0);
+    }
     CHECK(flee_move_kind(true, 239000.0, 5, true, false, true, false) == FLEE_REAL);
     CHECK(flee_move_kind(true, 3000.0, 5, true, false, true, false) == FLEE_FLY);
     CHECK(flee_move_kind(true, 239000.0, 5, false, false, true, false) == FLEE_FLY);

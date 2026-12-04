@@ -1549,6 +1549,12 @@ namespace
         if (base < 0.0) { base = 0.0; for (double d : other_dock_dist_m) if (d >= 0.0 && d <= FLEE_STATION_MAX_M && d > base) base = d; }
         return std::min(FLEE_SLOT_MAX_M, std::max(FLEE_SLOT_MIN_M, base + FLEE_SLOT_MARGIN_M));
     }
+    // WHAT: float point (m, relative to the dock ship) for any ship waiting on a busy dock: away_dir (unit) * flee hold dist, slot_k (>=1) steps further. Never inside a dock approach corridor.
+    inline std::array<double, 3> net_float_point(double station_extent_m, const std::vector<double>& other_dock_dist_m, const double away_dir[3], int slot_k)
+    {
+        const double d = flee_hold_dist_m(station_extent_m, other_dock_dist_m) + (slot_k - 1) * NET_SLOT_STEP_M;
+        return {away_dir[0] * d, away_dir[1] * d, away_dir[2] * d};
+    }
     enum FleeMove { FLEE_FLY = 0, FLEE_REAL = 1 };
     // WHAT: how a flee gets to the hold point. Real warp only when the flight is longer than warp_trip_km or in another system, and the real warp is usable, free, fuelled, and the ship is not docked.
     inline FleeMove flee_move_kind(bool same_sys, double dist_m, int warp_trip_km, bool real_usable, bool warp_busy, bool fuel_ok, bool docked)
