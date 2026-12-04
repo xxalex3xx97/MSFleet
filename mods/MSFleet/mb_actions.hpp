@@ -19,7 +19,7 @@ namespace
 
     // prev: fl_resume_kind before the action ran. job0 / mine0: result texts when it started (an old error text is not this action's).
     // seq/acc/wait_dock: a refuel that found the dock busy is queued (wait_dock), actions_tick re-sends it every dock_retry_seconds. label: log name (fl_act_label).
-    struct ActSt { int prev; std::string act; double t; std::wstring job0; std::wstring mine0; int seq = 0; double acc = 0.0; bool wait_dock = false; std::string label; double rstall = 0.0, rhold = 0.0; int64_t rfuel0 = -1; bool dock_try = false; };
+    struct ActSt { int prev; std::string act; double t; std::wstring job0; std::wstring mine0; int seq = 0; double acc = 0.0; bool wait_dock = false; std::string label; double rstall = 0.0, rhold = 0.0; int rmove = 0; int64_t rfuel0 = -1; bool dock_try = false; };
     std::map<int, ActSt> g_act;
     std::vector<std::string> g_reason_rows;
     struct PendCmd { int seq; std::string act; double age; double acc; };   // a command waiting for ship registration, retried every 1 s
@@ -147,13 +147,22 @@ namespace
                 if (alive(rsh) && !is_mining_ship(sid) && ship_docked(rsh))
                 {
                     std::wstring why;
-                    const bool low = esc_fuel_short(sid, rsh, why);
+                    int sm = 0;
+                    const bool low = esc_fuel_short(sid, rsh, why, &sm);
                     const int64_t fs = esc_fuel_sum(sid, rsh);
                     const Config ec = eff_cfg(sid);
                     a.rstall = fl_stall_next(a.rstall, fs != a.rfuel0, dt);
                     a.rhold += dt; a.rfuel0 = fs;
                     const int rh = fl_refuel_hold(low, a.rstall, a.rhold, ec.wait_seconds, g_cfg.refuel_stall_seconds, ec.dock_hold_limit);
-                    if (rh == RH_HOLD) busy = true;
+                    bool moved = false;
+                    if (low && sm && a.rmove < 3 && (rh == RH_STALL || !fl_dock_serves(ec, g_dock_tags, net_docked_at(sid, rsh), sm)))
+                    {   // this dock cannot supply a missing fuel (or it stalled): go to the dock of the next missing fuel
+                        const std::wstring r = act_dock(sid, "dock_refuel", -1);
+                        if (fl_act_started(u8(r))) { ++a.rmove; a.rstall = 0.0; a.rhold = 0.0; busy = true; moved = true; mlog_once(sid, STR("Refuel: moving to the dock for ") + why); }
+                        else mlog_once(sid, STR("Refuel: no dock can supply ") + why + STR(" (") + r + STR(")"));
+                    }
+                    if (moved) {}
+                    else if (rh == RH_HOLD) busy = true;
                     else if (rh == RH_STALL) mlog_once(sid, STR("Refuel stopped: fuel not rising (") + why + STR(")"));
                     else if (rh == RH_LIMIT) mlog_once(sid, STR("Refuel stopped: dock time limit ") + std::to_wstring(ec.dock_hold_limit) + STR(" s reached, not full (") + why + STR(")"));
                     if (!busy) dock_leave_tick(sid, rsh, dt, true, L"action", L"done");   // ended, still docked, not mining: undock unless parking dock
@@ -239,6 +248,8 @@ namespace
         {
             if (!ss_autostart_ship(g_ss, sid, ss_group_of(sid), ss_role_of(sid), as_load)) continue;   // per-ship autostart off: no start, not halted, not done
             if (g_as_done.count(sid)) continue;
+            { const auto aw = g_atk_want.find(sid); if (aw != g_atk_want.end() && !atk_has_group(aw->second.grp)) continue; }
+            if (clean_listed(sid) && !clean_grouped(sid)) continue;
             bool hl_in = false;
             for (const auto& kv : g_hlr) for (int id : kv.second.g.ids) if (id == sid) hl_in = true;
             const std::string rn = fl_autostart_role_name(g_esc_want.count(sid) > 0, g_atk_want.count(sid) > 0, g_def_want.count(sid) > 0, hl_in);

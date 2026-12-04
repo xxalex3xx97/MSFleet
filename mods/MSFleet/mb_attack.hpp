@@ -297,7 +297,7 @@ inline std::pair<int, int> atk_secleft_show(const std::map<int, std::tuple<uint6
 
 // ---- parsers ----
 struct AtkAttackLine { int id = 0; std::string search = "whole"; int sector = -1; double km = 30; int pick = 0; int flee = 30; int idle = 0; bool big = true; bool mission = false; int after = 0 /*0 return,1 defend,2 stay*/; bool warp = false; bool coop = false; bool emer = false; int grp = 0; };
-struct AtkDefendLine { int id = 0; int anchor_kind = 0 /*0 none,1 ship,2 dock,3 sector,4 station*/; int anchor_id = -1; double radius_km = 15, giveup_km = 25; int flee = 30; int pick = 0; bool ret = true; int loiter = 0 /*0 hold,1 circle,2 drift*/; double lkm = 0; };
+struct AtkDefendLine { int id = 0; int anchor_kind = 0 /*0 none,1 ship,2 dock,3 sector,4 station*/; int anchor_id = -1; double radius_km = 15, giveup_km = 25; int flee = 30; int pick = 0; bool ret = true; int loiter = 0 /*0 hold,1 circle,2 drift*/; double lkm = 0; int grp = 0; };
 
 inline std::string atk_trim(const std::string& s)
 {
@@ -333,6 +333,9 @@ inline int atk_pick_enum(const std::vector<std::string>& f, size_t i)
     const std::string& s = f[i];
     return s == "farthest" ? 1 : s == "attacker" ? 2 : s == "lowhull" ? 3 : s == "highhull" ? 4 : 0;
 }
+
+// An attacker must belong to a responder group (grp > 0) before it may run.
+inline bool atk_has_group(int grp) { return grp > 0; }
 
 // WHAT: FleetAttack.txt `id|search|searchKm|pick|flee|idle|big|mission|after|warp|coop|emer|grp`. coop 0/1 (0 = Independent). emer 0/1 (0 = not an SOS responder); grp = responder group id (lowest ship id of the group, 0 = none). search whole|center|adjacent|current|hold|<sector int> (unknown -> whole; int -> search="sector", sector=n; current = adjacent); km 1..1000 (30); flee 0..100 (30); idle hold|dock|follow|center (hold); big 0/1 (1); mission 0/1 (0); after defend|stay (else return = 0); warp 0/1 (0).
 //       `#` comments / blank skipped, CRLF ok, bad id (not a positive int) -> line skipped, duplicate id -> last wins. Returns true when at least one line parsed.
@@ -371,7 +374,7 @@ inline bool atk_parse_attack(const std::string& text, std::vector<AtkAttackLine>
     return !out.empty();
 }
 
-// WHAT: FleetDefend.txt `id|anchor|Rkm|giveupKm|flee|pick|return|loiter|loiterKm`. anchor `ship:<id>`|`dock:<id>`|`sector:<id>`|`station:<id>`|`none` (bad -> none); R 15, giveup 25 (1..1000); flee 0..100 (30); pick as attack; return 0/1 (1); loiter hold|circle|drift (hold); loiterKm 0..100 (0 = auto). Same line rules as atk_parse_attack.
+// WHAT: FleetDefend.txt `id|anchor|Rkm|giveupKm|flee|pick|return|loiter|loiterKm|grp`. anchor `ship:<id>`|`dock:<id>`|`sector:<id>`|`station:<id>`|`none` (bad -> none); R 15, giveup 25 (1..1000); flee 0..100 (30); pick as attack; return 0/1 (1); loiter hold|circle|drift (hold); loiterKm 0..100 (0 = auto). Same line rules as atk_parse_attack.
 inline bool atk_parse_defend(const std::string& text, std::vector<AtkDefendLine>& out)
 {
     out.clear();
@@ -400,6 +403,7 @@ inline bool atk_parse_defend(const std::string& text, std::vector<AtkDefendLine>
         d.ret = atk_num(f, 6, 1, 0, 1) >= 0.5;
         d.loiter = f.size() > 7 ? (f[7] == "circle" ? 1 : f[7] == "drift" ? 2 : 0) : 0;
         d.lkm = atk_num(f, 8, 0, 0, 100);
+        d.grp = static_cast<int>(atk_num(f, 9, 0, 0, 999999999));
         bool rep = false;
         for (AtkDefendLine& o : out) if (o.id == d.id) { o = d; rep = true; break; }
         if (!rep) out.push_back(d);

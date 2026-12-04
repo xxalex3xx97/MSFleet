@@ -490,6 +490,7 @@ namespace
         return CleanLine();
     }
     bool clean_listed(int sid) { return clean_line_of(sid).id == sid; }
+    bool clean_grouped(int sid) { const CleanLine l = clean_line_of(sid); return l.id == sid && l.grp > 0; }
     // WHAT: kinds bitmask a cleaner may collect (1 ores, 2 shards, 4 cores): role.clean_kinds in FleetShips.json, else the FleetClean mask, else 7.
     unsigned clean_kinds_of(int sid)
     {

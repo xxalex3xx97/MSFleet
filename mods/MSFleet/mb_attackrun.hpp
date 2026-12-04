@@ -1573,6 +1573,22 @@ namespace
             }
             g_atk_dup_logged.erase(sid);
             if (g_esc_paused.count(sid)) continue;
+            if (jb.L)
+            {
+                const auto gw = g_atk_want.find(sid);
+                if (gw != g_atk_want.end() && !atk_has_group(gw->second.grp))
+                {
+                    if (g_atk.count(sid)) atk_drop(sid, STR("not in a group"));
+                    mlog_once(sid, STR("Attacker not in a group: add it to a group first"));
+                    continue;
+                }
+            }
+            if (jb.D && !atk_has_group(jb.D->grp))
+            {
+                if (g_atk.count(sid)) atk_drop(sid, STR("not in a group"));
+                mlog_once(sid, STR("Defender not in a group: add it to a group first"));
+                continue;
+            }
             { const auto f = g_role_fault.find(sid); if (f != g_role_fault.end() && now_s < f->second.second) continue; }
             if (is_piloted(sid)) { if (g_atk.count(sid)) atk_drop(sid, STR("you are piloting it")); continue; }
             const int role = jb.D ? 1 : 0;
@@ -1615,7 +1631,7 @@ namespace
                 if (gi == g_atk.end()) continue;
                 gi->second.m_swap = false;
                 if (ai == g_atk_want.end()) continue;
-                AtkDefendLine D; D.id = sid; D.anchor_kind = 3; D.anchor_id = ai->second.sector; D.flee = ai->second.flee; D.pick = ai->second.pick;
+                AtkDefendLine D; D.id = sid; D.anchor_kind = 3; D.anchor_id = ai->second.sector; D.flee = ai->second.flee; D.pick = ai->second.pick; D.grp = ai->second.grp;
                 g_atk_want.erase(ai);
                 g_def_want[sid] = D; g_atk_synth[sid] = D;
                 log_line(STR("PROBE ATK ship=") + std::to_wstring(sid) + STR(" mission done: now defender of sector ") + std::to_wstring(D.anchor_id));
