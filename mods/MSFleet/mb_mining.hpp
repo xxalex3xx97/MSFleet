@@ -103,6 +103,7 @@ namespace
         int64_t hold_ch[3] = {0, 0, 0};        // flee: hold point chunk and raw loc
         double hold_loc[3] = {0, 0, 0};
         bool hold_fly_only = false;            // flee: a real warp failed or ended short: fly the rest
+        int hold_dock = 0;                     // float: dock the current hold point/flight belongs to (a change resets the hold state)
         double hold_t = 0.0;                   // hold_ph 1: seconds since the flight/warp to the slot started
         int dl_n = 0;                          // dock time limit: undock/wait/redock rounds used (reset on normal finish, STOP ALL, Start)
         double dl_wait_t = 0.0;                // MS_DLWAIT: seconds waited after the undock
@@ -215,6 +216,7 @@ namespace
         double ra_acc = 0.0;                   // reactor auto input: seconds since the last periodic check (REACTOR_AUTO_PERIOD_S)
     };
     std::map<int, MineSt> g_mine;
+    std::map<int, MineSt> g_wait_float;   // per waiting ship: wait_float state (see wait_float)
     std::map<int, int> g_mine_fault_n;   // per ship: SEH faults since its Start (mine_fault); reset by Start
 
     // WHAT: Log tab. Per ship, the last MINE_LOG_KEEP lines (local time hh:mm:ss + user-readable text), oldest first. Written to MiningLog.txt.
@@ -983,6 +985,7 @@ namespace
             mv_cancel(sid);
         }
         if (mi != g_mine.end()) { mi->second.hold_ph = 0; mi->second.hold_t = 0.0; mi->second.hold_warp = false; mi->second.hold_pt_ok = false; mi->second.hold_fly_only = false; }
+        g_wait_float.erase(sid);
         for (auto& kv : g_net_docks) net_slot_free(kv.second, sid);
         const auto si = g_net_ships.find(sid);
         if (si != g_net_ships.end()) { si->second.slot = 0; si->second.phase = 0; }
@@ -2982,7 +2985,7 @@ namespace
     // WHY: a waiter must never hover in front of a dock; s = the ship's NetShip (a ship without one uses a local slot 1).
     bool float_flight(UObject* ship, int sid, int d, MineSt& m, double dt)
     {
-        if (ship_docked(ship)) return true;
+        if (ship_docked(ship)) { m.hold_ph = 0; m.hold_t = 0.0; m.hold_warp = false; m.hold_pt_ok = false; m.hold_fly_only = false; m.hold_dock = 0; return true; }   // docked: nothing of the last wait survives
         const auto gi = g_net_ships.find(sid);
         NetShip tmp_s;
         NetShip& s = gi != g_net_ships.end() ? gi->second : tmp_s;
@@ -2991,7 +2994,13 @@ namespace
         if (pi == g_net_dockpos.end() || !pi->second.known || di == g_net_docks.end()) return false;
         DockPos& dp = pi->second;
         NetDock& nd = di->second;
-        if (s.slot == 0) s.slot = gi != g_net_ships.end() ? net_slot_assign(nd, sid) : 1;
+        if (m.hold_dock != d)   // new wait at another dock: old hold point/flight not reused
+        {
+            if (m.hold_ph == 1) { if (m.hold_warp) warp_cancel(sid); mv_cancel(sid); }
+            m.hold_ph = 0; m.hold_t = 0.0; m.hold_warp = false; m.hold_pt_ok = false; m.hold_fly_only = false; m.hold_dock = d;
+        }
+        int fslot = s.slot;   // only a real waiter (waits_dock == d) takes a net slot; float_leave ships use local slot 1, no ghost slot
+        if (fslot == 0) { if (gi != g_net_ships.end() && s.waits_dock == d) fslot = s.slot = net_slot_assign(nd, sid); else fslot = 1; }
         const int sys = sys_id(ship);
         int64_t ch[3] = {0, 0, 0};
         double loc[3] = {0, 0, 0};
@@ -3027,7 +3036,7 @@ namespace
                 const double len = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
                 if (len > 0.0) for (int i = 0; i < 3; ++i) dir[i] = v[i] / len;
             }
-            const std::array<double, 3> fp = net_float_point(ext, od, dir, s.slot);
+            const std::array<double, 3> fp = net_float_point(ext, od, dir, fslot);
             const double off[3] = {fp[0], fp[1], fp[2]};
             const double hd = std::sqrt(off[0] * off[0] + off[1] * off[1] + off[2] * off[2]);
             dock_add_m(och, oloc, off, m.hold_ch, m.hold_loc);
@@ -3189,7 +3198,6 @@ namespace
     }
 
     // WHAT: attacker/escort/hauler queued for a busy dock (net waits_dock) floats at the float point, never hovers in front of the dock. Call every tick from the waiting sites; no-op for miners (mine_step does it) and while a job runs.
-    std::map<int, MineSt> g_wait_float;
     void wait_float(int sid, double dt)
     {
         const auto mi = g_mine.find(sid);
