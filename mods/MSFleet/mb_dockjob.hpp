@@ -910,6 +910,23 @@ namespace
                     for (int fi = 0; fi < N_FUEL; fi += 2) { std::wstring fw; UObject* fit = item_c(FUEL_ITEM[fi], fw); if (alive(fit)) { const int64_t ft = inv_total(ship, fit); if (ft > 0) fsum += ft; } }
                     if (j.retries >= 2 && j.manual < 2 && fsum == 0)   // zero thruster fuel only; fuelled stuck ships keep the plain retry below
                     {
+                        {   // dock never visited by a docked ship: learn its position from the Dock object (same reader net_tick uses); fails silently
+                            const auto kp0 = g_net_dockpos.find(j.dock);
+                            if (kp0 == g_net_dockpos.end() || !kp0->second.known)
+                            {
+                                UObject* dobj0 = find_by_id(STR("Dock"), j.dock);
+                                if (alive(dobj0) && ms_dock_listed(dobj0) != 0)
+                                {
+                                    net_learn_dockpos(j.dock, dobj0);
+                                    const auto np0 = g_net_dockpos.find(j.dock);
+                                    if (np0 != g_net_dockpos.end() && np0->second.known)
+                                    {
+                                        np0->second.from_object = true;
+                                        log_line(STR("DOCKPOS dock=") + std::to_wstring(j.dock) + STR(" learned from the dock object (manual flight)"));
+                                    }
+                                }
+                            }
+                        }
                         const auto dpi = g_net_dockpos.find(j.dock);
                         const double dm = trip_dock_dist_m(ship, j.dock);
                         if (dpi != g_net_dockpos.end() && dpi->second.known && dm > DOCK_MANUAL_STOP_M + 10.0)
