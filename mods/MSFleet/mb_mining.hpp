@@ -1009,6 +1009,7 @@ namespace
             if (g_jobs[i].sid != sid) { ++i; continue; }
             tlog(STR("dock job seq=") + std::to_wstring(g_jobs[i].seq) + STR(" cancelled by mining loop"));
             if (g_jobs[i].cmd != "undock") chunk_hold_target_clear(sid);   // same rule as job_finish: a far trip's cube target ends with the job
+            man_flight_end(g_jobs[i]);
             g_jobs.erase(g_jobs.begin() + static_cast<std::ptrdiff_t>(i));
             any = true;
         }
@@ -3477,7 +3478,7 @@ namespace
             g_job_res.erase(sid);
             if (granted && job_running(sid))
             {   // WHY: the grant arrived while the queue-park job was still flying: end it (keep the reservation) or job_start fails "dock job already running for this ship"
-                for (size_t i = 0; i < g_jobs.size();) { if (g_jobs[i].sid == sid) g_jobs.erase(g_jobs.begin() + static_cast<std::ptrdiff_t>(i)); else ++i; }
+                for (size_t i = 0; i < g_jobs.size();) { if (g_jobs[i].sid == sid) { man_flight_end(g_jobs[i]); g_jobs.erase(g_jobs.begin() + static_cast<std::ptrdiff_t>(i)); } else ++i; }
                 g_ob.erase(sid); g_pf.erase(sid);
                 std::wstring perr;
                 set_autopilot(sid, false, perr);

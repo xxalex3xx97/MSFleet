@@ -35,6 +35,15 @@ namespace
     // WHY: the Test tab shows where the undock job is without reading the job list.
     std::wstring g_undock_state = STR("n/a");
 
+    // WHAT: the stage-5 manual flight of job j ends with the job (finish/cancel/erase): cancel its move, drop the claim it took. Idempotent.
+    void man_flight_end(const DockJob& j)
+    {
+        if (j.stage != 5 && !j.man_claim) return;
+        if (mv_active(j.sid)) mv_cancel(j.sid);
+        g_mv_res.erase(j.sid);
+        if (j.man_claim) sc_release_ship(j.sid);
+    }
+
     // WHAT: end job idx: remove it from g_jobs, log the result, and set the command result when this job is still the last command.
     // WHY: one exit path for dock and undock jobs. The seq check keeps an old job from overwriting a newer command's result.
     std::wstring job_start_run(int sid, const std::string& cmd0, int seq);   // defined below (job_start body)
@@ -42,6 +51,7 @@ namespace
     void job_finish(size_t idx, const std::wstring& res)
     {
         const DockJob j = g_jobs[idx];
+        man_flight_end(j);
         g_job_res[j.sid] = res;
         g_jobs.erase(g_jobs.begin() + static_cast<std::ptrdiff_t>(idx));
         // a failed dock job cancels the ship's orders too (it must not crawl on a dock order that Fleet shows as stopped).

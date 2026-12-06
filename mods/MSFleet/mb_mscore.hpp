@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <chrono>
 #include <string>
 #include <vector>
 #include "mb_deadrows.hpp"   // dr_drop: corpse rows (hull <= 0) are dropped at ms_enemies_near
@@ -669,12 +670,21 @@ namespace
     {
         std::wstring lw;
         if (sid <= 0 || !ms_load(lw) || !g_ms.heal_ship_dock) return 0;
+        static std::map<int, std::chrono::steady_clock::time_point> s_heal_last;   // one heal call per ship per 5 s (ms_load + SEH + export each time)
+        const auto now = std::chrono::steady_clock::now();
+        const auto li = s_heal_last.find(sid);
+        if (li != s_heal_last.end() && now - li->second < std::chrono::seconds(5)) return 0;
+        s_heal_last[sid] = now;
         wchar_t buf[256] = {0};
         try
         {
             HealCtx c{sid, buf, 0};
-            if (!seh_run([](void* p) { auto* x = static_cast<HealCtx*>(p); x->ret = g_ms.heal_ship_dock(x->sid, x->buf, 256); }, &c)) return -1;
-            if (c.ret != 0) log_line(std::wstring(STR("PROBE ghost-heal ship=")) + std::to_wstring(sid) + STR(" at=") + why + STR(" r=") + std::to_wstring(c.ret) + STR(" ") + buf);
+            if (!seh_run([](void* p) { auto* x = static_cast<HealCtx*>(p); x->ret = g_ms.heal_ship_dock(x->sid, x->buf, 256); }, &c))
+            {
+                log_line(std::wstring(STR("PROBE ghost-heal fail ship=")) + std::to_wstring(sid) + STR(" at=") + why + STR(" fault"));
+                return -1;
+            }
+            if (c.ret != 0) log_line(std::wstring(c.ret < 0 ? STR("PROBE ghost-heal fail ship=") : STR("PROBE ghost-heal ship=")) + std::to_wstring(sid) + STR(" at=") + why + STR(" r=") + std::to_wstring(c.ret) + STR(" ") + buf);
             return c.ret;
         }
         catch (...) { return -1; }
