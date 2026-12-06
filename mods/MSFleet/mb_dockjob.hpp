@@ -896,7 +896,9 @@ namespace
                         else { g_dock_after_undock.erase(sid); g_job_res[sid] = r; }
                         continue;
                     }
-                    if (j.retries >= 2 && j.manual < 2)
+                    int64_t fsum = 0;   // thruster fuel: hydrogen/deuterium [0] + enriched [2]; warp fuel [1] is not thrust; only readable positive amounts count
+                    for (int fi = 0; fi < N_FUEL; fi += 2) { std::wstring fw; UObject* fit = item_c(FUEL_ITEM[fi], fw); if (alive(fit)) { const int64_t ft = inv_total(ship, fit); if (ft > 0) fsum += ft; } }
+                    if (j.retries >= 2 && j.manual < 2 && fsum == 0)   // zero thruster fuel only; fuelled stuck ships keep the plain retry below
                     {
                         const auto dpi = g_net_dockpos.find(j.dock);
                         const double dm = trip_dock_dist_m(ship, j.dock);
@@ -906,13 +908,13 @@ namespace
                             pt.sys = dpi->second.sys;
                             std::copy(dpi->second.ch, dpi->second.ch + 3, pt.ch);
                             std::copy(dpi->second.loc, dpi->second.loc + 3, pt.loc);
-                            int64_t fsum = 0;   // thruster fuel: hydrogen/deuterium [0] + enriched [2]; warp fuel [1] is not thrust
-                            for (int fi = 0; fi < N_FUEL; fi += 2) { std::wstring fw; UObject* fit = item_c(FUEL_ITEM[fi], fw); if (alive(fit)) fsum += inv_total(ship, fit); }
                             const bool held = g_sc_held.count(j.sid) > 0;
                             std::wstring ae;
                             set_autopilot(j.sid, false, ae);
                             j.stage = 5;   // lets move_start run for this ship (mb_steer.hpp)
+                            g_dock_manual_call = true;
                             const std::wstring mr = move_start(j.sid, "approach_rock", j.seq, nullptr, &pt, nullptr, DOCK_MANUAL_STOP_M);
+                            g_dock_manual_call = false;
                             if (mr == STR("waiting"))
                             {
                                 ++j.manual; j.man_claim = !held; j.man_t = j.t; j.stall_t = -1.0;
@@ -923,6 +925,7 @@ namespace
                             j.stage = 2;
                             log_line(STR("DOCK manual-flight ship=") + std::to_wstring(j.sid) + STR(" not started: ") + mr + STR(", plain retry"));
                         }
+                        else log_line(STR("DOCK manual-flight ship=") + std::to_wstring(j.sid) + STR(" not started: dock_pos_known=") + (dpi != g_net_dockpos.end() && dpi->second.known ? STR("1") : STR("0")) + STR(" dist_m=") + std::to_wstring(static_cast<int>(dm)) + STR(", plain retry"));
                     }
                     std::wstring err;
                     log_line(STR("DOCK retry ") + std::to_wstring(j.retries) + STR(" ship=") + std::to_wstring(j.sid) + STR(": not moving for 10 s, repeat job, autopilot off/on, repeat job"));
