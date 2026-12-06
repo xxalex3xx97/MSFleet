@@ -3082,7 +3082,7 @@ namespace
         const std::wstring who = widen(net_ship_label(sid));
         auto give_up = [&]() -> bool {   // non-flee waiter: bounded float
             if (m.flee || ++m.hold_fails < FLOAT_TRY_MAX) return false;
-            log_line(STR("FLOAT hold gave up ship=") + std::to_wstring(sid) + STR(" dock=") + std::to_wstring(d) + STR(" after ") + std::to_wstring(m.hold_fails) + STR(" tries, holding here"));
+            log_line(STR("FLOAT hold gave up (fail) ship=") + std::to_wstring(sid) + STR(" dock=") + std::to_wstring(d) + STR(" after ") + std::to_wstring(m.hold_fails) + STR(" tries, holding here"));
             slot_arrive(ship, sid, m, s, d);
             return true;
         };
