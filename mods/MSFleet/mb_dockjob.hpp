@@ -922,7 +922,7 @@ namespace
                                     if (np0 != g_net_dockpos.end() && np0->second.known)
                                     {
                                         np0->second.from_object = true;
-                                        log_line(STR("DOCKPOS dock=") + std::to_wstring(j.dock) + STR(" learned from the dock object (manual flight)"));
+                                        log_line(STR("DOCK manual-flight dockpos dock=") + std::to_wstring(j.dock) + STR(" learned from the dock object"));
                                     }
                                 }
                             }
