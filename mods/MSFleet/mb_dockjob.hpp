@@ -907,8 +907,9 @@ namespace
                         continue;
                     }
                     int64_t fsum = 0;   // thruster fuel: hydrogen/deuterium [0] + enriched [2]; warp fuel [1] is not thrust; only readable positive amounts count
-                    for (int fi = 0; fi < N_FUEL; fi += 2) { std::wstring fw; UObject* fit = item_c(FUEL_ITEM[fi], fw); if (alive(fit)) { const int64_t ft = inv_total(ship, fit); if (ft > 0) fsum += ft; } }
-                    if (j.retries >= 2 && j.manual < 2 && fsum == 0)   // zero thruster fuel only; fuelled stuck ships keep the plain retry below
+                    bool fuel_known = true;   // inv_total: -1 = unreadable, 0 = item absent from a readable inventory
+                    for (int fi = 0; fi < N_FUEL; fi += 2) { std::wstring fw; UObject* fit = item_c(FUEL_ITEM[fi], fw); const int64_t ft = alive(fit) ? inv_total(ship, fit) : -1; if (ft < 0) fuel_known = false; else if (ft > 0) fsum += ft; }
+                    if (j.retries >= 2 && j.manual < 2 && fuel_known && fsum == 0)   // zero thruster fuel only, and only when every fuel item was readable (fail closed); fuelled stuck ships keep the plain retry below
                     {
                         {   // dock never visited by a docked ship: learn its position from the Dock object (same reader net_tick uses); fails silently
                             const auto kp0 = g_net_dockpos.find(j.dock);
