@@ -401,6 +401,18 @@ static void t_fuel_low()
     CHECK(!fuel_low(f, -1));                        // unreadable: never low
 }
 
+// WHY: st_hold refuel waits only for dock_fuel_idx(...). A warp-only dock must serve warp alone, so deuterium (on, low) cannot hold the ship.
+static void t_refuel_hold_served()
+{
+    Config c;
+    c.fuel[2].on = 1;                                       // deuterium enabled and below target
+    std::vector<DockTag> tags(1);
+    tags[0].id = 7; tags[0].refuel = true; tags[0].fuel = FUEL_BIT[1];   // [REFUEL][WARP] dock
+    CHECK((dock_fuel_idx(c, tags, 7) == std::vector<int>{1}));           // warp only
+    CHECK((dock_fuel_idx(c, tags, 7, 1 << 1) == std::vector<int>{}));    // warp vetoed on this ship -> nothing served
+    CHECK((dock_fuel_idx(c, tags, 9) == std::vector<int>{0, 1, 2}));     // untagged dock: all enabled fuels (old rule)
+}
+
 static void t_got_delta()
 {
     CHECK(got_delta(10, 4) == 6);
@@ -3072,7 +3084,7 @@ int main()
         {"fl_fuel_needed", t_fl_fuel_needed}, {"friendly_hold_default", t_friendly_hold_default},
         {"parse_cmd_line", t_parse_cmd_line}, {"cmd_seq_is_new", t_cmd_seq_is_new},
         {"belt", t_belt}, {"csq", t_csq}, {"sector_contains", t_sector_contains}, {"warp_fuel", t_warp_fuel},
-        {"cargo_pct", t_cargo_pct}, {"fuel_low", t_fuel_low}, {"got_delta", t_got_delta}, {"row_done", t_row_done},
+        {"cargo_pct", t_cargo_pct}, {"fuel_low", t_fuel_low}, {"refuel_hold_served", t_refuel_hold_served}, {"got_delta", t_got_delta}, {"row_done", t_row_done},
         {"item_next", t_item_next}, {"collect_verdict", t_collect_verdict}, {"sweep", t_sweep}, {"ore_scan_due", t_ore_scan_due}, {"idle_limit", t_idle_limit}, {"hull_dropped", t_hull_dropped}, {"dead_scan", t_dead_scan},
         {"dock_limit_giveup", t_dock_limit_giveup}, {"loop_guards", t_loop_guards}, {"setting_clamp", t_setting_clamp},{"unload_chain_more", t_unload_chain_more}, {"unload_leftover_keep", t_unload_leftover_keep},{"unload_cand", t_unload_cand}, {"unload_misc", t_unload_misc},{"refuel_stalled", t_refuel_stalled}, {"mine_radius", t_mine_radius},
         {"station", t_station}, {"mining_world_ready", t_mining_world_ready},

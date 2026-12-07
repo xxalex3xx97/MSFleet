@@ -3568,10 +3568,16 @@ namespace
         std::wstring left;
         if (is_refuel(m))
         {
+            // WHY: the dock only serves its own fuels (dock tags), so wait only for those. A warp-only dock never raises deuterium.
+            int veto = 0;
+            if (!ss_empty(g_ss)) veto = ss_fuel_veto(g_ss, sid, ss_group_of(sid), ss_role_of(sid));
+            const int dk = dock_of(ship);
+            std::vector<int> served;
+            if (dk > 0) served = dock_fuel_idx(c, g_dock_tags, dk, veto);
+            else for (int i = 0; i < N_FUEL; ++i) if (c.fuel[i].on) served.push_back(i);   // no dock id: old rule (all enabled fuels)
             int64_t sum = 0;
-            for (int i = 0; i < N_FUEL; ++i)
+            for (int i : served)
             {
-                if (!c.fuel[i].on) continue;
                 std::wstring w;
                 UObject* it = item_c(FUEL_ITEM[i], w);
                 const int64_t have = alive(it) ? inv_total(ship, it) : -1;
