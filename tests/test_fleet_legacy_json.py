@@ -2,6 +2,7 @@
 plus source checks for DockPos (C++, needs UE so it is checked by text only). Run: python -I tests\\test_fleet_legacy_json.py"""
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
