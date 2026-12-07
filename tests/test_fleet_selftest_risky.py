@@ -17,7 +17,7 @@ local function mk(o)
   o = o or {}
   local e = { ver = 0, text = "", sent = {}, sid = 65281, sector = "12", dock = 0, autop = 0, jump = o.jump or 1,
     pos = { 0, 0, 0 }, roles = { ["65281"] = o.role or "Mine" }, doing_text = o.doing or "Idle", stopped = 0,
-    tags = o.tags or { refuel = { 7 } }, cap = o.cap or {}, inv = { [1] = { Hydrogen = 10, Deuterium = 5 },
+    tags = o.tags or { refuel = { 7 } }, cap = o.cap or {}, inv = o.inv or { [1] = { Hydrogen = 10, Deuterium = 5 },
     [2] = { ["Warp fuel"] = 100 }, [3] = {} }, pend = nil, pend_clock = 0 }
   local function hyd() return e.inv[1].Hydrogen or 0 end
   local function deu() return e.inv[1].Deuterium or 0 end
@@ -27,7 +27,7 @@ local function mk(o)
     return table.concat({ "sector=" .. e.sector, string.format("pos_uu=%d,%d,%d", e.pos[1], e.pos[2], e.pos[3]),
       "dock_id=" .. e.dock, "jump_set=" .. e.jump, "charging=0", "autopilot=" .. e.autop, "dock_job=none",
       "hull=" .. (e.hull or "100/100"), "shield=" .. (e.shield or "50/50"),
-      "fuel_hydrogen=" .. hyd(), "fuel_deuterium=" .. deu(), "fuel_warp=" .. wrp() }, "\n") .. "\n"
+      "fuel_hydrogen=" .. hyd(), "fuel_deuterium=" .. (deu() + (o.other_deu or 0)), "fuel_warp=" .. wrp() }, "\n") .. "\n"
   end
   e.version = function() return e.ver end
   e.get = function() return e.text end
@@ -81,7 +81,7 @@ local function mk(o)
   e.belt_sector = function() return o.belt or "9" end
   if o.spawn ~= false then e.spawn_enemy = o.spawn or function() return true end end
   -- S5c: the st:log:PROBE spawn reply; default = the game's ok line, spawn_line = false -> no line (reply not seen)
-  e.spawn_line = (o.spawn_line == nil) and "test cmd: seq=7 result: ok" or o.spawn_line
+  e.spawn_line = (o.spawn_line == nil) and "test cmd: seq=7 result: ok spawn sent" or o.spawn_line
   local base_send = e.send
   e.send = function(c)
     if c ~= "st:log:test cmd: seq=" then return base_send(c) end
@@ -160,6 +160,16 @@ do
   local mv
   for _, m in ipairs(d.moved) do if m.item == "Hydrogen" then mv = m end end
   eq(mv and mv.left, 6, "D9 leftover listed in moved list")
+  -- thruster fuel only: warp fuel in cargo is never moved
+  e = mk { inv = { [1] = { Hydrogen = 10, ["Warp fuel"] = 100 }, [2] = {}, [3] = {} } }
+  d = run({ "D9" }, e)
+  eq(res(d, "D9"), "PASS", "D9 thruster-only pass")
+  eq(e.inv[1]["Warp fuel"], 100, "D9 warp fuel stays in cargo")
+  eq(e.inv[3]["Warp fuel"], nil, "D9 warp fuel never reaches the unit")
+  -- deuterium in another store (no thruster row in cargo, fuel not empty) -> SKIP, not FAIL
+  d = run({ "D9" }, mk { inv = { [1] = { ["Warp fuel"] = 100 }, [2] = {}, [3] = {} }, other_deu = 5 })
+  eq(res(d, "D9"), "SKIP", "D9 SKIP without thruster row in cargo")
+  eq(has(find(d, "D9").detail, "deuterium is not in cargo inv"), true, "D9 SKIP reason")
 end
 
 -- D10 refuel: fuel added is moved back to the unit; partial return when the unit is full
@@ -303,6 +313,10 @@ e = mk { doing = "Attacking" }
 d = run({ "F3.spawn" }, e)
 eq(res(d, "F3.spawn"), "PASS", "F3 reply result=ok: PASS")
 eq(has(find(d, "F3.spawn").detail, "result: ok"), true, "F3 PASS quotes the reply")
+e = mk { doing = "Attacking", spawn_line = "test cmd: seq=7 result: ok" }   -- not the spawn reply: not accepted
+d = run({ "F3.spawn" }, e)
+eq(res(d, "F3.spawn"), "FAIL", "F3 non-spawn result line: not accepted")
+eq(has(find(d, "F3.spawn").detail, "reply not seen"), true, "F3 non-spawn result line: reply not seen")
 
 -- D8 covered by E5 (E5 passed in the same run, D8 runs after it); without E5 the check is not weakened
 do

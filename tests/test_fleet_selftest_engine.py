@@ -61,6 +61,15 @@ do
   eq(d.results[2].result, "PASS", "fail continues"); eq(select(2, eng:state()), nil, "fail no abort")
 end
 
+-- observe may return "SKIP", why: recorded SKIP with the reason, run continues
+do
+  local eng = SE.new(env(), { S("a", { observe = function() return "SKIP", "why" end }), S("b") })
+  run(eng, 1)
+  local d = eng:data(true)
+  eq(d.results[1].result, "SKIP", "observe SKIP result"); eq(d.results[1].detail, "why", "observe SKIP detail")
+  eq(d.results[2].result, "PASS", "observe SKIP continues")
+end
+
 -- skip (skip reason) and pre (precondition FAIL): no act for either
 do
   seq()

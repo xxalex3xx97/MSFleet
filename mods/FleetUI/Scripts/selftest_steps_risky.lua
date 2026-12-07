@@ -124,7 +124,7 @@ local function spawn_line(txt)
   local found
   for l in txt:gmatch("[^\r\n]+") do
     local m = l:match("^log=(.*)$")
-    if m and m:find("test cmd: seq=", 1, true) and m:find("result:", 1, true) then found = m end
+    if m and not found and m:find("test cmd: seq=", 1, true) and (m:find("result: ok spawn", 1, true) or m:find("result: error", 1, true)) then found = m end
   end
   return found
 end
@@ -200,11 +200,12 @@ local function expect_fuel(p)
   return want
 end
 
--- fuel this test moved into inventory inv (sum over the forward moves of that item)
+-- fuel this test moved into inventory inv (sum over the forward moves of that fuel; matched by fuel field, not item name)
 local function test_in(p, inv, item)
-  local n = 0
+  local n, f = 0, field_of(item)
+  if not f then return 0 end
   for _, m in ipairs(p.mv) do
-    if tostring(m.to) == tostring(inv) and m.item == item then n = n + (m.qty or 0) end
+    if tostring(m.to) == tostring(inv) and field_of(m.item) == f then n = n + (m.qty or 0) end
   end
   return n
 end
@@ -311,7 +312,7 @@ end
 
 -- FleetAttack.txt byte tracking for a step that writes it (needs env data hooks; absent hooks = nothing tracked)
 local ATK_FILE = "FleetAttack.txt"
-local RG_FILE = "FleetRoles.txt"
+local ROLES_FILE = "FleetRoles.txt"
 local function atk_backup(env, c, p, names)   -- names: files to back up + touch (default FleetAttack.txt); same scheme as C1 backup()
   if not (env.data_file and env.read_file and env.write_file) then return end
   p.bak, p.order = p.bak or {}, p.order or {}
@@ -391,7 +392,8 @@ function M.build(env)
           if p.last and c.now() - p.last < MOVE_GAP_SECS then return nil end
           local rows = env.inv_slots(p.cargo)
           if rows == nil then return nil end   -- slot list not read back yet (the move is still in flight)
-          local row = find_row(rows, nil)
+          local row = find_row(rows, "Hydrogen") or find_row(rows, "Deuterium")   -- thruster fuel only, never warp fuel
+          if not row then p.nothr = true end
           if not row or #p.mv >= MAX_MOVES then p.stage, p.t = "empty", c.now(); return nil end
           local m = { item = row.item, qty = num(row.qty) or 0, from = p.cargo, to = p.unit, slot = row.slot }
           c.moved[#c.moved + 1] = m
@@ -404,7 +406,10 @@ function M.build(env)
           local kv = probe(env, c, q, "st:snap"); if not kv then return nil end
           local f = fuel_of(kv)
           if f.fuel_hydrogen == 0 and f.fuel_deuterium == 0 then p.stage, p.t = "manual", c.now(); return nil end
-          if c.now() - p.t > STOP_SECS then return false, "thruster fuel not empty: H " .. f.fuel_hydrogen .. " D " .. f.fuel_deuterium end
+          if c.now() - p.t > STOP_SECS then
+            if p.nothr then return "SKIP", "deuterium is not in cargo inv: cannot empty thruster fuel" end
+            return false, "thruster fuel not empty: H " .. f.fuel_hydrogen .. " D " .. f.fuel_deuterium
+          end
           return nil
         end
         if p.stage == "manual" then
@@ -616,7 +621,7 @@ function M.build(env)
         local cur = (env.ship_row() or {}).role
         if cur ~= "Mine" then   -- resumed runs skip C1/C2: E6 applies Mine itself (temp role, undo restores)
           p.roleset, p.orig, p.stage = true, cur or "None", "role"
-          atk_backup(env, c, p, { RG_FILE })
+          atk_backup(env, c, p, { ROLES_FILE })
           env.apply_role(ids(env), "Mine")
         else
           p.stage = "out"; env.fleet.warp_belt(ids(env))
@@ -734,10 +739,16 @@ function M.build(env)
       act = function(c)
         p.acted, p.t = true, c.now()
         p.orig = env.fleet.roles_load()[tostring(env.sid)] or "None"
-        atk_backup(env, c, p, { RG_FILE, ATK_FILE })
+        atk_backup(env, c, p, { ROLES_FILE, ATK_FILE, "FleetRoleGroups.txt" })
         env.apply_role(ids(env), "Attack")
         -- applyRole drops the ship from its groups: the temp attack group goes in AFTER it (same call the Fleet window uses; grp = ship id, as in the C4 clean fix)
         if env.fleet.attack_set then env.fleet.attack_set(ids(env), { search = "current", grp = tonumber(env.sid) or 0 }) end
+        -- temp Attack group row in FleetRoleGroups.txt (same as move's temp_group); undo restores the file bytes
+        if env.fleet.group_missing and env.fleet.group_missing(tostring(env.sid), "Attack") then
+          local g = env.fleet.rgroups_load() or {}
+          g[#g + 1] = { role = "Attack", target = "current", set = {}, ids = { tostring(env.sid) } }
+          env.fleet.rgroups_save(g)
+        end
         env.fleet.start(ids(env))
       end,
       observe = function(c)

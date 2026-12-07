@@ -424,8 +424,6 @@ function M.build(env)
         if r then return r end
         local R = RUN(env)
         if not R.taken then return "no start snapshot (M0 not run): a refused dock_to must never change fleet state" end
-        -- product undocks before validating the dock id (PRODUCT BUG, S4): never run it on a docked ship
-        if R.dock then return "ship docked at start (dock " .. tostring(R.dock) .. "): a bad dock id would undock it" end
         return nil
       end,
       act = function(c)

@@ -234,6 +234,14 @@ do
   e.tags = { park = { 3 } }
   eq(run({ "D3.park" }, e).results[1].result, "PASS", "D3 park pass (docked after)")
   eq(e.log[1], "park", "D3 park sent")
+  -- D3.settle: stop sent and autopilot read off before the refuel order; SKIP without refuel tag
+  e = mk {}
+  eq(run({ "D3.settle" }, e).results[1].result, "SKIP", "D3.settle skip without refuel tag")
+  e = mk { probe = { ["st:snap"] = "autopilot=0\ndock_job=none\n" } }
+  e.tags = { refuel = { 3 } }
+  local d = run({ "D3.settle" }, e)
+  eq(d.results[1].result, "PASS", "D3.settle pass")
+  eq(e.log[1], "stop", "D3.settle sends stop")
 end
 
 -- D3 dock PASS on docked dock_id; D4 undock: snap docked then undocked

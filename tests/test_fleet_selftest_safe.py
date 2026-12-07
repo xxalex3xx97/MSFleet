@@ -306,13 +306,14 @@ do
   e = mk {}; e.RUN = { taken = true }; e.fleet.dock_to = function() end
   local d = run({ "G3" }, e)
   eq(d.results[1].result, "FAIL", "G3 fail"); eq(has(d.results[1].detail, "999999"), true, "G3 detail")
-  -- never changes fleet state: no run-start snapshot or a docked ship = SKIP, dock_to never called
+  -- never changes fleet state: no run-start snapshot = SKIP, dock_to never called
   e = mk {}; e.fleet.dock_to = function() e.called = true end
   d = run({ "G3" }, e)
   eq(d.results[1].result, "SKIP", "G3 skip before the snapshot"); eq(e.called, nil, "G3 sent nothing before the snapshot")
+  -- docked ship: no skip any more (stale docked skip removed), G3 runs and sends dock_to
   e = mk {}; e.RUN = { taken = true, dock = "45005" }; e.fleet.dock_to = function() e.called = true end
   d = run({ "G3" }, e)
-  eq(d.results[1].result, "SKIP", "G3 skip when docked"); eq(has(d.results[1].detail, "45005"), true, "G3 docked reason"); eq(e.called, nil, "G3 no dock_to on a docked ship")
+  eq(d.results[1].result ~= "SKIP", true, "G3 runs on a docked ship"); eq(e.called, true, "G3 sends dock_to on a docked ship")
   e = mk {}; e.fleet.reasons = nil
   eq(run({ "G3" }, e).results[1].result, "SKIP", "G3 skip")
 end

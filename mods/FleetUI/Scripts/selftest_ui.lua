@@ -277,6 +277,7 @@ function M.new(deps)
           local ok = kv.ok == "1"
           INV.ids = { sid = kv.sid, cargo = tonumber(kv.cargo) or 0, warp = tonumber(kv.warp) or 0, unit = tonumber(kv.unit) or 0, ok = ok }
           INV.err = (not ok) and (kv.why or kv.rc or "ids not read") or nil
+          slog("inv ids reply sid=" .. tostring(kv.sid) .. " rc=" .. tostring(kv.rc) .. " cargo=" .. tostring(kv.cargo) .. " warp=" .. tostring(kv.warp) .. " unit=" .. tostring(kv.unit))
           if not ok then INV.verified = false end
           slog(ok and ("inv ids ok cargo=" .. INV.ids.cargo .. " warp=" .. INV.ids.warp .. " unit=" .. INV.ids.unit)
             or ("inv ids not ok: " .. tostring(INV.err)))

@@ -267,6 +267,7 @@ function Engine:_run()
   local ok, r, why = self:_try(c.s.observe)
   if not ok then return self:_step_error(c, r) end
   if r == nil then return end
+  if r == "SKIP" then return self:_done(c, "SKIP", tostring(why or "")) end   -- observe may SKIP (string result), e.g. D9 no thruster row
   self:_done(c, r and "PASS" or "FAIL", tostring(why or ""))
 end
 

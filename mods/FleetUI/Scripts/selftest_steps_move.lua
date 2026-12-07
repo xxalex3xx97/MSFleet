@@ -9,6 +9,7 @@
 local M = {}
 local PROBE = "SelfTestProbe.txt"
 local SETTLE_SECS = 2      -- let a stop / hold land before reading the ship
+local SETTLE_BOUND_SECS = 10   -- D3.settle: autopilot must read off within this long after the stop
 local ROLE_SECS = 8        -- FleetRoles.txt sync after a role write
 local RUN_SECS = 20        -- a started role shows a doing text within this
 local DOCK_SECS = 120      -- fly + dock
@@ -18,6 +19,7 @@ local ROUTE_WAIT_S = 5
 local TEST_RID = 990001    -- first convoy id tried for the test route; each run takes the first FREE id of TEST_RID..TEST_RID+TEST_RIDS-1
 local TEST_RIDS = 20
 local RG_FILE, ESC_FILE, HAUL_FILE, CLEAN_FILE = "FleetRoleGroups.txt", "FleetEscort.txt", "FleetHaulGroups.txt", "FleetClean.txt"
+local ROLES_FILE, ATK_FILE = "FleetRoles.txt", "FleetAttack.txt"
 local QUEUE_SECS = 240        -- D3.dock / D3.dock_to: a ship queued behind a busy dock (net wait_busy) keeps waiting this long
 local GROUP_TARGET = { Attack = "current", Defend = "none", Clean = "any", Haul = "route" }
 local ROLES = {
@@ -85,6 +87,12 @@ local function docked_at(kv)
   local d = kv and kv.dock_id
   if d == nil or d == "" or d == "0" or d == "none" or d == "-1" then return nil end
   return d
+end
+
+-- last probe read of this run, for failure text when no snapshot arrives
+local function last_state(env)
+  local L = RUN(env).last or {}
+  return "dock " .. tostring(L.dock_id) .. ", sector " .. tostring(L.sector) .. ", cargo " .. tostring(L.cargo)
 end
 
 -- total cargo units from "Ore:10,Iron:5" (none / -1 -> 0)
@@ -228,6 +236,7 @@ function M.build(env)
         r.fuel = { hydrogen = kv.fuel_hydrogen, deuterium = kv.fuel_deuterium, warp = kv.fuel_warp }
         local row = env.ship_row and env.ship_row()
         r.role0 = (row and row.role) or (env.fleet and env.fleet.roles_load and env.fleet.roles_load()[tostring(env.sid)]) or "None"
+        SH.role0 = r.role0
         r.disk0 = {}   -- telemetry files already on disk at run start (A4 tells stale leftovers from files this session wrote)
         if env.live_names and env.data_file and env.read_file then
           for _, n in ipairs(env.live_names() or {}) do r.disk0[n] = env.read_file(env.data_file(n)) end
@@ -263,7 +272,7 @@ function M.build(env)
       act = function(c)
         p.acted, p.i, p.res, p.fails = true, 0, {}, 0
         p.orig = env.fleet.roles_load()[tostring(env.sid)] or "None"
-        backup(env, c, p, { RG_FILE, ESC_FILE, CLEAN_FILE })
+        backup(env, c, p, { ROLES_FILE, RG_FILE, ESC_FILE, CLEAN_FILE, ATK_FILE })
       end,
       observe = function(c)
         while true do
@@ -328,7 +337,7 @@ function M.build(env)
       end,
       act = function(c)
         p.acted, p.t0 = true, c.now()
-        backup(env, c, p, { RG_FILE, ESC_FILE, CLEAN_FILE })
+        backup(env, c, p, { ROLES_FILE, RG_FILE, ESC_FILE, CLEAN_FILE, ATK_FILE })
         env.apply_role(ids(env), eng)
         temp_group(env, eng)
         if eng == "Clean" and env.fleet.group_missing(env.sid, "Clean") then p.nogroup = true end
@@ -348,6 +357,12 @@ function M.build(env)
       end,
       undo = function(c)
         stop_undo(env, p, c)
+        -- role back first (ship alive, role was written), then the files
+        if p.acted and not p.roled and not lost(c) and SH.role0 then
+          p.roled = true
+          env.apply_role(ids(env), SH.role0)
+          return nil
+        end
         return restore_files(env, p)
       end }
   end
@@ -400,8 +415,9 @@ function M.build(env)
       end,
       act = function(c)
         p.acted, p.t0 = true, c.now()
+        c.send("st:mark:begin")   -- ring on: the game's log lines of this step land in it
         p.rid = free_rid(env) or TEST_RID
-        backup(env, c, p, { RG_FILE, HAUL_FILE, route_name(p.rid) })   -- undo restores these bytes: route file deleted, group line gone, also on abort
+        backup(env, c, p, { ROLES_FILE, ATK_FILE, RG_FILE, HAUL_FILE, route_name(p.rid) })   -- undo restores these bytes: route file deleted, group line gone, also on abort
         env.apply_role(ids(env), "Haul")
         temp_group(env, "Haul")
         local route = { hstep("wait", ROUTE_WAIT_S) }
@@ -413,6 +429,8 @@ function M.build(env)
       observe = function(c)
         local d = env.doing(env.sid)
         if not idle(d) then return true, "convoy running: " .. tostring(d) end
+        local hs = env.fleet.haul_state and env.fleet.haul_state()[tostring(p.rid)]
+        if hs and hs ~= "" then return true, "convoy: " .. hs end
         if env.version and env.get then   -- observe the engine's AUTOSTART ... role=haul log line instead of the row text alone
           local kv = probe(env, c, p, "st:log:AUTOSTART")
           if kv then
@@ -425,6 +443,7 @@ function M.build(env)
       end,
       undo = function(c)
         stop_undo(env, p, c)
+        if p.acted and not p.ended then p.ended = true; c.send("st:mark:end") end
         return restore_files(env, p)
       end }
   end
@@ -485,7 +504,7 @@ function M.build(env)
           if p.start and not p.left and p.seen and tostring(p.seen) == tostring(p.target) and deadline(c, p, limit) then
             return true, "already docked at its start dock " .. tostring(p.target) .. " (no undock observed)"
           end
-          if deadline(c, p, limit) then return false, "no snapshot after " .. limit .. " s" end
+          if deadline(c, p, limit) then return false, "no snapshot after " .. limit .. " s; last known state: " .. last_state(env) end
           return nil
         end
         if kv and p.start and not docked_at(kv) then p.left = true end
@@ -511,6 +530,13 @@ function M.build(env)
 
   dock_step("D3.dock", "dock (automatic)", "M", "docked", {
     queue = true,
+    skip = function(env)
+      local s = SH.snap
+      if s and s.cargo ~= nil and cargo_sum(s.cargo) <= 0 then
+        return "empty cargo: automatic dock = Nothing to unload (use dock_to)"
+      end
+      return nil
+    end,
     -- ship started docked: undock + dock_to its OWN start dock (the automatic choice may be a busy dock); queue redirect still applies
     send = function(env, i, p)
       local s = docked_at(SH.snap or {})
@@ -540,6 +566,27 @@ function M.build(env)
       if b < a then return true, "cargo " .. a .. " -> " .. b end
       return false, "cargo unchanged at " .. b
     end })
+  do -- D3.settle: stop the ship and wait for autopilot off before the refuel order (clears stale orders from C3/C4)
+    local p = {}
+    add { id = "D3.settle", name = "settle before refuel (stop, autopilot off)", risk = "S", timeout = 10 + STOP_SECS,
+      skip = function()
+        local r = need(env, "version", "get") or fleet_need(env, "emergency_stop", "dock_tags")
+        if r then return r end
+        return tag_skip("refuel", "no refuel dock tagged")(env)
+      end,
+      act = function(c) p.t0 = c.now(); env.fleet.emergency_stop(ids(env)) end,
+      observe = function(c)
+        if c.now() - p.t0 < SETTLE_SECS then return nil end
+        local kv = probe(env, c, p, "st:snap")
+        if not kv then
+          if c.now() - p.t0 > SETTLE_BOUND_SECS then return false, "no snapshot after stop" end
+          return nil
+        end
+        if not on(kv.autopilot) then return true, "autopilot off before refuel" end
+        if c.now() - p.t0 > SETTLE_BOUND_SECS then return false, "autopilot still on " .. SETTLE_BOUND_SECS .. " s after stop" end
+        return nil
+      end }
+  end
   dock_step("D3.refuel", "refuel at refuel dock (REAL fuel)", "R", "refuelled", {
     skip = tag_skip("refuel", "no refuel dock tagged"),
     send = function(env, i) env.fleet.refuel(i) end,
