@@ -169,7 +169,7 @@ def main_build():
     _collapse(_find(w, 'Pnl_StSelfConfirm'))
     # body teleport (dev, F9 twin): plain row like Resume; Lua (dev_win.lua) fills Txt_DvBodyTp
     _hb(w, 'Row_DvBodyTp', 'Col_Dv', var=True, h='Fill', pad=(0, 4, 0, 4))
-    sized_button(w, 'Btn_DvBodyTp', 'Row_DvBodyTp', 'Txt_DvBodyTpLbl', 'Teleport body to camera (F9)', 200, 22, BUTTON, FONTS[1], pad=(0, 0, 6, 0), v='Center')
+    sized_button(w, 'Btn_DvBodyTp', 'Row_DvBodyTp', 'Txt_DvBodyTpLbl', 'Teleport body to camera (F9)', 280, 22, BUTTON, FONTS[1], pad=(0, 0, 6, 0), v='Center')
     _t(w, 'Txt_DvBodyTp', 'Row_DvBodyTp', FONTS[1], DIM, label='', pad=(0, 0, 0, 0), h='Left', v='Center')
     _vb(w, 'Pnl_PageCombat', 'Col_Dv', var=True, h='Fill')
     combat_page(w)
