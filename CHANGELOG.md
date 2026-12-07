@@ -1,8 +1,18 @@
 # Changelog
 
-## Unreleased
+## 0.10.0 (2026-12-08)
 
+- **Switches in config.json.** Every switch lives in `Mods\MSFleet\config.json`. The old marker `.txt` files are imported once, then deleted after the write is verified. Downgrading to 0.9.x loses these switches.
+- **State in .json files.** Ship state and dock data are `.json` files. Old `.txt` state is imported once, then deleted. Downgrading to 0.9.x loses this data.
+- **Logs folder.** Logs go to `Mods\MSFleet\logs`. Telemetry stays in memory; no loose `.txt` files in `dlls`.
 - **Armed jump target cleared.** A ship Fleet runs a dock job on, whose game jump target stays armed (frozen throttle, no dock move), now gets the target cancelled through MSCore jump_cancel (MSCore API 32, optional; older MSCore: logged `DOCK jump-target cancel failed`, nothing else). Done at the dock stall, when a Fleet warp run is cancelled or times out, and when the dock job is cancelled. Never for a ship you pilot or warp by hand, a ship with a Fleet warp run active, or a jump that is charging. Log line `DOCK jump-target cancelled ship=..`.
+- **Fixed: zero-fuel ship.** A ship with no fuel is flown by hand to its dock: manual flight starts beyond 25 m and stops 15 m from the dock.
+- **Fixed: refuel dock with some fuels.** A ship at a refuel dock that serves only some fuels (e.g. a warp-only dock) leaves when those are full and no longer waits for a fuel the dock does not serve.
+- **Ghost-dock heal.** The ghost-dock heal runs at job start, on ledger mismatch and on dock retry (MSCore API 31, optional).
+- **Removed docks.** Removed docks drop out of the dock lists (MSCore API 30, optional).
+- **Waiting ships float.** Ships waiting for a busy dock (refuel, return and retreat queue) float at a float point instead of hovering at the dock. A ship that undocks with no parking dock floats at the dock float point.
+- **Known limit.** A ship that loads attached to a station (sim parent) cannot dock.
+- **Requires MSCore 0.10.0.**
 
 ## 0.9.6 (2026-12-04)
 
