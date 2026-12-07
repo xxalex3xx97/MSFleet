@@ -11,7 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SCRIPTS = os.path.join(ROOT, "mods", "FleetUI", "Scripts")
 SRC_LUA = os.path.join(SCRIPTS, "fleet_stubs.lua")
-LUA = os.environ.get("MS_LUA", r"F:\MainSequence\tools\lua\lua.exe")
+LUA = os.environ.get("MS_LUA") or shutil.which("lua") or shutil.which("lua.exe") or shutil.which("lua5.4") or shutil.which("lua54") or r"F:\MainSequence\tools\lua\lua.exe"
 fails = 0
 
 
