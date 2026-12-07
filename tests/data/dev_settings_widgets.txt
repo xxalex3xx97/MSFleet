@@ -24,6 +24,9 @@ Btn_StSelfTest	button
 Btn_StSelfStop	button
 Btn_StSelfRestore	button
 Btn_StSelfResume	button
+Row_DvBodyTp	row
+Btn_DvBodyTp	button
+Txt_DvBodyTp	label
 Txt_StSelfResume	label
 Txt_StSelfShip	label
 Txt_StSelfProg	label

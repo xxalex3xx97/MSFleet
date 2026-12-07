@@ -1,4 +1,5 @@
 -- FleetUI: standalone fleet window (WBP_FleetWindow via fleet_win.lua). F5 = toggle, ESC / X = close.
+-- F9 = dev: teleport body to spectator camera (body_tp.lua -> MSCore body API).
 -- Independent of the standalone Mining mod. Every bind is guarded.
 local TAG = "[FleetUI] "
 local SRC = debug.getinfo(1, "S").source:match("^@(.*[/\\])") or ""
@@ -16,4 +17,16 @@ pcall(function()
   end)
 end)
 
-print(TAG .. "loaded. F5 = fleet window\n")
+pcall(function()
+  RegisterKeyBind(Key.F9, function()
+    pcall(ExecuteInGameThread, function()
+      local okB, BT = pcall(dofile, SRC .. "body_tp.lua")
+      if okB and type(BT) == "table" then
+        local ok, msg = BT.go()
+        print(TAG .. "body teleport: " .. tostring(msg) .. "\n")
+      end
+    end)
+  end)
+end)
+
+print(TAG .. "loaded. F5 = fleet window, F9 = body teleport (dev)\n")

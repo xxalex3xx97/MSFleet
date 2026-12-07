@@ -17,7 +17,7 @@ def manifest():
          ('Row_StAutoLoad', 'row'), ('Chk_SsAutoLoad', 'control'), ('Txt_SsAutoLoadLbl', 'label'),
          ('Row_StAutoRole', 'row'), ('Chk_SsAutoRole', 'control'), ('Txt_SsAutoRoleLbl', 'label'),
          ('Row_StTags', 'row'), ('Chk_SsTags', 'control'), ('Txt_SsTagsLbl', 'label'),
-         ('Row_StSelfTest', 'page'), ('Row_StSelfBtns', 'row'), ('Btn_StSelfTest', 'button'), ('Btn_StSelfStop', 'button'), ('Btn_StSelfRestore', 'button'), ('Btn_StSelfResume', 'button'), ('Txt_StSelfResume', 'label'),
+         ('Row_StSelfTest', 'page'), ('Row_StSelfBtns', 'row'), ('Btn_StSelfTest', 'button'), ('Btn_StSelfStop', 'button'), ('Btn_StSelfRestore', 'button'), ('Btn_StSelfResume', 'button'), ('Row_DvBodyTp', 'row'), ('Btn_DvBodyTp', 'button'), ('Txt_DvBodyTp', 'label'), ('Txt_StSelfResume', 'label'),
          ('Txt_StSelfShip', 'label'), ('Txt_StSelfProg', 'label'), ('Txt_StSelfSum', 'label'), ('Txt_StSelfPath', 'label'),
          ('Pnl_StSelfConfirm', 'page'), ('Txt_StSelfConfTitle', 'label'), ('Txt_StSelfConfBody', 'label'), ('Row_StSelfConfBtns', 'row'), ('Btn_StSelfConfRun', 'button'), ('Btn_StSelfConfCancel', 'button'),
          ('Pnl_PageCombat', 'page'), ('Txt_CbTitle', 'label'), ('Txt_CbNote', 'label'), ('Row_CbSecs', 'row'), ('Btn_CbSecReset', 'button'), ('Txt_CbSecReset', 'label'), ('Txt_CbMsg', 'label'),
@@ -167,6 +167,10 @@ def main_build():
     sized_button(w, 'Btn_StSelfConfRun', 'Row_StSelfConfBtns', 'Txt_StSelfConfRunLbl', 'Run', 90, 22, GOLD, FONTS[1], txt_hex=DARKTXT, pad=(0, 0, 6, 0), v='Center')
     sized_button(w, 'Btn_StSelfConfCancel', 'Row_StSelfConfBtns', 'Txt_StSelfConfCancelLbl', 'Cancel', 90, 22, BUTTON, FONTS[1], v='Center')
     _collapse(_find(w, 'Pnl_StSelfConfirm'))
+    # body teleport (dev, F9 twin): plain row like Resume; Lua (dev_win.lua) fills Txt_DvBodyTp
+    _hb(w, 'Row_DvBodyTp', 'Col_Dv', var=True, h='Fill', pad=(0, 4, 0, 4))
+    sized_button(w, 'Btn_DvBodyTp', 'Row_DvBodyTp', 'Txt_DvBodyTpLbl', 'Teleport body to camera (F9)', 200, 22, BUTTON, FONTS[1], pad=(0, 0, 6, 0), v='Center')
+    _t(w, 'Txt_DvBodyTp', 'Row_DvBodyTp', FONTS[1], DIM, label='', pad=(0, 0, 0, 0), h='Left', v='Center')
     _vb(w, 'Pnl_PageCombat', 'Col_Dv', var=True, h='Fill')
     combat_page(w)
     save(w)

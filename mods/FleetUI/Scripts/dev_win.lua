@@ -1,6 +1,9 @@
 -- Dev settings window (WBP_FleetDevSettings): cog options + Combat/engine page, moved 1:1. Loader says unavailable -> D.open() false -> caller uses the old in-window UI.
 return function(X)
   local UI, api, M = X.UI, X.api, X.M
+  local SRC = debug.getinfo(1, "S").source:match("^@(.*[/\\])") or ""
+  local okBT, BT = pcall(dofile, SRC .. "body_tp.lua")
+  if not (okBT and type(BT) == "table") then BT = nil end
   local D = {}
   function D.find() return api.subShown and api.subShown("dev") and api.subFind("dev") or nil end   -- nil = old UI is the active surface
   function D.open() return api.subOpen ~= nil and api.subOpen("dev") == true end
@@ -72,6 +75,11 @@ return function(X)
       local ok, why = UI.selftest.cancel()
       ST.confirm = false
       if not ok then ST.msg = tostring(why) end
+    end)
+    UI.bind_button(f, "Btn_DvBodyTp", function()
+      local okR, res, msg = pcall(function() if not BT then return false, "body teleport module missing" end; return BT.go() end)
+      local txt = okR and tostring(msg) or tostring(res)
+      pcall(function() local o = f("Txt_DvBodyTp"); if o and api.ok(o) then UI.text(o, txt) end end)
     end)
     UI.bindCombat(f, function() D.paint() end)
   end

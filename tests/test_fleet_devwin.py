@@ -68,6 +68,7 @@ def manifest_checks():
     chk("manifest: derived %d names" % len(names), len(names) > 100)
     missing = sorted(names - man)
     chk("manifest: all widget names present (missing %s)" % missing[:8], not missing)
+    chk("manifest: body teleport row/button/label present", {"Row_DvBodyTp", "Btn_DvBodyTp", "Txt_DvBodyTp"} <= man)
 
 
 def drift_checks():
@@ -93,6 +94,15 @@ def source_checks():
     chk("src add_fleet_window builds Pnl_Settings", re.search(r"add\(main, U\.CanvasPanel, 'Pnl_Settings'", fw) is not None)
     rp = read(os.path.join(PYS, "add_role_pages.py"))
     chk("src add_role_pages builds Pnl_PageCombat", "'Sz_CbPool', 'Pnl_PageCombat'" in rp)
+    ss = read(os.path.join(SRC, "shipset_ui.lua"))
+    dv = read(os.path.join(SRC, "dev_win.lua"))
+    chk("src dev_win binds Btn_DvBodyTp before bindCombat", "UI.bind_button(f, \"Btn_DvBodyTp\"" in dv and dv.index("\"Btn_DvBodyTp\"") < dv.index("UI.bindCombat(f"))
+    bt = read(os.path.join(SRC, "body_tp.lua"))
+    for bad in ("DMSCharacter", "SetCharacterLocation", "LocalEnv", "K2_GetActorLocation", "/Game/"):
+        chk("src body_tp.lua has no game name %s" % bad, bad not in bt)
+    chk("src body_tp.lua calls MSCore MS.body.teleport_body_to_camera only", "MS.body" in bt and "teleport_body_to_camera" in bt)
+    das = read(os.path.join(PYS, "add_dev_settings.py"))
+    chk("src add_dev_settings builds Row_DvBodyTp/Btn_DvBodyTp", "'Row_DvBodyTp'" in das and "'Btn_DvBodyTp'" in das)
     ss = read(os.path.join(SRC, "shipset_ui.lua"))
     chk("src shipset_ui defines cfind with Pnl_Settings fallback", re.search(r'local function cfind\(\).*UI\.index\("Pnl_Settings"\)', ss) is not None)
     chk("src shipset_ui cog code uses cfind()", len(re.findall(r"cfind\(\)", ss)) >= 3)
@@ -140,7 +150,7 @@ do
   local X = env(); local f = function() end
   X.D.bind(f)
   eq(X.calls[1], "sub_find", "bind: sub_find first"); eq(X.subf, f, "bind: sub_find gets finder")
-  for _, nm in ipairs({ "Btn_DvClose", "Btn_DvOutside", "Btn_StTsMinus", "Btn_StTsPlus" }) do
+  for _, nm in ipairs({ "Btn_DvClose", "Btn_DvOutside", "Btn_StTsMinus", "Btn_StTsPlus", "Btn_DvBodyTp" }) do
     eq(X.binds[nm] and X.binds[nm].f, f, "bind: " .. nm .. " via finder")
   end
   eq(X.bcf, f, "bind: bindCombat gets finder"); eq(type(X.rp), "function", "bind: bindCombat repaint fn")
@@ -148,6 +158,7 @@ do
   eq(X.calls[#X.calls], "close:dev", "bind: close handler subClose('dev')")
   X.binds.Btn_StTsMinus.fn(); eq(X.calls[#X.calls], "step:-1", "bind: minus steps -1")
   X.binds.Btn_StTsPlus.fn(); eq(X.calls[#X.calls], "step:1", "bind: plus steps 1")
+  eq(pcall(X.binds.Btn_DvBodyTp.fn), true, "bodytp: handler never throws without MSCore (no UI.text / api.ok)")
 end
 
 -- show (shown: repaint; not shown: no repaint)
