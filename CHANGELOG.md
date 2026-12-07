@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Armed jump target cleared.** A ship Fleet runs a dock job on, whose game jump target stays armed (frozen throttle, no dock move), now gets the target cancelled through MSCore jump_cancel (MSCore API 32, optional; older MSCore: logged `DOCK jump-target cancel failed`, nothing else). Done at the dock stall, when a Fleet warp run is cancelled or times out, and when the dock job is cancelled. Never for a ship you pilot or warp by hand, a ship with a Fleet warp run active, or a jump that is charging. Log line `DOCK jump-target cancelled ship=..`.
+
 ## 0.9.6 (2026-12-04)
 
 - **Fixed: picked dock.** A ship sent to a specific (picked) dock no longer fails with "no ore lists this dock".

@@ -176,8 +176,8 @@ return function(X)
     local n = model.names(f)
     UI.text(find(n.lbl), f.label)
     if f.type == "num" then
-      local own = model.state_all(doc0, f, st.sids)
-      local shown = model.mixed(doc0, f, ctxs())
+      local own = model.state_all(doc0, f, st.sids) or ""   -- nil when no ship is selected
+      local shown = model.mixed(doc0, f, ctxs()) or ""
       UI.text(find(n.rng), string.format("%d-%d", f.min, f.max))
       UI.text(find(n.inhl), "Inherit")
       local sig = own .. ":" .. shown

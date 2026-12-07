@@ -1,6 +1,6 @@
 // FILE: mods/MSFleet/mb_net.hpp
 // WHAT: dock network glue: the shared tables (g_net_docks, g_net_ships, g_net_ticket) kept in step with the game once a second (net_tick),
-//       the reservation helpers used by job_start, and the status files NetDocks.txt, NetShips.txt, DockBusy.txt and DockPos.txt (dock positions cache).
+//       the reservation helpers used by job_start, and the status files NetDocks.txt, NetShips.txt, DockBusy.txt and DockPos.json (dock positions cache).
 // WHY separate: the rules (net_pick, net_grant_tick, net_reconcile, texts) are pure and live in mb_logic.hpp so the tests run them.
 //       This file only reads the game and writes files.
 // DEPENDS ON: mb_common.hpp (alive, g_now, get_dll_dir, write_atomic), mb_ue.hpp (find_by_id, obj_id, get_int_prop, get_obj_prop, FindAllOf),
@@ -9,6 +9,8 @@
 // USED BY: mb_dockjob.hpp (net_pick, net_unreserve), mb_mining.hpp (net_tick once a second, net_holder_working, net_hold_s), dllmain.cpp (include only).
 // NOTE: a dock is GONE when find_by_id("Dock", id) finds no live object. Docks whose object is not loaded would look gone: check in game (scenario c).
 #pragma once
+
+#include "mb_state.hpp"
 
 namespace
 {
@@ -139,29 +141,44 @@ namespace
         }
     }
 
-    // WHAT: DockPos.txt -> g_net_dockpos. Line: dock|sys|ch0|ch1|ch2|loc0|loc1|loc2. Bad lines are skipped.
+    // WHAT: DockPos.json rows -> g_net_dockpos. Row: dock, sys, ch0-2, loc0-2 (text, the values the legacy line held). Bad rows are skipped.
+    //       Legacy DockPos.txt (dock|sys|ch0|ch1|ch2|loc0|loc1|loc2) is imported once by state_load.
     void net_load_dockpos()
     {
-        std::ifstream f(get_dll_dir() / "DockPos.txt");
-        std::string line;
-        while (std::getline(f, line))
+        Rows rows;
+        state_load(get_dll_dir(), "DockPos", rows, [](const std::string& t)
         {
-            std::vector<std::string> c;
-            size_t from = 0;
-            for (size_t bar = line.find('|'); ; bar = line.find('|', from))
+            Rows o;
+            std::istringstream in(t);
+            std::string line;
+            while (std::getline(in, line))
             {
-                c.push_back(line.substr(from, bar == std::string::npos ? std::string::npos : bar - from));
-                if (bar == std::string::npos) break;
-                from = bar + 1;
+                std::vector<std::string> c;
+                size_t from = 0;
+                for (size_t bar = line.find('|'); ; bar = line.find('|', from))
+                {
+                    c.push_back(line.substr(from, bar == std::string::npos ? std::string::npos : bar - from));
+                    if (bar == std::string::npos) break;
+                    from = bar + 1;
+                }
+                if (c.size() != 8) continue;
+                o.push_back(RowObj{ {"dock", rv_str(c[0])}, {"sys", rv_str(c[1])}, {"ch0", rv_str(c[2])}, {"ch1", rv_str(c[3])}, {"ch2", rv_str(c[4])},
+                    {"loc0", rv_str(c[5])}, {"loc1", rv_str(c[6])}, {"loc2", rv_str(c[7])} });
             }
-            if (c.size() != 8) continue;
+            return o;
+        });
+        static const char* const CH[3] = { "ch0", "ch1", "ch2" };
+        static const char* const LC[3] = { "loc0", "loc1", "loc2" };
+        for (const RowObj& r : rows)
+        {
+            auto sv = [&r](const char* k) { std::string s; rv_str_get(r, k, s); return s; };
             try
             {
                 DockPos p;
                 p.known = true;
-                const int d = std::stoi(c[0]);
-                p.sys = std::stoi(c[1]);
-                for (int i = 0; i < 3; ++i) { p.ch[i] = std::stoll(c[2 + i]); p.loc[i] = std::stod(c[5 + i]); }
+                const int d = std::stoi(sv("dock"));
+                p.sys = std::stoi(sv("sys"));
+                for (int i = 0; i < 3; ++i) { p.ch[i] = std::stoll(sv(CH[i])); p.loc[i] = std::stod(sv(LC[i])); }
                 g_net_dockpos[d] = p;
             }
             catch (...) {}
@@ -226,7 +243,8 @@ namespace
     // WHAT: NetDocks.txt, NetShips.txt and DockBusy.txt (dock|occupant: the docked or claiming ship, else the reserving ship). Each written only when changed.
     void net_write()
     {
-        std::string dk, sh, busy, dp;
+        std::string dk, sh, busy;
+        Rows dp;
         for (const auto& kv : g_net_docks)
         {
             const NetDock& d = kv.second;
@@ -252,8 +270,9 @@ namespace
         {
             const DockPos& p = kv.second;
             if (!p.known) continue;
-            dp += std::to_string(kv.first) + "|" + std::to_string(p.sys) + "|" + std::to_string(p.ch[0]) + "|" + std::to_string(p.ch[1]) + "|" + std::to_string(p.ch[2]) + "|" +
-                  std::to_string(p.loc[0]) + "|" + std::to_string(p.loc[1]) + "|" + std::to_string(p.loc[2]) + "\n";
+            dp.push_back(RowObj{ {"dock", rv_str(std::to_string(kv.first))}, {"sys", rv_str(std::to_string(p.sys))},
+                {"ch0", rv_str(std::to_string(p.ch[0]))}, {"ch1", rv_str(std::to_string(p.ch[1]))}, {"ch2", rv_str(std::to_string(p.ch[2]))},
+                {"loc0", rv_str(std::to_string(p.loc[0]))}, {"loc1", rv_str(std::to_string(p.loc[1]))}, {"loc2", rv_str(std::to_string(p.loc[2]))} });
         }
         static std::string last_dk, last_sh, last_busy, last_dp;
         try
@@ -261,7 +280,8 @@ namespace
             if (dk != last_dk) { write_atomic(get_dll_dir() / "NetDocks.txt", dk); last_dk = dk; }
             if (sh != last_sh) { write_atomic(get_dll_dir() / "NetShips.txt", sh); last_sh = sh; }
             if (busy != last_busy) { write_atomic(get_dll_dir() / "DockBusy.txt", busy); last_busy = busy; }
-            if (dp != last_dp) { write_atomic(get_dll_dir() / "DockPos.txt", dp); last_dp = dp; }
+            const std::string dpj = rows_encode(dp);
+            if (dpj != last_dp) { state_write(state_file(get_dll_dir(), "DockPos", ".json"), dpj); last_dp = dpj; }
         }
         catch (...) {}
     }

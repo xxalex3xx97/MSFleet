@@ -17,6 +17,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "mb_state.hpp"
 
 // WHAT: does fleet_assign_tick consider a ship for the pool? Mine role (extra) and no ore tag typed by the user in its name. A leftover INI items= key no longer excludes it.
 inline bool fl_mine_considered(bool extra, bool user_tag) { return extra && !user_tag; }
@@ -386,14 +387,14 @@ inline bool fl_must_leave_dock(bool idle, bool busy, bool repairing, int docked_
 // WHAT: a leave attempt is due (first one, or retry after retry_s). Bounded retry, no spam.
 inline bool fl_leave_due(double since_last_s, double retry_s) { return since_last_s < 0.0 || since_last_s >= retry_s; }
 
-// WHAT: one docks.txt row (no newline): id|name|obj|class|display|stationId|stationName. The first 5 columns are written as given (old readers use them).
-//       stationId <= 0 means unknown: written as -1 with an empty name. '|', CR, LF in the station name become spaces.
-// WHY kind: column 8 is the dock kind (1 industrial, 0 normal, anything else written as -1).
-inline std::string fl_dock_row(int id, const std::string& name, const std::string& obj, const std::string& cls, const std::string& display, int station_id, std::string station_name, int kind = -1)
+// WHAT: one dock row (json): id, name, obj, class, display, sid, sname, kind (string values). stationId <= 0 means unknown: written as -1 with an empty name. '|', CR, LF in the station name become spaces.
+// WHY kind: kind is the dock kind (1 industrial, 0 normal, anything else written as -1). The stale column is added by the writer.
+inline RowObj fl_dock_row(int id, const std::string& name, const std::string& obj, const std::string& cls, const std::string& display, int station_id, std::string station_name, int kind = -1)
 {
     if (station_id <= 0) { station_id = -1; station_name.clear(); }
     for (char& c : station_name) if (c == '|' || c == '\r' || c == '\n') c = ' ';
-    return std::to_string(id) + "|" + name + "|" + obj + "|" + cls + "|" + display + "|" + std::to_string(station_id) + "|" + station_name + "|" + std::to_string((kind == 0 || kind == 1) ? kind : -1);
+    return RowObj{ {"id", rv_str(std::to_string(id))}, {"name", rv_str(name)}, {"obj", rv_str(obj)}, {"class", rv_str(cls)}, {"display", rv_str(display)},
+                   {"sid", rv_str(std::to_string(station_id))}, {"sname", rv_str(station_name)}, {"kind", rv_str(std::to_string((kind == 0 || kind == 1) ? kind : -1))} };
 }
 
 // WHAT: true when the station walk may run now: not busy (no mine_start/trip_begin this tick) and at least 60 s since the last walk (last 0 = never walked).
@@ -423,11 +424,11 @@ inline bool fl_dock_known_valid(bool prev_valid, bool seen_any, int consecutive_
 // WHAT: player flag of a station from MSCore's pad field: bit1 = flag valid, bit0 = station class is the player station. Flag not valid -> -1 (unknown).
 inline int fl_station_player(int flags) { return (flags & 2) ? (flags & 1) : -1; }
 
-// WHAT: one stations.txt row (no newline): id|name|live_dock_count|stale(0/1)|player(-1/0/1). '|', CR, LF in the name become spaces.
-inline std::string fl_station_row(int id, std::string name, int docks, bool stale, int player)
+// WHAT: one stations.json row: id, name, live_dock_count, stale (0/1), player (-1/0/1), as text (the Lua reader takes them as the legacy columns). '|', CR, LF in the name become spaces.
+inline RowObj fl_station_row(int id, std::string name, int docks, bool stale, int player)
 {
     for (char& c : name) if (c == '|' || c == '\r' || c == '\n') c = ' ';
-    return std::to_string(id) + "|" + name + "|" + std::to_string(docks) + "|" + (stale ? "1" : "0") + "|" + std::to_string(player);
+    return RowObj{ {"id", rv_str(std::to_string(id))}, {"name", rv_str(name)}, {"docks", rv_str(std::to_string(docks))}, {"stale", rv_str(stale ? "1" : "0")}, {"player", rv_str(std::to_string(player))} };
 }
 
 // WHAT: true exactly once per session for a dock-walk fault: logs when a fault happened and was not logged yet; sets logged.

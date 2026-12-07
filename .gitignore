@@ -13,3 +13,6 @@ tests/*.obj
 !tools/compat_names.py
 *.pyc
 *.exe
+ue/FleetUI/*
+!ue/FleetUI/scripts/
+!ue/FleetUI/.gitignore

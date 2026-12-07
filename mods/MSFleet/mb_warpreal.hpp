@@ -225,6 +225,7 @@ namespace
             if (wi->second.cid != 0) view_send(wi->second.cid, 0, 0, e);
             g_wrs.erase(wi);
             log_line(STR("WARPCANCEL ship=") + std::to_wstring(sid) + STR(" real warp run stopped before charging"));
+            jump_cancel_try(find_by_id(STR("DMSPlayerShipObject"), sid), sid, job_running(sid), false, STR("warp-cancel"));
         }
     }
 
@@ -360,6 +361,7 @@ namespace
         if (g_wr.t > 0.0) return;
         log_line(std::wstring(STR("WARPREAL variant=")) + kVn[g_wr.var] + STR(" timeout match=no"));
         wr_fuel_after(ship);
+        jump_cancel_try(ship, g_wr.sid, job_running(g_wr.sid), false, STR("warp-timeout"));
         std::wstring err;
         set_autopilot(g_wr.sid, false, err);
         wr_end();

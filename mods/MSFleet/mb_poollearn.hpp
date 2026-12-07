@@ -6,6 +6,7 @@
 // USED BY: tests/test_poollearn.cpp; game-side fleet pool code (later steps).
 // GAME FACTS: none.
 #pragma once
+#include "mb_state.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <iomanip>
@@ -97,6 +98,44 @@ inline std::string pl_stats_encode(const std::map<PlKey,PlStat>& m)
         o << '|' << std::setprecision(0) << s.cap << '\n';
     }
     return o.str();
+}
+
+// WHAT: PoolStats rows {sid, ore, dock, w = "x,y,.." (2 dec, newest last, as the legacy text), cap (0 dec)}.
+inline Rows pl_stats_rows(const std::map<PlKey,PlStat>& m)
+{
+    Rows rows;
+    for (const auto& kv : m) {
+        std::string w;
+        for (size_t i = 0; i < kv.second.w.size(); ++i) w += (i ? "," : "") + state_fmt(kv.second.w[i], 2);
+        rows.push_back(RowObj{ {"sid", rv_num(kv.first.sid)}, {"ore", rv_str(kv.first.ore)}, {"dock", rv_num(kv.first.dock)}, {"w", rv_str(w)}, {"cap", rv_num(state_round(kv.second.cap, 0))} });
+    }
+    return rows;
+}
+// WHAT: inverse of pl_stats_rows, same result as the legacy parse: rate = mean(w), n = w.size(), window trimmed to PL_WINDOW. Clears m; bad rows skipped.
+inline void pl_stats_from_rows(const Rows& rows, std::map<PlKey,PlStat>& m)
+{
+    m.clear();
+    for (const RowObj& r : rows) {
+        double sid = 0, dock = 0, cap = 0;
+        std::string ore, w;
+        if (!rv_num_get(r, "sid", sid) || !rv_str_get(r, "ore", ore) || ore.empty() || !rv_num_get(r, "dock", dock) || !rv_str_get(r, "w", w) || !rv_num_get(r, "cap", cap)) continue;
+        PlStat s;
+        bool ok = true;
+        for (const std::string& t : pl_split(w, ',')) {
+            char* e = nullptr;
+            const double x = std::strtod(t.c_str(), &e);
+            if (t.empty() || *e != '\0') { ok = false; break; }
+            s.w.push_back(x);
+        }
+        if (!ok || s.w.empty()) continue;
+        if (s.w.size() > PL_WINDOW) s.w.erase(s.w.begin(), s.w.end() - PL_WINDOW);
+        double sum = 0;
+        for (double x : s.w) sum += x;
+        s.rate = sum / s.w.size();
+        s.n = static_cast<int>(s.w.size());
+        s.cap = cap;
+        m[PlKey{static_cast<int>(sid), ore, static_cast<int>(dock)}] = s;
+    }
 }
 
 // WHAT: PoolShips.txt text, one row per window: sid|ore|dock|mean|n|last|avg_trip_secs (2 decimals; avg_trip_secs = mean of ts, 0 dec, 0 when none), for UI/debug.

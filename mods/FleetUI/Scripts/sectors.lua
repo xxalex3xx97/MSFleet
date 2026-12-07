@@ -1,5 +1,5 @@
 -- Sector list model for the Fleet window (pure Lua, no UE calls: Python model + lua.exe run in tests/test_fleet_ui.py).
--- Sectors.txt row (engine): id|name|ores text|ore item ids comma-sep|sys,chx,chy,chz
+-- Sectors row (engine, json rows via fleet.sectors): id|name|ores text|ore item ids comma-sep|sys,chx,chy,chz
 local M = {}
 local function trim(s) return ((s or ""):match("^%s*(.-)%s*$")) end
 
@@ -101,7 +101,7 @@ function M.label(id, secs)
   return id
 end
 
--- Clutter.txt rows -> { { id, count, at = {sys,chx,chy,chz}|nil } } (rows with a "!"/"#" id or a non-numeric count are skipped)
+-- Clutter rows (json, via fleet.clutter state_lines) -> { { id, count, at = {sys,chx,chy,chz}|nil } } (rows with a "!"/"#" id or a non-numeric count are skipped)
 function M.clutter_parse(rows)
   local out = {}
   for _, r in ipairs(rows or {}) do

@@ -148,5 +148,6 @@ return function(E)
   function SW.isShown(id) local win = REG[id]; return win ~= nil and win.shown == true end
   function SW.ownerOf(o) return OWNER[o] end
   function SW.count() return #STACK end
+  function SW.ids() local t = {}; for i, id in ipairs(ORDER) do t[i] = id end; return t end   -- registered ids (self-test windows step)
   return SW
 end

@@ -352,7 +352,7 @@ namespace
                           hits.empty() ? "clear, the flight would not be stopped" : ("first blocker " + std::to_string(hits[0].id) + ": brake, then replan (0 of 2)").c_str());
             out += buf;
         }
-        try { write_atomic(get_dll_dir() / "MiningBubble.txt", out); } catch (...) {}
+        try { write_atomic(get_log_dir() / "MiningBubble.txt", out); } catch (...) {}
         return (sim ? STR("ok bubble_sim ship=") : STR("ok bubble_status ship=")) + std::to_wstring(sid) + STR(" (see MiningBubble.txt)");
     }
 

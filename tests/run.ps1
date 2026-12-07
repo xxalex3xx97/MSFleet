@@ -1,5 +1,5 @@
 ﻿# Run every unit/static check (no game needed). Usage: .\tests\run.ps1
-# Steps: test_logic.exe, run_compat.ps1, test_asset_refs.py, test_standalone_clean.py, test_fleet_ui.py, test_deps.py, test_package.py, test_fleet_stale.py, test_fleet_subwin.py, test_fleet_devwin.py, Lua syntax (luac -p), test_fleet_registry.exe, test_fleet_actions.exe, test_combat.exe, test_defend.exe, test_pool.exe, test_poollearn.exe, test_shipcfg.exe.
+# Steps: test_logic.exe, run_compat.ps1, test_asset_refs.py, test_standalone_clean.py, test_fleet_ui.py, test_deps.py, test_package.py, test_fleet_stale.py, test_fleet_subwin.py, test_fleet_devwin.py, Lua syntax (luac -p), test_fleet_registry.exe, test_fleet_actions.exe, test_combat.exe, test_defend.exe, test_pool.exe, test_poollearn.exe, test_shipcfg.exe, test_fleetcfg.exe, test_logdir.exe, test_publish.exe.
 # Exit code 0 = no FAIL (SKIP is allowed), non-zero = at least one step FAILED.
 $ErrorActionPreference = 'Continue'
 Set-Location (Split-Path -Parent $PSScriptRoot)
@@ -58,6 +58,9 @@ Run-Py 'test_deps' 'tests\test_deps.py'
 Run-Py 'test_package' 'tests\test_package.py'
 Run-Py 'test_fleet_stale' 'tests\test_fleet_stale.py'
 Run-Py 'test_fleet_rename' 'tests\test_fleet_rename.py'
+Run-Py 'test_fleet_state' 'tests\test_fleet_state.py'
+Run-Py 'test_fleet_nativepub' 'tests\test_fleet_nativepub.py'
+Run-Py 'test_fleet_stations' 'tests\test_fleet_stations.py'
 Run-Py 'test_fleet_docks' 'tests\test_fleet_docks.py'
 Run-Py 'test_fleet_dockfilter' 'tests\test_fleet_dockfilter.py'
 Run-Py 'test_fleet_dockedit' 'tests\test_fleet_dockedit.py'
@@ -82,6 +85,12 @@ Run-Py 'test_fleet_devwin' 'tests\test_fleet_devwin.py'
 Run-Py 'test_fleet_shipwin' 'tests\test_fleet_shipwin.py'
 Run-Py 'test_fleet_badge' 'tests\test_fleet_badge.py'
 Run-Py 'test_fleet_btn_fit' 'tests\test_fleet_btn_fit.py'
+Run-Py 'test_fleet_legacy_json' 'tests\test_fleet_legacy_json.py'
+Run-Py 'test_fleet_selftest_engine' 'tests\test_fleet_selftest_engine.py'
+Run-Py 'test_fleet_selftest_safe' 'tests\test_fleet_selftest_safe.py'
+Run-Py 'test_fleet_selftest_move' 'tests\test_fleet_selftest_move.py'
+Run-Py 'test_fleet_selftest_risky' 'tests\test_fleet_selftest_risky.py'
+Run-Py 'test_fleet_selftest_ui' 'tests\test_fleet_selftest_ui.py'
 
 # ---- 4. Lua syntax (luac -p) ----
 Write-Host "== lua syntax" -ForegroundColor Cyan
@@ -285,6 +294,79 @@ if ($LASTEXITCODE -ne 0) {
     $line = ($out | Where-Object { $_ -match '^test_unloadpass: ' } | Select-Object -Last 1)
     if ($LASTEXITCODE -eq 0) { Add-Row 'test_unloadpass' 'PASS' $line } else { Add-Row 'test_unloadpass' 'FAIL' $line }
 }
+
+# ---- 16a. test_logdir (mb_logdir.hpp: <dll dir>/../logs) ----
+Write-Host "== test_logdir" -ForegroundColor Cyan
+cl /nologo /EHsc /std:c++17 /W3 /I mods\MSFleet tests\test_logdir.cpp /Fe:tests\out\test_logdir.exe /Fo:tests\out\
+if ($LASTEXITCODE -ne 0) {
+    Add-Row 'test_logdir' 'FAIL' 'compile failed'
+} else {
+    $out = & .\tests\out\test_logdir.exe 2>&1
+    $out | ForEach-Object { Write-Host $_ }
+    $line = ($out | Where-Object { $_ -match '^test_logdir: ' } | Select-Object -Last 1)
+    if ($LASTEXITCODE -eq 0) { Add-Row 'test_logdir' 'PASS' $line } else { Add-Row 'test_logdir' 'FAIL' $line }
+}
+
+# ---- 16. test_fleetcfg (mb_fleetcfg.hpp config.json flag scan, marker id, migration text) ----
+Write-Host "== test_fleetcfg" -ForegroundColor Cyan
+cl /nologo /EHsc /std:c++17 /W3 /I mods\MSFleet tests\test_fleetcfg.cpp /Fe:tests\out\test_fleetcfg.exe /Fo:tests\out\
+if ($LASTEXITCODE -ne 0) {
+    Add-Row 'test_fleetcfg' 'FAIL' 'compile failed'
+} else {
+    $out = & .\tests\out\test_fleetcfg.exe 2>&1
+    $out | ForEach-Object { Write-Host $_ }
+    $line = ($out | Where-Object { $_ -match '^test_fleetcfg: ' } | Select-Object -Last 1)
+    if ($LASTEXITCODE -eq 0) { Add-Row 'test_fleetcfg' 'PASS' $line } else { Add-Row 'test_fleetcfg' 'FAIL' $line }
+}
+
+# ---- 16a. test_state_legacy (mb_state.hpp state_load: verified json, txt removed, mismatch/failed write/LIVE keep txt) ----
+Write-Host "== test_state_legacy" -ForegroundColor Cyan
+cl /nologo /EHsc /std:c++17 /W3 /I mods\MSFleet tests\test_state_legacy.cpp /Fe:tests\out\test_state_legacy.exe /Fo:tests\out\
+if ($LASTEXITCODE -ne 0) {
+    Add-Row 'test_state_legacy' 'FAIL' 'compile failed'
+} else {
+    $out = & .\tests\out\test_state_legacy.exe 2>&1
+    $out | ForEach-Object { Write-Host $_ }
+    $line = ($out | Where-Object { $_ -match '^test_state_legacy: ' } | Select-Object -Last 1)
+    if ($LASTEXITCODE -eq 0) { Add-Row 'test_state_legacy' 'PASS' $line } else { Add-Row 'test_state_legacy' 'FAIL' $line }
+}
+
+# ---- 16b. test_publish (mb_publish.hpp in-memory publish, dump text, LIVE name list) ----
+Write-Host "== test_publish" -ForegroundColor Cyan
+cl /nologo /EHsc /std:c++17 /W3 /I mods\MSFleet tests\test_publish.cpp /Fe:tests\out\test_publish.exe /Fo:tests\out\
+if ($LASTEXITCODE -ne 0) {
+    Add-Row 'test_publish' 'FAIL' 'compile failed'
+} else {
+    $out = & .\tests\out\test_publish.exe 2>&1
+    $out | ForEach-Object { Write-Host $_ }
+    $line = ($out | Where-Object { $_ -match '^test_publish: ' } | Select-Object -Last 1)
+    if ($LASTEXITCODE -eq 0) { Add-Row 'test_publish' 'PASS' $line } else { Add-Row 'test_publish' 'FAIL' $line }
+}
+
+# ---- 16c. test_selftest (mb_selftest_logic.hpp: probe seq text, st:log token, st:mark arg, log ring) ----
+Write-Host "== test_selftest" -ForegroundColor Cyan
+cl /nologo /EHsc /std:c++17 /W3 /I mods\MSFleet tests\test_selftest.cpp /Fe:tests\out\test_selftest.exe /Fo:tests\out\
+if ($LASTEXITCODE -ne 0) {
+    Add-Row 'test_selftest' 'FAIL' 'compile failed'
+} else {
+    $out = & .\tests\out\test_selftest.exe 2>&1
+    $out | ForEach-Object { Write-Host $_ }
+    $line = ($out | Where-Object { $_ -match '^test_selftest: ' } | Select-Object -Last 1)
+    if ($LASTEXITCODE -eq 0) { Add-Row 'test_selftest' 'PASS' $line } else { Add-Row 'test_selftest' 'FAIL' $line }
+}
+
+# ---- 17. test_rows (mb_rows.hpp flat rows codec) + test_fleet_rows (rows_json.lua) ----
+Write-Host "== test_rows" -ForegroundColor Cyan
+cl /nologo /EHsc /std:c++17 /W3 /I mods\MSFleet tests\test_rows.cpp /Fe:tests\out\test_rows.exe /Fo:tests\out\
+if ($LASTEXITCODE -ne 0) {
+    Add-Row 'test_rows' 'FAIL' 'compile failed'
+} else {
+    $out = & .\tests\out\test_rows.exe 2>&1
+    $out | ForEach-Object { Write-Host $_ }
+    $line = ($out | Where-Object { $_ -match '^test_rows: ' } | Select-Object -Last 1)
+    if ($LASTEXITCODE -eq 0) { Add-Row 'test_rows' 'PASS' $line } else { Add-Row 'test_rows' 'FAIL' $line }
+}
+Run-Py 'test_fleet_rows' 'tests\test_fleet_rows.py'
 
 # ---- summary ----
 Write-Host ""

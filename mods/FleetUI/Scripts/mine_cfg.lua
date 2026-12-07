@@ -95,7 +95,7 @@ function M.cycle_dock_mode(ore)
   return M.set_dock_mode(ore, nxt)
 end
 -- ore docks = the Docks tab ore cards (same MC.rows lists: DockTags tags + INI list). One entry per ore target with item (not Refuel)
--- that has >= 1 dock: { key, label, docks = { {id, name}, ... } }. known = docks.txt id set (nil = keep all). Tagged docks always kept.
+-- that has >= 1 dock: { key, label, docks = { {id, name}, ... } }. known = docks.json id set (nil = keep all). Tagged docks always kept.
 function M.ore_docks(glob, tags, names, known)
   local out = {}
   for _, t in ipairs(M.TARGETS) do
@@ -325,7 +325,7 @@ end
 function M.id_join(list) return table.concat(list, ",") end
 -- rows of the "Dock per ore" list: per target the docks TAGGED in their name first (locked, no Del), then the INI list.
 -- tags = target tag -> dock ids (DockTags.txt), names = dock id -> text. Capped at MAXROWS.
--- known = set of dock ids from docks.txt (nil = unknown: hide nothing). INI-listed rows of removed docks are hidden, never rewritten; tagged rows stay.
+-- known = set of dock ids from docks.json (nil = unknown: hide nothing). INI-listed rows of removed docks are hidden, never rewritten; tagged rows stay.
 function M.rows(glob, tags, names, known)
   local out = {}
   for _, t in ipairs(M.TARGETS) do

@@ -635,6 +635,7 @@ namespace
         if (cmd == "reg_dump" || cmd.rfind("reg_query:", 0) == 0 || cmd.rfind("reg_check:", 0) == 0) return registry_dev(sid, cmd);   // rock registry (mb_registry.hpp)
         if (cmd.rfind("bubble_status:", 0) == 0 || cmd.rfind("bubble_sim:", 0) == 0) return bubble_dev(cmd);   // bubble reflex, read-only (mb_bubble.hpp)
         if (cmd == "dev_clear_inv") return dev_clear_inv();
+        if (cmd.rfind("st:",0)==0) return st_cmd(sid,cmd);   // in-game self-test probes (mb_selftest.hpp)
         if (cmd == "dev_stations") return STR("ok stations=") + std::to_wstring(stations_write());
         if (cmd.rfind("dev_destroy_station:", 0) == 0) return station_destroy_start(cmd.substr(20));
         if (cmd.rfind("strafe_test", 0) == 0) return strafe_test_start(sid, cmd);
@@ -673,7 +674,7 @@ namespace
     struct ProbeWatch { bool active = false; int sid = 0; double elapsed = 0.0, total = 0.0; size_t lines = 0; bool collide = false; bool boxw = false; int bmode = 0; };
     ProbeWatch g_pav;
 
-    std::filesystem::path probe_path() { return get_dll_dir() / "MiningProbeAvoid.txt"; }
+    std::filesystem::path probe_path() { return get_log_dir() / "MiningProbeAvoid.txt"; }
 
     // WHAT: "12.34"-style text with 2 decimals.
     std::wstring probe_f2(double v) { wchar_t b[48]; swprintf(b, 48, L"%.2f", v); return std::wstring(b); }
@@ -1654,7 +1655,7 @@ namespace
     {
         g_pw.text += u8(line) + "\r\n";
         ++g_pw.lines;
-        write_atomic(get_dll_dir() / "MiningProbePower.txt", g_pw.text);
+        write_atomic(get_log_dir() / "MiningProbePower.txt", g_pw.text);
     }
 
     // WHAT: mining tick hook (run_cmd driver, mb_testcmd.hpp): one watch sample per second while a probe_power_watch runs.
@@ -1684,7 +1685,7 @@ namespace
         g_pw.sid = ws;
         g_pw.total = secs;
         g_pw.text = u8(STR("MiningProbePower watch ship=") + std::to_wstring(ws) + STR(" seconds=") + probe_f2(secs) + STR(" (1 s samples)")) + "\r\n";
-        write_atomic(get_dll_dir() / "MiningProbePower.txt", g_pw.text);
+        write_atomic(get_log_dir() / "MiningProbePower.txt", g_pw.text);
         log_line(STR("PROBEPOWER watch start ship=") + std::to_wstring(ws) + STR(" seconds=") + probe_f2(secs));
         return STR("ok watch ship=") + std::to_wstring(ws) + STR(" seconds=") + probe_f2(secs) + STR(" file=MiningProbePower.txt");
     }
@@ -1700,7 +1701,7 @@ namespace
         std::wstring out;
         ProbePowerCtx c{ship, ps, &out};
         if (!seh_run(probe_power_fn, &c)) return STR("error: probe fault ") + seh_describe(g_seh);
-        write_atomic(get_dll_dir() / "MiningProbePower.txt", u8(out));
+        write_atomic(get_log_dir() / "MiningProbePower.txt", u8(out));
         log_line(STR("PROBEPOWER dump written ship=") + std::to_wstring(ps) + STR(" bytes=") + std::to_wstring(out.size()));
         return STR("ok MiningProbePower.txt written ship=") + std::to_wstring(ps);
     }
@@ -1764,7 +1765,7 @@ namespace
         std::wstring out;
         ProbeReactorCtx c{ship, ps, &out};
         if (!seh_run(probe_reactor_fn, &c)) return STR("error: probe fault ") + seh_describe(g_seh);
-        write_atomic(get_dll_dir() / "MiningProbeReactor.txt", u8(out));
+        write_atomic(get_log_dir() / "MiningProbeReactor.txt", u8(out));
         log_line(STR("PROBEREACTOR dump written ship=") + std::to_wstring(ps) + STR(" bytes=") + std::to_wstring(out.size()));
         return STR("ok MiningProbeReactor.txt written ship=") + std::to_wstring(ps);
     }

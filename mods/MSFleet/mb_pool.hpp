@@ -6,6 +6,7 @@
 // USED BY: tests/test_pool.cpp (checks); game-side fleet pool code (later steps).
 // GAME FACTS: none.
 #pragma once
+#include "mb_state.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <map>
@@ -320,5 +321,45 @@ inline void pl_pins_parse(const std::string& text, std::map<int,PlPin>& m)
         if (f.size() < 2 || f.size() > 4 || f[1].empty() || !pl_all_digits(f[0])) continue;
         const long seq = f.size() == 4 && pl_all_digits(f[3]) ? std::atol(f[3].c_str()) : 0;
         m[std::atoi(f[0].c_str())] = PlPin{ f[1], f.size() >= 3 && f[2] == "1", seq };
+    }
+}
+
+// WHAT: rows of PoolAssign.json {ship, ore, dock}: the legacy text rows, same meaning.
+inline Rows pl_assign_rows(const std::map<int,std::pair<std::string,int>>& m)
+{
+    Rows rows;
+    for (const auto& kv : m) rows.push_back(RowObj{ {"ship", rv_num(kv.first)}, {"ore", rv_str(kv.second.first)}, {"dock", rv_num(kv.second.second)} });
+    return rows;
+}
+// WHAT: inverse of pl_assign_rows; clears m; rows without all three fields skipped.
+inline void pl_assign_from_rows(const Rows& rows, std::map<int,std::pair<std::string,int>>& m)
+{
+    m.clear();
+    for (const RowObj& r : rows) {
+        double ship = 0, dock = 0;
+        std::string ore;
+        if (!rv_num_get(r, "ship", ship) || !rv_str_get(r, "ore", ore) || ore.empty() || !rv_num_get(r, "dock", dock)) continue;
+        m[static_cast<int>(ship)] = { ore, static_cast<int>(dock) };
+    }
+}
+// WHAT: rows of FleetPoolPins.json {sid, ore, once, seq}.
+inline Rows pl_pins_rows(const std::map<int,PlPin>& m)
+{
+    Rows rows;
+    for (const auto& kv : m) rows.push_back(RowObj{ {"sid", rv_num(kv.first)}, {"ore", rv_str(kv.second.ore)}, {"once", rv_bool(kv.second.once)}, {"seq", rv_num(static_cast<double>(kv.second.seq))} });
+    return rows;
+}
+// WHAT: inverse of pl_pins_rows; clears m; rows without sid/ore skipped; missing once/seq = false/0.
+inline void pl_pins_from_rows(const Rows& rows, std::map<int,PlPin>& m)
+{
+    m.clear();
+    for (const RowObj& r : rows) {
+        double sid = 0, seq = 0;
+        std::string ore;
+        bool once = false;
+        if (!rv_num_get(r, "sid", sid) || !rv_str_get(r, "ore", ore) || ore.empty()) continue;
+        rv_num_get(r, "seq", seq);
+        rv_bool_get(r, "once", once);
+        m[static_cast<int>(sid)] = PlPin{ ore, once, static_cast<long>(seq) };
     }
 }

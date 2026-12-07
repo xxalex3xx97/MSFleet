@@ -10,7 +10,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SRC = os.path.join(ROOT, "mods", "FleetUI", "Scripts")
-PYS = os.path.join(ROOT, "ue", "MiningUnitUI", "scripts")
+PYS = os.path.join(ROOT, "ue", "FleetUI", "scripts")
 
 
 def find_lua():

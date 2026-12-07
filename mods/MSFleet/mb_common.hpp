@@ -9,6 +9,10 @@
 // mb_logic.hpp: pure config/parse/rule helpers (trim, to_int, Config, eff_cfg, ...). Included first: no UE or Windows headers.
 #include "mb_logic.hpp"
 #include "mb_wd_logic.hpp"
+#include "mb_fleetcfg.hpp"
+#include "mb_logdir.hpp"
+#include "mb_publish.hpp"
+#include "mb_selftest_logic.hpp"
 
 // Trim Windows.h, and NOMINMAX stops its min/max macros from clashing with std::min and std::max.
 #define WIN32_LEAN_AND_MEAN
@@ -112,6 +116,10 @@ namespace
     }
 
 
+    // WHAT: log folder = <dll dir>/../logs (Mods/MSFleet/logs in the game). Created if missing.
+    // WHY: logs and dev dumps are not state; they live beside the dlls folder.
+    std::filesystem::path get_log_dir() { return logdir_from_dll(get_dll_dir()); }
+
     // WHAT: narrow to wide by casting each byte. Units: none.
     // WHY: names and INI text are ASCII. This is NOT a UTF-8 decode, so non-ASCII text is mangled (use to_utf8 for the other direction).
     std::wstring widen(const std::string& s)
@@ -133,17 +141,22 @@ namespace
     inline bool g_probes = false;   // marker <dll dir>\debug_probes.txt (probes_refresh, every 10 s); default OFF
     // Ship ids a dev test holds: the escort step must skip them (escort slice adds `if (g_esc_test_hold.count(sid)) return;`). Set by strafe_test.
     inline std::set<int> g_esc_test_hold;
+    // WHAT: self-test log ring: g_st_on is set by st:mark:begin and cleared by st:mark:end; while on, every log line goes into g_st_ring (last 400 lines, before the log filter).
+    // WHY: st:log:<token> reads back what a test step logged, without the UE4SS log.
+    inline bool g_st_on = false;
+    inline std::deque<std::string> g_st_ring;
 
     // WHAT: writes the text with a [Fleet] prefix to the UE4SS log (UE4SS.log in the ue4ss folder).
     // WHY: the user checks UE4SS.log for these lines, and every feature logs through here.
     void log_line(const std::wstring& s)
     {
+        if (g_st_on) st_ring_push(g_st_ring, st_narrow(s), 400);
         if (!log_pass(s, g_debug, g_probes)) return;
         Output::send<LogLevel::Normal>(STR("[Fleet] {}\n"), s);
     }
 
-    // WHAT: re-reads the marker <dll dir>\debug_probes.txt into g_probes at most every 10 s (game thread, 1 Hz mining tick).
-    // WHY: PROBE lines stay out of UE4SS.log unless the marker file exists; no restart needed to switch them on.
+    // WHAT: re-reads g_probes at most every 10 s (game thread, 1 Hz mining tick). On when Mods\MSFleet\config.json has "debug_probes": true OR the old marker <dll dir>\debug_probes.txt exists.
+    // WHY: PROBE lines stay out of UE4SS.log unless switched on; no restart needed. The marker keeps working until it is removed.
     void probes_refresh()
     {
         static ULONGLONG last = 0;
@@ -151,7 +164,8 @@ namespace
         if (last != 0 && n - last < 10000) return;
         last = n;
         std::error_code ec;
-        g_probes = std::filesystem::exists(get_dll_dir() / L"debug_probes.txt", ec);
+        const bool cfg_on = fc_flag(fc_load(get_dll_dir().parent_path() / L"config.json"), "debug_probes", false);
+        g_probes = cfg_on || std::filesystem::exists(get_dll_dir() / L"debug_probes.txt", ec);
     }
 
     // WHAT: last SEH exception seen by seh_filter: code, ExceptionAddress, module of that address (base, offset, file name), access violation kind
@@ -246,10 +260,13 @@ namespace
         return s;
     }
 
-    // WHAT: writes data to p through p.tmp, then renames it over p. Throws when the temp file cannot be written.
-    // WHY: the Lua UI can read these files at any moment; the rename swaps in the complete file, so it never sees a half-written one.
+    // WHAT: publishes data to memory under the file name, then writes it to p through p.tmp and renames it over p. LIVE names (is_live_only) stop after the publish: no disk write. Throws when the temp file cannot be written.
+    // WHY: the Lua UI can read these files at any moment; the rename swaps in the complete file, so it never sees a half-written one. LIVE telemetry is memory-only (user decision 2026-12-06).
     void write_atomic(const std::filesystem::path& p, const std::string& data)
     {
+        const std::string name = p.filename().string();
+        g_publish.publish(name, data);
+        if (is_live_only(name)) return;
         auto tmp = p;
         tmp += L".tmp";
         {
@@ -260,14 +277,14 @@ namespace
         std::filesystem::rename(tmp, p);
     }
 
-    // WHAT: one combat line: UE4SS log (log_line) and MiningCombat.txt in the dlls folder ("hh:mm:ss text", appended). Past 200 KB the older half is dropped.
+    // WHAT: one combat line: UE4SS log (log_line) and MiningCombat.txt in the logs folder ("hh:mm:ss text", appended). Past 200 KB the older half is dropped.
     // WHY: the combat record must survive the UE4SS.log rotation; the file is the place to read after a loss. Lines are rare (flee, hull drop, destroyed, 30 s summary).
     void combat_log(const std::wstring& s)
     {
         log_line(s);
         try
         {
-            const auto path = get_dll_dir() / "MiningCombat.txt";
+            const auto path = get_log_dir() / "MiningCombat.txt";
             SYSTEMTIME st;
             GetLocalTime(&st);
             char stamp[16];

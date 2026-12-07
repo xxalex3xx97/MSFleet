@@ -325,6 +325,36 @@ def source_checks():
     chk("src sectorClose drops popup", "popupLayer(false)" in lua_body(fw, "local function sectorClose()"))
 
 
+CFG_OFF = ('{\n  "ui.tags": false,\n  "ui.modal": false,\n  "ui.hook": false,\n'
+           '  "ui.subwin": false,\n  "debug_probes": false,\n  "subwin_ids_off": ["12"]\n}\n')
+FC_DRV = r'''
+local FC = dofile("@FC@")
+local r = {}
+for _, k in ipairs({ "ui.tags", "ui.modal", "ui.hook", "ui.subwin" }) do r[#r + 1] = tostring(FC.flag(k, true)) .. "/" .. tostring(FC.on(k)) end
+r[#r + 1] = tostring(FC.flag("debug_probes", true)) .. "/" .. tostring(FC.debug())
+r[#r + 1] = tostring(FC.ids_off()["12"]) .. "/" .. tostring(FC.ids_off()["13"])
+print("CFG " .. table.concat(r, " "))
+'''
+
+
+def config_checks(lua):
+    # fleet_config.lua with a sample config.json, every flag false: all features off, ids_off lists "12"
+    with tempfile.TemporaryDirectory() as td:
+        scr = os.path.join(td, "FleetUI", "Scripts")
+        os.makedirs(scr)
+        os.makedirs(os.path.join(td, "MSFleet"))
+        shutil.copy(os.path.join(SRC, "fleet_config.lua"), scr)
+        with open(os.path.join(td, "MSFleet", "config.json"), "w", encoding="utf-8") as fh:
+            fh.write(CFG_OFF)
+        drv = os.path.join(td, "drv.lua")
+        with open(drv, "w", encoding="utf-8") as fh:
+            fh.write(FC_DRV.replace("@FC@", os.path.join(scr, "fleet_config.lua").replace("\\", "/")))
+        p = subprocess.run([lua, drv], capture_output=True, text=True)
+    got = [l for l in (p.stdout + p.stderr).splitlines() if l.startswith("CFG ")]
+    chk("config all false: flags, on, debug, ids_off",
+        got == ["CFG false/false false/false false/false false/false false/false true/nil"])
+
+
 def main():
     lua = find_lua()
     if not lua:
@@ -343,6 +373,7 @@ def main():
     if p.returncode != 0:
         fails += 1
     source_checks()
+    config_checks(lua)
     fails += len(FAILS)
     oks += len(OKS)
     print("test_fleet_subwin: %d ok, %d FAIL" % (oks, fails))

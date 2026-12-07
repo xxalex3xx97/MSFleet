@@ -30,10 +30,45 @@ namespace
     bool trip_warp_try(UObject* ship, int sid, int dock);   // mb_mining.hpp: warp a far dock trip (true = teleport sent)
     double trip_dock_dist_m(UObject* ship, int dock);       // mb_mining.hpp: ship to dock distance in m (-1 = unknown)
     void chunk_hold_target_clear(int sid);                  // mb_chunkhold.hpp: back to the ship's own chunk
+    inline bool warp_real_running(int sid);                 // mb_warpreal.hpp (same anonymous namespace)
+
+    // WHAT: sid and GetTickCount64 of the last jump_cancel SENT by jump_cancel_try.
+    // WHY: cancel_dock_job calls warp_cancel (which can send one) and then cancels again in the same call; a second send for the same ship within JC_DEDUP_MS is dropped.
+    int g_jc_last_sid = -1;
+    ULONGLONG g_jc_last_ms = 0;
+    const ULONGLONG JC_DEDUP_MS = 2000;
+
+    // WHAT: clears the armed jump target of ship sid through MSCore jump_cancel, only when jc_wanted (dock job, not piloted, target set, no Fleet warp run, not charging). true = command sent.
+    // WHY: an armed jump target freezes the throttle; the dock autopilot then never moves (live 2026-12-06, ship 65281). Never touches hand-flown or hand-warped ships. Older MSCore: logs a fail line, nothing else.
+    bool jump_cancel_try(UObject* ship, int sid, bool dock_job, bool warp_run, const wchar_t* why)
+    {
+        bool set = false;
+        if (!alive(ship) || !get_bool_prop(ship, STR("bJumpTargetSet"), set) || !set) return false;
+        int32_t a = 0, jp = 0;
+        if (!get_int_prop(ship, STR("JumpAnimProgress"), a) || !get_int_prop(ship, STR("JumpProgress"), jp)) return false;   // fail closed: unknown charge state = no cancel
+        if (!jc_wanted(dock_job, is_piloted(sid), set, warp_run, a > 0 || jp > 0)) return false;
+        const ULONGLONG now = GetTickCount64();
+        if (sid == g_jc_last_sid && now - g_jc_last_ms < JC_DEDUP_MS) return false;
+        g_jc_last_sid = sid; g_jc_last_ms = now;
+        std::wstring err;
+        const bool ok = ms_jump_cancel(sid, err);
+        if (ok) log_line(STR("DOCK jump-target cancelled ship=") + std::to_wstring(sid) + STR(" at=") + why);
+        else log_line(STR("DOCK jump-target cancel failed ship=") + std::to_wstring(sid) + STR(" at=") + why + STR(": ") + err);
+        return ok;
+    }
 
     // WHAT: undock state text for the status file (undock_state=): "n/a", "docked", "undocking t=..", "free", "error".
     // WHY: the Test tab shows where the undock job is without reading the job list.
     std::wstring g_undock_state = STR("n/a");
+
+    // WHAT: the stage-5 manual flight of job j ends with the job (finish/cancel/erase): cancel its move, drop the claim it took. Idempotent.
+    void man_flight_end(const DockJob& j)
+    {
+        if (j.stage != 5 && !j.man_claim) return;
+        if (mv_active(j.sid)) mv_cancel(j.sid);
+        g_mv_res.erase(j.sid);
+        if (j.man_claim) sc_release_ship(j.sid);
+    }
 
     // WHAT: end job idx: remove it from g_jobs, log the result, and set the command result when this job is still the last command.
     // WHY: one exit path for dock and undock jobs. The seq check keeps an old job from overwriting a newer command's result.
@@ -42,6 +77,7 @@ namespace
     void job_finish(size_t idx, const std::wstring& res)
     {
         const DockJob j = g_jobs[idx];
+        man_flight_end(j);
         g_job_res[j.sid] = res;
         g_jobs.erase(g_jobs.begin() + static_cast<std::ptrdiff_t>(idx));
         // a failed dock job cancels the ship's orders too (it must not crawl on a dock order that Fleet shows as stopped).
@@ -411,6 +447,7 @@ namespace
         const int at = net_docked_at(sid, ship);
         if (at > 0 && alive(ship) && !alive(get_obj_prop(ship, STR("Dock"))))
         {
+            ms_heal_ship_dock(sid, STR("ledger-mismatch"));
             static std::set<int> probed;
             if (probed.insert(sid).second)
                 log_line(STR("PROBE ledger/Dock mismatch: ship ") + std::to_wstring(sid) + STR(" ledger says dock ") + std::to_wstring(at) + STR(", Dock property null"));
@@ -534,6 +571,7 @@ namespace
         // 2. ship
         UObject* ship = find_by_id(STR("DMSPlayerShipObject"), sid);
         if (!alive(ship)) return STR("error: ship not found");
+        ms_heal_ship_dock(sid, STR("job_start"));
         std::string cmd = cmd0;
         if (cmd == "dock_auto") { std::wstring aw; cmd = auto_rule(sid, ship, aw); tlog(STR("auto rule -> ") + widen(cmd) + STR(" (") + aw + STR(")")); }
         std::wstring why;
@@ -688,6 +726,7 @@ namespace
     // WHY: the code waits for the order to show the target dock (stage 1, up to 3 s), then turns the autopilot on and sends SkipToOrder
     //      (brief Updates 23-26). Why the wait is needed is unknown (ported as is). Work is split over poll steps so the engine tick stays short.
     constexpr int DOCK_STALL_MAX = 5;   // stall retries per dock job before it ends with "error: cannot move"
+    constexpr double DOCK_MANUAL_STOP_M = 15.0;   // manual flight stops this far from the dock, then the autopilot docks (user 2026-12-04: 10-20 m; at 84 m a 0-fuel autopilot did not move)
 
     void jobs_tick(double dt)
     {
@@ -790,6 +829,22 @@ namespace
                 ++i;
                 continue;
             }
+            // stage 5: manual flight to a close point (autopilot cannot move the ship, e.g. 0 fuel); then the autopilot dock order again
+            if (j.stage == 5)
+            {
+                j.prog_t = j.t;   // the dock timeout clock must not run during the flight
+                if (mv_active(j.sid) && j.t - j.man_t < 300.0) { ++i; continue; }
+                if (mv_active(j.sid)) mv_cancel(j.sid);
+                g_mv_res.erase(j.sid);
+                if (j.man_claim) { sc_release_ship(j.sid); j.man_claim = false; }
+                std::wstring err;
+                log_line(STR("DOCK manual-flight ship=") + std::to_wstring(j.sid) + STR(" done, autopilot dock again"));
+                if (!dock_leg_start(ship, STR("test cmd: "), err) || !skip_to(ship, j.new_index, err)) tlog(STR("dock after manual flight failed: ") + err);
+                j.stage = 2; j.skip_wait = -1.0; j.skip_t = -1.0; j.fb_done = true;
+                j.stall_t = -1.0; j.log_acc = 0.0; j.prog_t = j.t;
+                ++i;
+                continue;
+            }
             // stage 2: SkipToOrder MV_SKIP_WAIT_S after start (+ one fallback), then watch (dock_mining: until docked; undock: see undock_tick)
             // 4. the SkipToOrder that starts the leg
             if (j.skip_wait >= 0.0 && j.t >= j.skip_wait)
@@ -855,6 +910,7 @@ namespace
                 if (j.stall_t < 0.0 || dist3(me, j.p_stall) >= g_raw_per_m) { j.stall_t = 0.0; std::copy(me, me + 3, j.p_stall); }
                 else if ((j.stall_t += dt) >= 10.0)
                 {
+                    jump_cancel_try(ship, j.sid, true, warp_real_running(j.sid), STR("dock-stall"));
                     if (j.retries >= DOCK_STALL_MAX)   // retries used up: no more silent loop, the trip ends with a red error
                     {
                         log_line(STR("DOCK stuck ship=") + std::to_wstring(j.sid) + STR(": cannot move after ") + std::to_wstring(j.retries) + STR(" retries, job ended"));
@@ -862,6 +918,7 @@ namespace
                         continue;
                     }
                     ++j.retries; j.stall_t = 0.0;
+                    if (j.retries >= 2) ms_heal_ship_dock(j.sid, STR("dock-retry"));
                     int32_t dprop_id = 0; get_int_prop(ship, STR("DockID"), dprop_id);
                     if (j.retries >= 2 && alive(get_obj_prop(ship, STR("Dock"))) && dprop_id != 0 && net_docked_at(j.sid, ship) > 0)   // ship_docked(ship) inline (declared later): the ledger claim alone is set for any non-undock dock job
                     {
@@ -875,6 +932,55 @@ namespace
                         if (r == STR("waiting")) g_job_res.erase(sid);
                         else { g_dock_after_undock.erase(sid); g_job_res[sid] = r; }
                         continue;
+                    }
+                    int64_t fsum = 0;   // thruster fuel: hydrogen/deuterium [0] + enriched [2]; warp fuel [1] is not thrust; only readable positive amounts count
+                    bool fuel_known = true;   // inv_total: -1 = unreadable, 0 = item absent from a readable inventory
+                    for (int fi = 0; fi < N_FUEL; fi += 2) { std::wstring fw; UObject* fit = item_c(FUEL_ITEM[fi], fw); const int64_t ft = alive(fit) ? inv_total(ship, fit) : -1; if (ft < 0) fuel_known = false; else if (ft > 0) fsum += ft; }
+                    if (j.retries >= 2 && j.manual < 2 && fuel_known && fsum == 0)   // zero thruster fuel only, and only when every fuel item was readable (fail closed); fuelled stuck ships keep the plain retry below
+                    {
+                        {   // dock never visited by a docked ship: learn its position from the Dock object (same reader net_tick uses); fails silently
+                            const auto kp0 = g_net_dockpos.find(j.dock);
+                            if (kp0 == g_net_dockpos.end() || !kp0->second.known)
+                            {
+                                UObject* dobj0 = find_by_id(STR("Dock"), j.dock);
+                                if (alive(dobj0) && ms_dock_listed(dobj0) != 0)
+                                {
+                                    net_learn_dockpos(j.dock, dobj0);
+                                    const auto np0 = g_net_dockpos.find(j.dock);
+                                    if (np0 != g_net_dockpos.end() && np0->second.known)
+                                    {
+                                        np0->second.from_object = true;
+                                        log_line(STR("DOCK manual-flight dockpos dock=") + std::to_wstring(j.dock) + STR(" learned from the dock object"));
+                                    }
+                                }
+                            }
+                        }
+                        const auto dpi = g_net_dockpos.find(j.dock);
+                        const double dm = trip_dock_dist_m(ship, j.dock);
+                        if (dpi != g_net_dockpos.end() && dpi->second.known && dm > DOCK_MANUAL_STOP_M + 10.0)
+                        {
+                            PtTarget pt;
+                            pt.sys = dpi->second.sys;
+                            std::copy(dpi->second.ch, dpi->second.ch + 3, pt.ch);
+                            std::copy(dpi->second.loc, dpi->second.loc + 3, pt.loc);
+                            const bool held = g_sc_held.count(j.sid) > 0;
+                            std::wstring ae;
+                            set_autopilot(j.sid, false, ae);
+                            j.stage = 5;   // lets move_start run for this ship (mb_steer.hpp)
+                            g_dock_manual_call = true;
+                            const std::wstring mr = move_start(j.sid, "approach_rock", j.seq, nullptr, &pt, nullptr, DOCK_MANUAL_STOP_M);
+                            g_dock_manual_call = false;
+                            if (mr == STR("waiting"))
+                            {
+                                ++j.manual; j.man_claim = !held; j.man_t = j.t; j.stall_t = -1.0;
+                                log_line(STR("DOCK manual-flight ship=") + std::to_wstring(j.sid) + STR(" fuel=") + std::to_wstring(fsum) + STR(" dist_m=") + std::to_wstring(static_cast<int>(dm)) + STR(" stop_m=") + std::to_wstring(static_cast<int>(DOCK_MANUAL_STOP_M)) + STR(" round=") + std::to_wstring(j.manual));
+                                ++i;
+                                continue;
+                            }
+                            j.stage = 2;
+                            log_line(STR("DOCK manual-flight ship=") + std::to_wstring(j.sid) + STR(" not started: ") + mr + STR(", plain retry"));
+                        }
+                        else log_line(STR("DOCK manual-flight ship=") + std::to_wstring(j.sid) + STR(" not started: dock_pos_known=") + (dpi != g_net_dockpos.end() && dpi->second.known ? STR("1") : STR("0")) + STR(" dist_m=") + std::to_wstring(static_cast<int>(dm)) + STR(", plain retry"));
                     }
                     std::wstring err;
                     log_line(STR("DOCK retry ") + std::to_wstring(j.retries) + STR(" ship=") + std::to_wstring(j.sid) + STR(": not moving for 10 s, repeat job, autopilot off/on, repeat job"));

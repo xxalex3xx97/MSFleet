@@ -40,22 +40,37 @@ end
 -- engine data dir + command channel
 local SRC = debug.getinfo(1, "S").source:match("^@(.*[/\\])")
 local DATA = SRC and (SRC .. "../../MSFleet/dlls/") or "ue4ss/Mods/MSFleet/dlls/"
+local LOGS = SRC and (SRC .. "../../MSFleet/logs/") or "ue4ss/Mods/MSFleet/logs/"
 local seq = 0
+local RJ = dofile(SRC .. "rows_json.lua")
 
-local function rdlines(name)
-  local fh = io.open(DATA .. name, "r")
-  if not fh then return {} end
-  local rows = {}
-  for line in fh:lines() do
-    line = line:gsub("\r$", "")
-    if line ~= "" then
-      local r = {}
-      for f in (line .. "|"):gmatch("([^|]*)|") do r[#r + 1] = f end
-      rows[#rows + 1] = r
+-- state file <name>: <name>.json rows (string columns named by cols) or the legacy <name>.txt (pipe lines, imported once by rows_json.load_state).
+-- Returns field arrays in cols order, same shape as rdlines.
+local function state_lines(name, cols)
+  local J = dofile(SRC .. "rows_json.lua")
+  local rows = J.load_state(DATA, name, function(text)
+    local o = {}
+    for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+      line = line:gsub("\r$", "")
+      if line ~= "" then
+        local r, i = {}, 0
+        for f in (line .. "|"):gmatch("([^|]*)|") do i = i + 1; if cols[i] then r[cols[i]] = f end end
+        o[#o + 1] = r
+      end
     end
+    return o
+  end)
+  local out = {}
+  for i, r in ipairs(rows) do
+    local p = {}
+    for k, c in ipairs(cols) do p[k] = r[c] end
+    out[i] = p
   end
-  fh:close()
-  return rows
+  return out
+end
+
+local function rdlines(name, dir)
+  return RJ.read_lines((dir or DATA) .. name)
 end
 
 local function send(cmd, id)
@@ -75,17 +90,21 @@ end
 -- ONE engine command per id (the engine does the whole sequence), 400 ms apart. MiningCmd.txt holds one line, so a shared
 -- queue clock keeps two calls in the same tick from overwriting each other: a new batch starts after the previous one.
 local free_at = 0   -- ms (os.clock) when the channel is free again
-local function send_all(cmds, ids)
+-- the ONE paced writer: send_all and the self-test engine (fleet.send_paced) both come through here
+local function paced(cmd, id)
   local now = os.clock() * 1000
   local at = (free_at > now) and free_at or now
-  for _, id in ipairs(idlist(ids)) do
-    for _, c in ipairs(cmds) do
-      local d = math.floor(at - now); at = at + 400
-      if d <= 0 then send(c, id) else ExecuteWithDelay(d, function() pcall(send, c, id) end) end
-    end
-  end
-  free_at = at
+  local d = math.floor(at - now)
+  free_at = at + 400
+  if d <= 0 then send(cmd, id) else ExecuteWithDelay(d, function() pcall(send, cmd, id) end) end
 end
+local function send_all(cmds, ids)
+  for _, id in ipairs(idlist(ids)) do
+    for _, c in ipairs(cmds) do paced(c, id) end
+  end
+end
+fleet.send_paced = paced
+function fleet.paced_idle() return free_at <= os.clock() * 1000 end   -- true once every queued paced command has been sent (self-test E2 drains it)
 
 -- Mine apply: run a mine_cfg.start_plan (ship_enable ... write settings ... mine_start), each step at its delay (ms)
 function fleet.mine_apply(plan, write)
@@ -179,7 +198,7 @@ end
 function fleet.log(id, n)
   local out = {}
   pcall(function()
-    local rows, sid = rdlines("MiningLog.txt"), tostring(id)
+    local rows, sid = rdlines("MiningLog.txt", LOGS), tostring(id)
     for i = #rows, 1, -1 do
       local q = rows[i]
       if #out >= n then break end
@@ -189,12 +208,15 @@ function fleet.log(id, n)
   return out
 end
 
--- docks.txt (engine mb_docks.hpp): id|dock_name|objname|class|display|station id|station name|kind|stale (cols 6-9 optional; stale 1 = kept from memory, its station is not loaded).
+-- docks state (engine mb_docks.hpp, json rows id|dock_name|objname|class|display|station id|station name|kind|stale; legacy docks.txt imported once by state_lines). Cols 6-9 optional; stale 1 = kept from memory, its station is not loaded.
 function fleet.docks()
   local out = {}
   pcall(function()
     local function trim(x) return (x or ""):match("^%s*(.-)%s*$") end
-    for _, p in ipairs(rdlines("docks.txt")) do
+    local fh = io.open(DATA .. "docks.json", "rb") or io.open(DATA .. "docks.txt", "rb")
+    if not fh then return end   -- existence gate: an empty json file (no rows) still counts as known
+    fh:close()
+    for _, p in ipairs(state_lines("docks", { "id", "name", "obj", "class", "display", "sid", "sname", "kind", "stale" })) do
       local cls = p[4] or ""
       if p[1] and p[1] ~= "" and cls:find("Dock", 1, true) and not cls:find("Abandoned", 1, true) and not cls:find("NPC", 1, true) and not cls:find("ShipBlockDock", 1, true) then
         local name = trim(p[2]); if name == "" then name = trim(p[5]) end; if name == "" then name = trim(p[3]) end
@@ -213,7 +235,7 @@ function fleet.station_list()
   local out = {}
   pcall(function()
     local function trim(x) return (x or ""):match("^%s*(.-)%s*$") end
-    for _, p in ipairs(rdlines("stations.txt")) do
+    for _, p in ipairs(state_lines("stations", { "id", "name", "docks", "stale", "player" })) do
       local id = trim(p[1])
       if id:match("^%d+$") then
         local name = trim(p[2]); if name == "" then name = "Station " .. id end
@@ -251,7 +273,7 @@ function fleet.stations()
   local out = {}
   pcall(function()
     local function trim(x) return (x or ""):match("^%s*(.-)%s*$") end
-    for _, p in ipairs(rdlines("StationAnchors.txt")) do
+    for _, p in ipairs(state_lines("StationAnchors", { "id", "name", "ndocks", "extent", "at", "docks", "sector" })) do
       local id = trim(p[1])
       if id:match("^%d+$") then
         local at, v = nil, {}
@@ -279,7 +301,7 @@ function fleet.dock_tags()
   pcall(function()
     local function trim(x) return (x or ""):match("^%s*(.-)%s*$") end
     local function put(k, id) by[k] = by[k] or {}; by[k][#by[k] + 1] = id end
-    for _, p in ipairs(rdlines("DockTags.txt")) do
+    for _, p in ipairs(state_lines("DockTags", { "id", "ores", "misc", "autof", "park", "refuel", "fuel" })) do
       local id = trim(p[1])
       if id ~= "" then
         if trim(p[5]) == "1" then put("park", id) end
@@ -333,23 +355,41 @@ function fleet.ship_fuel()
 end
 
 -- FleetPoolPins.txt (written by pins_save): "sid|orekey|once(0/1)|seq" -> sid -> { ore, once, seq }; 3-field rows read as seq 0
+-- sid as stored: integer-valued text -> integer (json number); any other text is kept as the string key (old behaviour)
+local function pins_sid(s)
+  local n = tonumber(s)
+  local i = n and math.tointeger(n)
+  if i and tostring(i) == s then return i end
+  return s
+end
 function fleet.pins_load()
   local out = {}
   pcall(function()
-    for _, r in ipairs(rdlines("FleetPoolPins.txt")) do
-      if r[1] and r[1] ~= "" and r[2] and r[2] ~= "" then out[r[1]] = { ore = r[2], once = r[3] == "1", seq = tonumber(r[4]) or 0 } end
+    local J = dofile(SRC .. "rows_json.lua")
+    local rows = J.load_state(DATA, "FleetPoolPins", function(text)
+      local o = {}
+      for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+        local f = {}
+        for p in ((line:gsub("\r$", "")) .. "|"):gmatch("([^|]*)|") do f[#f + 1] = p end
+        if f[1] and f[1] ~= "" and f[2] and f[2] ~= "" then o[#o + 1] = { sid = pins_sid(f[1]), ore = f[2], once = f[3] == "1", seq = tonumber(f[4] or "") or 0 } end
+      end
+      return o
+    end)
+    for _, r in ipairs(rows) do
+      if (type(r.sid) == "number" or type(r.sid) == "string") and type(r.ore) == "string" and r.ore ~= "" then out[type(r.sid) == "number" and string.format("%d", r.sid) or r.sid] = { ore = r.ore, once = r.once == true, seq = tonumber(r.seq) or 0 } end
     end
   end)
   return out
 end
 
--- DockBusy.txt (engine): "<dock id>|<occupant ship id>" -> dock id -> true
+-- DockBusy.txt (engine): "<dock id>|<occupant ship id>" -> dock id -> occupant id (truthy; true when no occupant)
 function fleet.dock_busy()
   local busy = {}
   pcall(function()
     for _, p in ipairs(rdlines("DockBusy.txt")) do
       local id = (p[1] or ""):match("^%s*(.-)%s*$")
-      if id ~= "" then busy[id] = true end
+      local occ = (p[2] or ""):match("^%s*(.-)%s*$")
+      if id ~= "" then busy[id] = occ ~= "" and occ or true end
     end
   end)
   return busy
@@ -454,12 +494,13 @@ function fleet.pins_save(map)
   local ids = {}
   for sid in pairs(map) do ids[#ids + 1] = tostring(sid) end
   table.sort(ids, function(a, b) local na, nb = tonumber(a), tonumber(b); if na and nb then return na < nb end; return a < b end)
-  local lines = {}
+  local rows = {}
   for _, sid in ipairs(ids) do
     local p = map[sid] or map[tonumber(sid)]
-    lines[#lines + 1] = sid .. "|" .. p.ore .. "|" .. (p.once and "1" or "0") .. "|" .. tostring(p.seq or 0)
+    rows[#rows + 1] = { sid = pins_sid(sid), ore = p.ore, once = p.once == true, seq = p.seq or 0 }
   end
-  return atomic_write("FleetPoolPins.txt", table.concat(lines, "\n") .. (#lines > 0 and "\n" or ""))
+  local J = dofile(SRC .. "rows_json.lua")
+  return pcall(J.write_file, DATA .. "FleetPoolPins.json", J.encode(rows))
 end
 
 -- route file per convoy: rid nil/0 = FleetHaulRoute.txt (legacy), else FleetHaulRoute_<rid>.txt
@@ -515,11 +556,26 @@ function fleet.haul_state()
   return map
 end
 
--- Sectors.txt (engine): see sectors.lua. {} on any failure
+-- Sectors state (engine, json rows; legacy Sectors.txt imported once): see sectors.lua. {} on any failure
 function fleet.sectors()
   local out = {}
-  pcall(function() out = dofile(SRC .. "sectors.lua").parse(rdlines("Sectors.txt")) end)
+  pcall(function() out = dofile(SRC .. "sectors.lua").parse(state_lines("Sectors", { "id", "name", "ores", "ids", "at" })) end)
   return out
+end
+
+-- self-test hooks (S5a2): LIVE names (memory only); state JSON on disk (missing file = absent, not a failure)
+local SELFTEST_STATE = { "FleetPoolPins", "MiningPinned", "docks" }
+function fleet.live_names() return RJ.LIVE_NAMES end
+function fleet.live_cycle_names() return RJ.LIVE_CYCLE_NAMES end
+function fleet.state_names() return SELFTEST_STATE end
+function fleet.state_check(n)
+  local fh = io.open(DATA .. n .. ".json", "rb")
+  if not fh then return true, 0 end
+  local text = fh:read("*a") or ""
+  fh:close()
+  local ok, rows = pcall(RJ.decode, text)
+  if not ok or type(rows) ~= "table" then return false end
+  return true, #rows
 end
 
 -- SectorDanger.txt (engine): id|name|count|level|age_s. Sorted rows (danger_cfg.lua); {} on any failure
@@ -543,35 +599,35 @@ function fleet.sector_scan_state()
   local out = { state = "idle", sector = "", seq = 0, msg = "" }
   pcall(function()
     local C = dofile(SRC .. "sscan_cfg.lua")
-    local fh = io.open(C.STATE_FILE, "rb")
-    if not fh then return end
-    local s = fh:read("*a") or ""
-    fh:close()
+    local s = RJ.read_file(C.STATE_FILE)
+    if not s then return end
     out = C.parse_state(s)
   end)
   return out
 end
 
--- Clutter.txt (engine mb_belt.hpp): id|count|sys,chx,chy,chz per sector. First line "!off" or a missing file = unknown. Returns { rows = {...}, known = bool }
+-- Clutter state (engine mb_belt.hpp, json rows id|count|at per sector; legacy Clutter.txt imported once). A row id "!off" or no file = unknown. Returns { rows = {...}, known = bool }
 function fleet.clutter()
   local out = { rows = {}, known = false }
   pcall(function()
-    local fh = io.open(DATA .. "Clutter.txt", "r")
-    if not fh then return end
-    fh:close()
-    local rows = rdlines("Clutter.txt")
+    if not (RJ.read_file(DATA .. "Clutter.json") or RJ.read_file(DATA .. "Clutter.txt")) then return end   -- existence gate: an empty json file (no rows) still counts as known
+    local rows = state_lines("Clutter", { "id", "count", "at" })
     if rows[1] and rows[1][1] == "!off" then return end
     out = { rows = dofile(SRC .. "sectors.lua").clutter_parse(rows), known = true }
   end)
   return out
 end
 
--- MiningPinned.txt: first field = pinned sector id number, 0 = none
+-- MiningPinned: json row {id} (C++ writes it). Legacy MiningPinned.txt: first field = pinned sector id, imported once. 0 = none
 function fleet.pinned()
   local n = 0
   pcall(function()
-    local r = rdlines("MiningPinned.txt")[1]
-    n = tonumber(r and r[1]) or 0
+    local J = dofile(SRC .. "rows_json.lua")
+    local rows = J.load_state(DATA, "MiningPinned", function(text)
+      local line = text:match("[^\r\n]+") or ""
+      return { { id = tonumber(line:match("^([^|]*)")) or 0 } }
+    end)
+    n = tonumber(rows[1] and rows[1].id) or 0
   end)
   return n
 end

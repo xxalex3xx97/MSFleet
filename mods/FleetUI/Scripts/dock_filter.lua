@@ -9,18 +9,23 @@ package.path = SRC .. "../../MSCore/Scripts/?.lua;" .. package.path
 
 local DF = { done = {}, logged = {}, mscore = nil, warned = false }
 local DF_SLOTS = 8
+local J = dofile(SRC .. "rows_json.lua")
 local function dfApply()
-  local fh = io.open(DATA .. "DockFilter.txt", "r")
-  if not fh then return end
-  local lists, want = {}, {}
-  for line in fh:lines() do
-    local id, item = line:match("^%s*(%d+)|(%S+)%s*$")
-    if id then
-      if not lists[id] then lists[id] = {} end
-      table.insert(lists[id], item)
+  if not (J.read_file(DATA .. "DockFilter.json") or J.read_file(DATA .. "DockFilter.txt")) then return end
+  local rows = J.load_state(DATA, "DockFilter", function(text)
+    local o = {}
+    for line in text:gmatch("[^\r\n]+") do
+      local id, item = line:match("^%s*(%d+)|(%S+)%s*$")
+      if id then o[#o + 1] = { id = id, item = item } end
     end
+    return o
+  end)
+  local lists, want = {}, {}
+  for _, r in ipairs(rows) do
+    local id, item = r.id, r.item
+    if not lists[id] then lists[id] = {} end
+    table.insert(lists[id], item)
   end
-  fh:close()
   for id, l in pairs(lists) do want[id] = table.concat(l, ",") end
   for id in pairs(DF.done) do if not want[id] then DF.done[id] = nil end end
   local pending = false

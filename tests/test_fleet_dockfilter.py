@@ -30,14 +30,21 @@ function LoopInGameThreadWithDelay(ms, f) tick = f; return 1 end
 function CancelDelayedAction() end
 local FILE = ""
 local realopen = io.open
+local MISSING = false
 io.open = function(p, m)
-  if tostring(p):find("DockFilter.txt", 1, true) then
-    local pos = 1
-    return { lines = function() return function() local s, e = FILE:find("\n", pos, true); if not s then return nil end local l = FILE:sub(pos, s - 1); pos = e + 1; return l end end, close = function() end }
+  if tostring(p):find("DockFilter", 1, true) and MISSING then return nil end
+  if tostring(p):find("DockFilter.json", 1, true) then
+    return { read = function() return FILE end, close = function() end }
   end
   return realopen(p, m)
 end
-local function run(txt) calls = {}; FILE = txt; tick() end
+local function run(txt)
+  calls = {}
+  local rows = {}
+  for id, item in txt:gmatch("(%d+)|(%S+)") do rows[#rows + 1] = '{"id":"' .. id .. '","item":"' .. item .. '"}' end
+  FILE = "[" .. table.concat(rows, ",") .. "]"
+  tick()
+end
 local function joined() return table.concat(calls, " ") end
 '''.replace("@SRC@", SCR.replace("\\", "/") + "/")
 
@@ -55,6 +62,14 @@ eq(joined(), "6:0=ITEM_A 6:1=ITEM_B 6:2=ITEM_C 6:3=ITEM_A 6:4=ITEM_B 6:5=ITEM_C 
 -- ore list changed -> applied again; dock 5 stays done
 run("5|ITEM_A\n6|ITEM_B\n6|ITEM_A\n")
 eq(joined(), "6:0=ITEM_B 6:1=ITEM_A 6:2=ITEM_B 6:3=ITEM_A 6:4=ITEM_B 6:5=ITEM_A 6:6=ITEM_B 6:7=ITEM_A", "reordered list reapplies only that dock")
+-- file missing = early return, applied state kept (no re-apply when file comes back unchanged)
+MISSING = true
+calls = {}
+tick()
+eq(#calls, 0, "missing file returns early")
+MISSING = false
+run("5|ITEM_A\n6|ITEM_B\n6|ITEM_A\n")
+eq(#calls, 0, "state kept across missing file")
 print("N " .. n .. " " .. fails)
 '''
 

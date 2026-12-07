@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <chrono>
 #include <string>
 #include <vector>
 #include "mb_deadrows.hpp"   // dr_drop: corpse rows (hull <= 0) are dropped at ms_enemies_near
@@ -154,7 +155,12 @@ namespace
         int (*enemy_aim)(int, double*, wchar_t*, int) = nullptr;                                 // optional (MSCore API 23): missing = no enemy_aim calibration probe
         int (*dock_kind)(void*) = nullptr;   // optional (MSCore 18+): missing = docks count as Normal
         int (*dock_listed)(void*) = nullptr;   // optional (MSCore API 30): missing = no removed-dock filter
+        int (*heal_ship_dock)(int, wchar_t*, int) = nullptr;   // optional (MSCore API 31): missing = no ghost-dock heal
+        int (*jump_cancel)(int, wchar_t*, int) = nullptr;   // optional (MSCore API 32): missing = no jump-target cancel
         int (*presence_step)(int, int, int, int*) = nullptr;   // optional (MSCore 15+): missing = mining laser gate off
+        int (*ship_inv_ids)(int, int*) = nullptr;   // optional (MSCore API 33): missing = self-test inventory steps SKIP
+        int (*inv_slots)(int, wchar_t*, int) = nullptr;   // optional (MSCore API 33): missing = no slot list
+        int (*inv_move_to)(int, int, int, int, int, wchar_t*, int) = nullptr;   // optional (MSCore API 33, 0.7.5): missing = no inventory move
         // optional (MSCore 16+, 0.8.15): rock registry. Any missing = registry unavailable (mb_registry.hpp logs it once)
         int (*rockreg_feed)(int, const MsRegShip*, int, const int*, int) = nullptr;
         int (*rockreg_state)(MsRegState*) = nullptr;
@@ -237,7 +243,12 @@ namespace
             m.sim_rate = reinterpret_cast<int (*)(double*, int*, double*, wchar_t*, int)>(GetProcAddress(h, "MSCore_sim_rate"));   // optional (25)
             m.dock_kind = reinterpret_cast<int (*)(void*)>(GetProcAddress(h, "MSCore_dock_kind"));   // optional (18+)
             m.dock_listed = reinterpret_cast<int (*)(void*)>(GetProcAddress(h, "MSCore_dock_listed"));   // optional (30+)
+            m.heal_ship_dock = reinterpret_cast<int (*)(int, wchar_t*, int)>(GetProcAddress(h, "MSCore_heal_ship_dock"));   // optional (31)
+            m.jump_cancel = reinterpret_cast<int (*)(int, wchar_t*, int)>(GetProcAddress(h, "MSCore_jump_cancel"));   // optional (32)
             m.presence_step = reinterpret_cast<int (*)(int, int, int, int*)>(GetProcAddress(h, "MSCore_presence_step"));   // optional (15+): missing = mining laser gate off
+            m.ship_inv_ids = reinterpret_cast<int (*)(int, int*)>(GetProcAddress(h, "MSCore_ship_inv_ids"));   // optional (33)
+            m.inv_slots = reinterpret_cast<int (*)(int, wchar_t*, int)>(GetProcAddress(h, "MSCore_inv_slots"));   // optional (33)
+            m.inv_move_to = reinterpret_cast<int (*)(int, int, int, int, int, wchar_t*, int)>(GetProcAddress(h, "MSCore_inv_move_to"));   // optional (33)
             m.rockreg_feed = reinterpret_cast<int (*)(int, const MsRegShip*, int, const int*, int)>(GetProcAddress(h, "MSCore_rockreg_feed"));
             m.rockreg_state = reinterpret_cast<int (*)(MsRegState*)>(GetProcAddress(h, "MSCore_rockreg_state"));
             m.rockreg_get = reinterpret_cast<int (*)(int, MsRegRock*)>(GetProcAddress(h, "MSCore_rockreg_get"));
@@ -659,6 +670,51 @@ namespace
             return c.ret;
         }
         catch (...) { return -1; }
+    }
+
+    struct HealCtx { int sid; wchar_t* buf; int ret; };
+    // WHAT: MSCore_heal_ship_dock (31+, optional): 1 healed, 0 clean/export missing, <0 error. Logs a PROBE line when r != 0.
+    int ms_heal_ship_dock(int sid, const wchar_t* why)
+    {
+        std::wstring lw;
+        if (sid <= 0 || !ms_load(lw) || !g_ms.heal_ship_dock) return 0;
+        static std::map<int, std::chrono::steady_clock::time_point> s_heal_last;   // one heal call per ship per 5 s (ms_load + SEH + export each time)
+        const auto now = std::chrono::steady_clock::now();
+        const auto li = s_heal_last.find(sid);
+        if (li != s_heal_last.end() && now - li->second < std::chrono::seconds(5)) return 0;
+        s_heal_last[sid] = now;
+        wchar_t buf[256] = {0};
+        try
+        {
+            HealCtx c{sid, buf, 0};
+            if (!seh_run([](void* p) { auto* x = static_cast<HealCtx*>(p); x->ret = g_ms.heal_ship_dock(x->sid, x->buf, 256); }, &c))
+            {
+                log_line(std::wstring(STR("PROBE ghost-heal fail ship=")) + std::to_wstring(sid) + STR(" at=") + why + STR(" fault"));
+                return -1;
+            }
+            if (c.ret != 0) log_line(std::wstring(c.ret < 0 ? STR("PROBE ghost-heal fail ship=") : STR("PROBE ghost-heal ship=")) + std::to_wstring(sid) + STR(" at=") + why + STR(" r=") + std::to_wstring(c.ret) + STR(" ") + buf);
+            return c.ret;
+        }
+        catch (...) { return -1; }
+    }
+
+    struct JcCtx { int sid; wchar_t* buf; int ret; };
+    // WHAT: MSCore_jump_cancel (32+, optional): clears the armed jump target of ship sid. true = command sent. Missing MSCore / export (older MSCore), module off (-2) or fault = false, err says why.
+    bool ms_jump_cancel(int sid, std::wstring& err)
+    {
+        std::wstring lw;
+        if (sid <= 0 || !ms_load(lw)) { err = L"MSCore not loaded"; return false; }
+        if (!g_ms.jump_cancel) { err = L"MSCore too old: no jump_cancel (needs API 32)"; return false; }
+        wchar_t buf[256] = {0};
+        try
+        {
+            JcCtx c{sid, buf, 0};
+            if (!seh_run([](void* p) { auto* x = static_cast<JcCtx*>(p); x->ret = g_ms.jump_cancel(x->sid, x->buf, 256); }, &c)) { err = L"fault: MSCore_jump_cancel"; return false; }
+            if (c.ret == 1) return true;
+            err = c.ret == -2 ? std::wstring(L"jump_cancel module off: ") + buf : std::wstring(buf);
+            return false;
+        }
+        catch (...) { err = L"exception: MSCore_jump_cancel"; return false; }
     }
 
     // WHAT: log text of one FL_STATE flag bit: "1" / "0" when the state read worked (r == 1), "n/a" otherwise. A bool flag bit is set only when true.

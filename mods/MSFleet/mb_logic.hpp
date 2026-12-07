@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "mb_state.hpp"          // rows (json) for Clutter.json
 #include "mb_shipcfg.hpp"      // FleetShips.json model + parser (per-ship settings)
 #include "sc_logic_path.hpp"   // path/warp/hazard geometry (shared with ShipControl)
 #include "sc_logic_steer.hpp"  // approach Throttle, timeout, low-power cap and no-power rules (shared with ShipControl)
@@ -591,7 +592,7 @@ namespace
         return id == want ? -2.0 : (id == cur ? -1.0 : dist_sq);
     }
 
-    // WHAT: one row of Clutter.txt / MSCore_floaters: sector id, floating ore count, system, sector centre chunk.
+    // WHAT: one row of Clutter state / MSCore_floaters: sector id, floating ore count, system, sector centre chunk.
     struct ClutterRow { int id = 0; int count = 0; int sys = 0; int64_t ch[3] = {0, 0, 0}; };
     // WHAT: indices into rows, best next sector first: count > 0, same system as sys, not in tried. Most floaters first, tie = nearest centre chunk (csq to ch), then lowest id.
     std::vector<int> clean_order(const std::vector<ClutterRow>& rows, int sys, const int64_t ch[3], const std::set<int>& tried)
@@ -607,13 +608,14 @@ namespace
             return x.id < y.id; });
         return o;
     }
-    // WHAT: Clutter.txt text: "<id>|<count>|<sys>,<chx>,<chy>,<chz>\n" per row (rows unchanged order).
-    std::string clutter_encode(const std::vector<ClutterRow>& rows)
+    // WHAT: Clutter rows (json): id, count, at="<sys>,<chx>,<chy>,<chz>" per row (rows unchanged order).
+    Rows clutter_rows(const std::vector<ClutterRow>& rows)
     {
-        std::string s;
+        Rows out;
         for (const ClutterRow& r : rows)
-            s += std::to_string(r.id) + "|" + std::to_string(r.count) + "|" + std::to_string(r.sys) + "," + std::to_string(r.ch[0]) + "," + std::to_string(r.ch[1]) + "," + std::to_string(r.ch[2]) + "\n";
-        return s;
+            out.push_back(RowObj{ {"id", rv_str(std::to_string(r.id))}, {"count", rv_str(std::to_string(r.count))},
+                                  {"at", rv_str(std::to_string(r.sys) + "," + std::to_string(r.ch[0]) + "," + std::to_string(r.ch[1]) + "," + std::to_string(r.ch[2]))} });
+        return out;
     }
     // WHAT: FleetClean.txt line `id|area|kindsmask|grp`. area "any" (default, also for anything unknown) or digits = one sector id (area "sector", sector = n). kindsmask = digits, bit0 ores, bit1 relic shards, bit2 relic cores (& 7); missing/invalid = 7.
     constexpr const char* CLEAN_KIND[3] = {"ores", "shards", "cores"};
@@ -760,9 +762,16 @@ namespace
         auto has = [&](const wchar_t* k) { return l.find(k) != std::wstring::npos; };
         if (has(L"probe ") || has(L"dockdiag") || has(L"warpreal watch"))
             return probes || has(L"fail") || has(L"fault") || has(L"error") || has(L"warn") || has(L"exception") || has(L"mismatch");
-        static const wchar_t* keep[] = { L"error", L"warpflight", L"tripwarp", L"fail", L"warn", L"exception", L"halt", L"stopped", L"loaded", L"mining loop", L"atk pick", L"atk idle",L"going to", L"dock retry", L"mine weapons", L"warpsector", L"sector ", L"fuelchk", L"fuelwarp", L"jumpcost", L"warpcur", L"warpreal", L"chunkhold", L"devstation", L"sweep", L"fault", L"compat", L"combat", L"attack", L"reg ", L"escort", L"lite ship=", L"atk tick", L"atk waiting for world", L"atk world ready", L"los hold", L"atk protect", L"autostart", L"undock", L"stall", L"pool move", L"pool plan", L"pool:", L"registered ship", L"clean",L"rockpick",L"unload give-up", L"unload pass", L"refuel done", L"sos ", L"devclear", L"atk go ", L"atk arrive ", L"atk clear ", L"atk enemy ", L"atk far_visible", L"atk approach_lost", L"atk return_docked", L"atk warp_end", };
+        static const wchar_t* keep[] = { L"error", L"warpflight", L"tripwarp", L"fail", L"warn", L"exception", L"halt", L"stopped", L"loaded", L"mining loop", L"atk pick", L"atk idle",L"going to", L"dock retry", L"jump-target cancel", L"manual-flight", L"mine weapons", L"warpsector", L"sector ", L"fuelchk", L"fuelwarp", L"jumpcost", L"warpcur", L"warpreal", L"chunkhold", L"devstation", L"sweep", L"fault", L"compat", L"combat", L"attack", L"reg ", L"escort", L"lite ship=", L"atk tick", L"atk waiting for world", L"atk world ready", L"los hold", L"atk protect", L"autostart", L"undock", L"stall", L"pool move", L"pool plan", L"pool:", L"registered ship", L"clean",L"rockpick",L"unload give-up", L"unload pass", L"refuel done", L"sos ", L"devclear", L"atk go ", L"atk arrive ", L"atk clear ", L"atk enemy ", L"atk far_visible", L"atk approach_lost", L"atk return_docked", L"atk warp_end", };
         for (auto k : keep) if (has(k)) return true;
         return false;
+    }
+
+    // WHAT: clear an armed jump target (MSCore jump_cancel)? Only for a ship Fleet runs a dock job on, not piloted by the user, jump target set, no Fleet warp run active, and no jump charging (JumpAnimProgress/JumpProgress > 0).
+    // WHY: an armed jump target freezes the throttle, so the dock autopilot never moves; a charging jump is legit and must not be aborted.
+    inline bool jc_wanted(bool dock_job, bool piloted, bool jump_set, bool warp_run, bool charging)
+    {
+        return dock_job && !piloted && jump_set && !warp_run && !charging;
     }
 
     // WHAT: fuel tag mask to refuel now: the low enabled fuels, else all enabled fuels (0 = none enabled).
@@ -1548,6 +1557,12 @@ namespace
         double base = extent_m;
         if (base < 0.0) { base = 0.0; for (double d : other_dock_dist_m) if (d >= 0.0 && d <= FLEE_STATION_MAX_M && d > base) base = d; }
         return std::min(FLEE_SLOT_MAX_M, std::max(FLEE_SLOT_MIN_M, base + FLEE_SLOT_MARGIN_M));
+    }
+    // WHAT: float point (m, relative to the dock ship) for any ship waiting on a busy dock: away_dir (unit) * flee hold dist, slot_k (>=1) steps further. Never inside a dock approach corridor.
+    inline std::array<double, 3> net_float_point(double station_extent_m, const std::vector<double>& other_dock_dist_m, const double away_dir[3], int slot_k)
+    {
+        const double d = flee_hold_dist_m(station_extent_m, other_dock_dist_m) + (slot_k - 1) * NET_SLOT_STEP_M;
+        return {away_dir[0] * d, away_dir[1] * d, away_dir[2] * d};
     }
     enum FleeMove { FLEE_FLY = 0, FLEE_REAL = 1 };
     // WHAT: how a flee gets to the hold point. Real warp only when the flight is longer than warp_trip_km or in another system, and the real warp is usable, free, fuelled, and the ship is not docked.

@@ -5,6 +5,7 @@ local M = {}
 local SRC = debug.getinfo(1, "S").source:match("^@(.*[/\\])") or ""
 local LU = dofile(SRC .. "listutil.lua")
 local UI = dofile(SRC .. "ui_core.lua")
+local FC = dofile(SRC .. "fleet_config.lua")
 
 local function L(m) print("[FleetUI] " .. m .. "\n") end
 local function ok(o) if o == nil or type(o) ~= "userdata" then return false end local s, v = pcall(function() return o:IsValid() end) return s and v == true end
@@ -93,8 +94,7 @@ local SW   -- sub-window loader (assigned after localPC)
 local SBTN, SOURS, SOWN = {}, {}, {}   -- sub-window click router: same shape as BTN/OURS; cleared only in destroy (with the sub instances)
 local OURS = {}   -- widget address -> BTN key, filled only by onClick (bind); onPrepass does a table lookup, no native string call for other widgets
 local noAddr = false   -- GetAddress unavailable: fall back to the name lookup for every widget
-local DBG = false   -- crash-hunt STEP journal: ON only when Mods/MSFleet/dlls/debug_probes.txt exists (checked once at load)
-do local fh = io.open(SRC .. "../../MSFleet/dlls/debug_probes.txt", "r"); if fh then fh:close(); DBG = true end end
+local DBG = FC.debug()   -- crash-hunt STEP journal: config debug_probes or Mods/MSFleet/dlls/debug_probes.txt (checked once at load)
 local function step(name) if DBG then pcall(function() print("[FleetUI] STEP " .. tostring(name) .. "\n"); if io and io.stdout then io.stdout:flush() end end) end end
 local HOOK = "/Script/UMG.Widget:ForceLayoutPrepass"
 local hookIds, hookOpens = nil, 0
@@ -158,9 +158,8 @@ local function armHooks()
   if armed then return end   -- caller (fleet_ui M.repaint) calls this only after a successful paint: fleet_ui's S.anyPainted (fleet_win's S is a different table)
   armed = true
   if not hookIds then
-    local fo = io.open(SRC .. "../../MSFleet/hook_off.txt", "r")   -- A/B kill switch: file present = no hook at all (clicks dead)
-    if fo then
-      fo:close(); L("prepass hook OFF (hook_off.txt): button clicks need the fallback")
+    if not FC.on("ui.hook", "../../MSFleet/hook_off.txt") then   -- A/B kill switch: config ui.hook false or hook_off.txt = no hook at all (clicks dead)
+      L("prepass hook OFF (ui.hook / hook_off.txt): button clicks need the fallback")
     else
       local s, pre, post = pcall(RegisterHook, HOOK, onPrepass)
       if s then hookIds = { pre, post }; hookOpens = hookOpens + 1; L("prepass hook registered ids=" .. pre .. "," .. post .. " n=" .. hookOpens) end
@@ -511,10 +510,8 @@ local function modalSelect(a)
   run("watch start", modalWatch)
   return shown
 end
-local function modalOff()   -- kill switch: file Mods/FleetUI/modal_off.txt present -> selectors cycle instead of opening the modal
-  local f = io.open(SRC .. "../modal_off.txt", "r")
-  if f then f:close(); return true end
-  return false
+local function modalOff()   -- kill switch: config ui.modal false or Mods/FleetUI/modal_off.txt -> selectors cycle instead of opening the modal
+  return not FC.on("ui.modal", "../modal_off.txt")
 end
 local function modalPick(i)
   local m = S.modal
@@ -718,11 +715,8 @@ SW = dofile(SRC .. "sub_win.lua")({
     return c
   end,
   killed = function(id)
-    for _, f in ipairs({ "subwin_off.txt", "subwin_" .. id .. "_off.txt" }) do
-      local okf, fh = pcall(io.open, SRC .. "../" .. f, "r")
-      if okf and fh then pcall(fh.close, fh); return true end
-    end
-    return false
+    if not FC.on("ui.subwin", "../subwin_off.txt", "../subwin_" .. id .. "_off.txt") then return true end
+    return FC.ids_off()[tostring(id)] == true
   end })
 local function pwCreate()
   if not loadClass() then return end
@@ -968,7 +962,7 @@ local api = { popupFlow = popupFlow, w = w, setVis = setVis, setText = setText, 
     return nil, s and why or "error"
   end,
   itemIconOn = itemIconOn,
-  subReg = SW.register, subOpen = SW.open, subClose = SW.close, subAvail = SW.avail, subPending = SW.pending, subWant = SW.want, mainOpen = function() return M.isOpen() end, subFind = SW.find, subShown = SW.isShown, subScale = SW.scale }
+  subReg = SW.register, subOpen = SW.open, subClose = SW.close, subAvail = SW.avail, subPending = SW.pending, subWant = SW.want, mainOpen = function() return M.isOpen() end, loopGT = M.loopGT, subFind = SW.find, subShown = SW.isShown, subIds = SW.ids, subScale = SW.scale }
 UI.init(api)   -- this file's own ui_core copy (sector list rows use UI.cell): without it api is nil and the selector click errors
 local okF, F = pcall(dofile, SRC .. "fleet_ui.lua")
 if okF and type(F) == "table" then

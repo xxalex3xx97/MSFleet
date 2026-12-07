@@ -681,14 +681,15 @@ static void t_station()
     CHECK(!station_destroyable("BP_StationObject_C", ""));
     CHECK(station_row(7, "My|Base\n", "BP_StationObject_C", 3, "BP_StationObject_C") == "7|My Base |BP_StationObject_C|3|1");
     CHECK(station_row(8, "Outpost", "BP_AllyStationObject_C", 2, "BP_StationObject_C") == "8|Outpost|BP_AllyStationObject_C|2|0");
-    CHECK(fl_dock_row(5, "Dock A", "Dock_C_1", "BP_Dock_C", "Dock A", 12, "Home") == "5|Dock A|Dock_C_1|BP_Dock_C|Dock A|12|Home|-1");
-    CHECK(fl_dock_row(5, "Dock A", "Dock_C_1", "BP_Dock_C", "Dock A", -1, "x") == "5|Dock A|Dock_C_1|BP_Dock_C|Dock A|-1||-1");
-    CHECK(fl_dock_row(5, "", "o", "c", "", 0, "") == "5||o|c||-1||-1");
-    CHECK(fl_dock_row(1, "n", "o", "c", "d", 3, "Ba|se\r\nX") == "1|n|o|c|d|3|Ba se  X|-1");
-    CHECK(fl_dock_row(1, "a|b", "o", "c", "d", 3, "S") == "1|a|b|o|c|d|3|S|-1");
-    CHECK(fl_dock_row(9, "N", "O", "C", "D", 4, "S").rfind("9|N|O|C|D|", 0) == 0);
-    CHECK(fl_dock_row(9, "N", "O", "C", "D", 4, "S").find('\n') == std::string::npos);
-    CHECK(fl_dock_row(5, "D", "o", "c", "d", 4, "") == "5|D|o|c|d|4||-1");
+    auto dtxt = [](const RowObj& r) { std::string o; for (const char* k : {"id", "name", "obj", "class", "display", "sid", "sname", "kind"}) { std::string v; rv_str_get(r, k, v); o += (o.empty() ? "" : "|") + v; } return o; };
+    CHECK(dtxt(fl_dock_row(5, "Dock A", "Dock_C_1", "BP_Dock_C", "Dock A", 12, "Home")) == "5|Dock A|Dock_C_1|BP_Dock_C|Dock A|12|Home|-1");
+    CHECK(dtxt(fl_dock_row(5, "Dock A", "Dock_C_1", "BP_Dock_C", "Dock A", -1, "x")) == "5|Dock A|Dock_C_1|BP_Dock_C|Dock A|-1||-1");
+    CHECK(dtxt(fl_dock_row(5, "", "o", "c", "", 0, "")) == "5||o|c||-1||-1");
+    CHECK(dtxt(fl_dock_row(1, "n", "o", "c", "d", 3, "Ba|se\r\nX")) == "1|n|o|c|d|3|Ba se  X|-1");
+    CHECK(dtxt(fl_dock_row(1, "a|b", "o", "c", "d", 3, "S")) == "1|a|b|o|c|d|3|S|-1");
+    CHECK(dtxt(fl_dock_row(9, "N", "O", "C", "D", 4, "S")).rfind("9|N|O|C|D|", 0) == 0);
+    CHECK(dtxt(fl_dock_row(9, "N", "O", "C", "D", 4, "S")).find('\n') == std::string::npos);
+    CHECK(dtxt(fl_dock_row(5, "D", "o", "c", "d", 4, "")) == "5|D|o|c|d|4||-1");
     CHECK(parse_station_id("123") == 123);
     CHECK(parse_station_id("") == 0);
     CHECK(parse_station_id("0") == 0);
@@ -1271,6 +1272,15 @@ static void t_flee_real_warp_hold()
     CHECK(flee_hold_dist_m(50000.0, {}) == 6000.0);
     CHECK(flee_hold_dist_m(-1.0, {900.0}) == 1200.0);
     CHECK(flee_hold_dist_m(-1.0, {5000.0}) == 1000.0);
+    {
+        const double up[3] = {0.0, 0.0, 1.0};
+        const auto f1 = net_float_point(2000.0, {}, up, 1);
+        const auto f3 = net_float_point(2000.0, {}, up, 3);
+        CHECK(f1[0] == 0.0 && f1[1] == 0.0 && f1[2] == 2300.0);
+        CHECK(f3[2] == 2500.0);
+        const double dx[3] = {-1.0, 0.0, 0.0};
+        CHECK(net_float_point(-1.0, {900.0}, dx, 2)[0] == -1300.0);
+    }
     CHECK(flee_move_kind(true, 239000.0, 5, true, false, true, false) == FLEE_REAL);
     CHECK(flee_move_kind(true, 3000.0, 5, true, false, true, false) == FLEE_FLY);
     CHECK(flee_move_kind(true, 239000.0, 5, false, false, true, false) == FLEE_FLY);
@@ -2415,9 +2425,14 @@ static void t_stations_stale()
     CHECK(fl_station_player(1) == -1);
     CHECK(fl_station_player(2) == 0);
     CHECK(fl_station_player(3) == 1);
-    // stations.txt row: '|', CR, LF in the name become spaces; stale and player as given
-    CHECK(fl_station_row(41740, "A|B\r\n", 2, true, -1) == "41740|A B  |2|1|-1");
-    CHECK(fl_station_row(7, "Home", 0, false, 1) == "7|Home|0|0|1");
+    // stations.json row: '|', CR, LF in the name become spaces; stale and player as given
+    {
+        const RowObj r = fl_station_row(41740, "A|B\r\n", 2, true, -1);
+        std::string v;
+        CHECK(rv_str_get(r, "name", v) && v == "A B  ");
+        CHECK(rv_str_get(r, "stale", v) && v == "1");
+        CHECK(rv_str_get(r, "player", v) && v == "-1");
+    }
 }
 
 static void t_station_names()
@@ -2737,8 +2752,8 @@ static void t_clean()
     CHECK(clean_order(rows, 3, me, std::set<int>{}).empty());
     CHECK(clean_order({}, 1, me, std::set<int>{}).empty());
     R a = row(10, 5, 1, 10); a.ch[1] = -2;
-    CHECK(clutter_encode({a}) == "10|5|1,10,-2,0\n");
-    CHECK(clutter_encode({}).empty());
+    CHECK(rows_encode(clutter_rows({a})) == "[{\"id\":\"10\",\"count\":\"5\",\"at\":\"1,10,-2,0\"}]");
+    CHECK(rows_encode(clutter_rows({})) == "[]");
     const std::vector<CleanLine> cl = clean_parse("5|any\n7|12\n#c\nbad\n0|any\n9|x\n11\r\n");
     CHECK(cl.size() == 4);
     CHECK(cl[0].id == 5 && cl[0].area == "any" && cl[0].sector == 0);
@@ -2920,6 +2935,8 @@ static void t_log_pass()
     CHECK(log_pass(L"[FLEET] PROBE station_gate ship=1", false, true));
     CHECK(log_pass(L"[FLEET] PROBE station_gate ship=1", true, false));
     CHECK(log_pass(L"PROBE ledger/Dock mismatch: ship 1", false, false));
+    CHECK(!log_pass(L"PROBE ghost-heal ship=1 at=job_start r=1 ghost-dock healed ship=1 dockid=79791 parent=BP_StationObjectActor_C_5", false, false));
+    CHECK(log_pass(L"PROBE ghost-heal ship=1 at=job_start r=1 ghost-dock healed ship=1 dockid=79791 parent=BP_StationObjectActor_C_5", false, true));
     CHECK(!log_pass(L"WARPREAL watch variant=A", false, false));
     CHECK(log_pass(L"WARPFLIGHT start x", false, false));
     CHECK(!log_pass(L"DOCKDIAG id=1 name='x'", false, false));
@@ -3020,6 +3037,18 @@ static void t_dock_mode()
     CHECK(dock_mode_of(c, 2) == 4);                            // override wins
 }
 
+static void t_jump_cancel()
+{
+    CHECK(jc_wanted(true, false, true, false, false));
+    CHECK(!jc_wanted(false, false, true, false, false));
+    CHECK(!jc_wanted(true, true, true, false, false));
+    CHECK(!jc_wanted(true, false, false, false, false));
+    CHECK(!jc_wanted(true, false, true, true, false));
+    CHECK(!jc_wanted(true, false, true, false, true));
+    CHECK(log_pass(L"DOCK jump-target cancelled ship=65281 at=dock-stall", false, false));
+    CHECK(log_pass(L"DOCK jump-target cancel failed ship=65281: MSCore too old", false, false));
+}
+
 int main()
 {
     const Case cases[] = {
@@ -3067,7 +3096,7 @@ int main()
         {"approach_throttle", t_approach_throttle}, {"bubble", t_bubble}, {"bubble_ladder", t_bubble_ladder}, {"bubble_scope", t_bubble_scope}, {"tune_geom", t_tune_geom}, {"flight_warp", t_flight_warp}, {"sweep_return_flee", t_sweep_return_flee}, {"path2_rules", t_path2_rules},
         {"reg_abs_m", t_reg_abs_m}, {"reg_helpers", t_reg_helpers},
         {"box_probe_parse", t_box_probe_parse}, {"box_probe_uu_fwd", t_box_probe_uu_fwd},
-        {"lowpower", t_lowpower}, {"power_probe_fmt", t_power_probe_fmt}, {"power_grid_auto", t_power_grid_auto}, {"repair", t_repair}, {"fleet_nonmining", t_fleet_nonmining}, {"act_stop_hold", t_act_stop_hold}, {"act_dock_group", t_act_dock_group}, {"act_undock_park_collect", t_act_undock_park_collect}, {"act_unknown_idem", t_act_unknown_idem}, {"station_names", t_station_names}, {"stations_stale", t_stations_stale}, {"escort", t_escort}, {"fire_compact", t_fire_compact}, {"clean", t_clean}, {"belt_idle_tried", t_belt_idle_tried}, {"log_pass", t_log_pass}, {"home_box", t_home_box}, {"ship_overlay", t_ship_overlay}, {"dock_mode", t_dock_mode},
+        {"lowpower", t_lowpower}, {"power_probe_fmt", t_power_probe_fmt}, {"power_grid_auto", t_power_grid_auto}, {"repair", t_repair}, {"fleet_nonmining", t_fleet_nonmining}, {"act_stop_hold", t_act_stop_hold}, {"act_dock_group", t_act_dock_group}, {"act_undock_park_collect", t_act_undock_park_collect}, {"act_unknown_idem", t_act_unknown_idem}, {"station_names", t_station_names}, {"stations_stale", t_stations_stale}, {"escort", t_escort}, {"fire_compact", t_fire_compact}, {"clean", t_clean}, {"belt_idle_tried", t_belt_idle_tried}, {"log_pass", t_log_pass}, {"home_box", t_home_box}, {"ship_overlay", t_ship_overlay}, {"dock_mode", t_dock_mode}, {"jump_cancel", t_jump_cancel},
     };
     for (const Case& c : cases)
     {

@@ -71,7 +71,7 @@ Ore tags: `[NICKEL]`, `[TITANIUM]`, `[WATERICE]` and the other ores listed on th
 - The log is `Binaries\Win64\ue4ss\UE4SS.log`. The Log button next to each ship shows what it is doing and why it stopped.
 - To switch the mod off without removing it, set `kill_switch=1` in `Binaries\Win64\ue4ss\Mods\MSFleet\dlls\FleetSettings.ini` (`0` turns it back on).
 - Only for bug reports: create an empty file `debug_probes.txt` in `Binaries\Win64\ue4ss\Mods\MSFleet\dlls\` to turn on extra logging; delete it afterwards.
-- Compatibility report after a game update: search `COMPAT` in `UE4SS.log`, or open `MiningCompat.txt` in the mod's `dlls` folder.
+- Compatibility report after a game update: search `COMPAT` in `UE4SS.log`, or open `MiningCompat.txt` in the mod's `logs` folder.
 
 ## Removing
 

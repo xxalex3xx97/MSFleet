@@ -72,10 +72,11 @@ static void t_resume()
     CHECK(fl_haul_fail_limit("error: cargo mismatch") == 3);
     CHECK(fl_keep_after_miss(1));
     CHECK(!fl_keep_after_miss(2));
-    CHECK(fl_dock_row(5, "n", "o", "c", "d", -1, "") == "5|n|o|c|d|-1||-1");
-    CHECK(fl_dock_row(5, "n", "o", "c", "d", -1, "", 1) == "5|n|o|c|d|-1||1");
-    CHECK(fl_dock_row(5, "n", "o", "c", "d", -1, "", 0) == "5|n|o|c|d|-1||0");
-    CHECK(fl_dock_row(5, "n", "o", "c", "d", -1, "", 7) == "5|n|o|c|d|-1||-1");
+    auto dtxt = [](const RowObj& r) { std::string o; for (const char* k : {"id", "name", "obj", "class", "display", "sid", "sname", "kind"}) { std::string v; rv_str_get(r, k, v); o += (o.empty() ? "" : "|") + v; } return o; };
+    CHECK(dtxt(fl_dock_row(5, "n", "o", "c", "d", -1, "")) == "5|n|o|c|d|-1||-1");
+    CHECK(dtxt(fl_dock_row(5, "n", "o", "c", "d", -1, "", 1)) == "5|n|o|c|d|-1||1");
+    CHECK(dtxt(fl_dock_row(5, "n", "o", "c", "d", -1, "", 0)) == "5|n|o|c|d|-1||0");
+    CHECK(dtxt(fl_dock_row(5, "n", "o", "c", "d", -1, "", 7)) == "5|n|o|c|d|-1||-1");
     CHECK(fl_act_resume_wanted("dock_mining", 2));
     CHECK(!fl_act_resume_wanted("park", 2));          // park stays parked
     CHECK(!fl_act_resume_wanted("mine_start", 1));    // mine_start is the loop itself
