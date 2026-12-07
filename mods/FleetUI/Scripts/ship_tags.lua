@@ -42,13 +42,13 @@ function T.desired(name, role, oreKey, opts)
   return new
 end
 
--- tags_off.txt (Mods/FleetUI/) or gen.tags_in_names == false -> off. Cached 5 s (T.enabled_reset() after the cog writes FleetShips.json)
+-- config ui.tags false or tags_off.txt (Mods/FleetUI/) or gen.tags_in_names == false -> off. Cached 5 s (T.enabled_reset() after the cog writes FleetShips.json)
 function T.enabled()
   local now = os.clock()
   if T.en_at and now - T.en_at < 5 then return T.en end
   T.en_at = now
-  local f = io.open(SRC .. "../tags_off.txt", "r")
-  if f then f:close(); T.en = false; return false end
+  T.FC = T.FC or dofile(SRC .. "fleet_config.lua")
+  if not T.FC.on("ui.tags", "../tags_off.txt") then T.en = false; return false end
   local ok, off = pcall(function()
     T.SC = T.SC or dofile(SRC .. "shipcfg.lua")
     return T.SC.get(T.SC.read(), "global", nil, "gen.tags_in_names") == false
@@ -71,26 +71,33 @@ end
 -- ---- FleetTags.txt ----
 function T.load()
   T.loaded = true
-  local fh = io.open(T.DATA .. "FleetTags.txt", "r")
-  if fh then
-    for line in fh:lines() do
+  local J = dofile(SRC .. "rows_json.lua")
+  local rows = J.load_state(T.DATA, "FleetTags", function(text)
+    local o = {}
+    for line in text:gmatch("[^\n]+") do
       local id, k = line:gsub("\r$", ""):match("^(%d+)|(%a+)$")
-      if id and KEYS[k] then T.own[id] = k end
+      if id then o[#o + 1] = { id = tonumber(id), ore = k } end
     end
-    fh:close()
+    return o
+  end)
+  for _, r in ipairs(rows) do
+    if type(r.id) == "number" and KEYS[r.ore] then T.own[string.format("%d", r.id)] = r.ore end
   end
   local n = 0
   for _ in pairs(T.own) do n = n + 1 end
   T.nfile = n
   T.rload()
   -- PoolAssign.txt: sid|orekey|dock (last pool assignment Fleet made)
-  local pa = io.open(T.DATA .. "PoolAssign.txt", "r")
-  if pa then
-    for line in pa:lines() do
-      local id, k = line:gsub("\r$", ""):match("^(%d+)|(%a+)|%-?%d+$")
-      if id and KEYS[k] then T.pool[id] = k end
+  local prow = J.load_state(T.DATA, "PoolAssign", function(text)
+    local o = {}
+    for line in text:gmatch("[^\n]+") do
+      local id, k, d = line:gsub("\r$", ""):match("^(%d+)|(%a+)|(%-?%d+)$")
+      if id then o[#o + 1] = { ship = tonumber(id), ore = k, dock = tonumber(d) } end
     end
-    pa:close()
+    return o
+  end)
+  for _, r in ipairs(prow) do
+    if type(r.ship) == "number" and KEYS[r.ore] then T.pool[string.format("%d", r.ship)] = r.ore end
   end
 end
 -- whole file via tmp + rename; Lua io only. Refuses to write fewer entries than were on disk unless force (a deliberate drop).
@@ -102,14 +109,10 @@ function T.save(force)
     return false
   end
   table.sort(ids, function(a, b) return tonumber(a) < tonumber(b) end)
+  local J = dofile(SRC .. "rows_json.lua")
   local rows = {}
-  for _, id in ipairs(ids) do rows[#rows + 1] = id .. "|" .. T.own[id] .. "\n" end
-  local text, path = table.concat(rows), T.DATA .. "FleetTags.txt"
-  local ok = pcall(function()
-    local fh = assert(io.open(path .. ".tmp", "w")); fh:write(text); fh:close()
-    local sw = pcall(function() os.remove(path); assert(os.rename(path .. ".tmp", path)) end)
-    if not sw then local f2 = assert(io.open(path, "w")); f2:write(text); f2:close(); pcall(os.remove, path .. ".tmp") end
-  end)
+  for _, id in ipairs(ids) do rows[#rows + 1] = { id = tonumber(id), ore = T.own[id] } end
+  local ok = pcall(J.write_file, T.DATA .. "FleetTags.json", J.encode(rows))
   if ok then T.nfile = #ids end
   return ok
 end

@@ -71,7 +71,7 @@ WANT = {
     "sec2": "nil",
 }
 ATTACK_ROW = "7|current|30|closest|30|hold|1|0|return|1|0|0|0\n"
-DEFEND_ROW = "8|station:12|15|25|30|closest|0|circle|2\n"
+DEFEND_ROW = "8|station:12|15|25|30|closest|0|circle|2|0\n"
 
 
 def main():

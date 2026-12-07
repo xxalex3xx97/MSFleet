@@ -1,5 +1,6 @@
 """fleet_stubs.lua miner readers/writers (pool_ships, ship_fuel, pins_load/pins_save) + real_ships wait/run, under lua.exe against a temp MSFleet/dlls dir (never the repo).
 Run: python -I tests\\test_fleet_minerdata.py"""
+import json
 import os
 import shutil
 import subprocess
@@ -40,7 +41,7 @@ local pl = fleet.pins_load()
 out("pins1", count(pl))
 out("pin3", pl["3"].ore .. "|" .. tostring(pl["3"].once) .. "|" .. pl["3"].seq)
 out("pin1", pl["1"].ore .. "|" .. tostring(pl["1"].once) .. "|" .. pl["1"].seq)
-local f = io.open("@DLLS@FleetPoolPins.txt", "ab"); f:write("7|cobalt|1\n"); f:close()   -- old 3-field row appended
+local J = dofile(SRC .. "rows_json.lua"); local pj = io.open("@DLLS@FleetPoolPins.json", "rb"); local pr = J.decode(pj:read("a")); pj:close(); pr[#pr + 1] = { sid = 7, ore = "cobalt", once = true }; local pw = io.open("@DLLS@FleetPoolPins.json", "wb"); pw:write(J.encode(pr)); pw:close()   -- old 3-field row (seq 0) appended
 local pl2 = fleet.pins_load()
 out("pins2", count(pl2))
 out("old7", pl2["7"].ore .. "|" .. tostring(pl2["7"].once) .. "|" .. pl2["7"].seq)
@@ -98,6 +99,7 @@ WANT = {
 }
 # final file after save2: sid-ascending, 4 fields everywhere (old 3-field row written with seq 0); seq 5 kept on rewrite
 PINS_FILE = "1|titanium|0|0\n3|nickel|1|5\n7|cobalt|1|0\n10|copper|0|0\n"
+PINS_ROWS = [{"sid": 1, "ore": "titanium", "once": False, "seq": 0}, {"sid": 3, "ore": "nickel", "once": True, "seq": 5}, {"sid": 7, "ore": "cobalt", "once": True, "seq": 0}, {"sid": 10, "ore": "copper", "once": False, "seq": 0}]
 
 
 def main():
@@ -127,10 +129,10 @@ def main():
         for k, want in WANT.items():
             if got.get(k) != want:
                 fails.append("%s: got %r want %r" % (k, got.get(k), want))
-        p = os.path.join(dlls, "FleetPoolPins.txt")
-        text = open(p, encoding="utf-8").read() if os.path.exists(p) else None
-        if text != PINS_FILE:
-            fails.append("FleetPoolPins.txt: %r want %r" % (text, PINS_FILE))
+        p = os.path.join(dlls, "FleetPoolPins.json")
+        rows = json.loads(open(p, encoding="utf-8").read()) if os.path.exists(p) else None
+        if rows != PINS_ROWS:
+            fails.append("FleetPoolPins.json: %r want %r" % (rows, PINS_ROWS))
     finally:
         shutil.rmtree(base, ignore_errors=True)
     print("FAIL" if fails else "PASS")

@@ -55,13 +55,13 @@ def test_sector_cols():
 
 
 def test_prepass_probe():
-    # prepass probe: call counter + shown-time accumulator, 10 s print line, hook_off.txt kill switch before RegisterHook
+    # prepass probe: call counter + shown-time accumulator, 10 s print line, ui.hook / hook_off.txt kill switch before RegisterHook
     lua = open(os.path.join(SCR, "fleet_win.lua"), encoding="utf-8").read()
     assert "HC = HC + 1" in lua and "HMS = HMS + (os.clock() - t0)" in lua
     assert "prepass calls/s=%.0f ms/s=%.2f shown=%s" in lua and "probeTick()" in lua
-    assert 'SRC .. "../../MSFleet/hook_off.txt"' in lua
-    assert "prepass hook OFF (hook_off.txt): button clicks need the fallback" in lua
-    assert lua.index("hook_off.txt") < lua.index("pcall(RegisterHook, HOOK, onPrepass)")
+    assert 'FC.on("ui.hook", "../../MSFleet/hook_off.txt")' in lua
+    assert "prepass hook OFF (ui.hook / hook_off.txt): button clicks need the fallback" in lua
+    assert lua.index("ui.hook") < lua.index("pcall(RegisterHook, HOOK, onPrepass)")
 
 
 if __name__ == "__main__":

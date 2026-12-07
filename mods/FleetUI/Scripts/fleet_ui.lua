@@ -30,8 +30,7 @@ local M = {}
 local K = {}   -- constants and option lists (was top-level locals; keeps the main chunk under Lua's 200-local limit)
 local api, FS
 local S
-K.DBG = false   -- crash-hunt STEP journal: ON only when Mods/MSFleet/dlls/debug_probes.txt exists (checked once at load)
-do local fh = io.open(SRC .. "../../MSFleet/dlls/debug_probes.txt", "r"); if fh then fh:close(); K.DBG = true end end
+K.DBG = dofile(SRC .. "fleet_config.lua").debug()   -- crash-hunt STEP journal: config debug_probes or Mods/MSFleet/dlls/debug_probes.txt (checked once at load)
 local function probe(msg) pcall(function() print("[FleetUI] PROBE " .. tostring(msg) .. "\n") end) end
 local function step(name) if K.DBG then pcall(function() print("[FleetUI] STEP " .. tostring(name) .. "\n") end) end end
 K.TAB_FLEET, K.TAB_ROLE, K.TAB_ESC, K.TAB_GEN, K.TAB_CMB = 1, 2, 3, 4, 5
@@ -1135,7 +1134,7 @@ function K.optDocks()
   for _, d in ipairs(okd and ds or {}) do o[#o + 1] = d end
   return o
 end
-function K.knownDocks()   -- set of docks.txt ids (stale rows included); nil while the list is empty
+function K.knownDocks()   -- set of docks.json ids (stale rows included); nil while the list is empty
   local k, any = {}, false
   for _, d in ipairs(K.optDocks()) do k[tostring(d.id)] = true; any = true end
   return any and k or nil
@@ -1283,7 +1282,7 @@ local function mineRows()
     for _, d in ipairs(K.optDocks()) do names[d.id] = d.text; kinds[d.id] = d.kind; stn[d.id] = { sid = d.sid, station = d.station } end
     m.rows = MC.rows(MC.get(lines, nil), FS.dock_tags(), names, K.knownDocks())
     m.kinds = kinds   -- detected dock kind (docks.txt col 8): -1 unknown, 0 Normal, 1 Industrial
-    m.dstn = stn      -- dock id -> { sid, station name } (docks.txt cols 6/7), carried to mineDocks
+    m.dstn = stn      -- dock id -> { sid, station name } (docks.json cols 6/7), carried to mineDocks
   end
   return m.rows
 end
@@ -1816,7 +1815,7 @@ K.RS_N = 8
 local function refuse(v)
   local lines = type(v) == "table" and v or { v }
   local pr = UI.index("Pnl_Reason")
-  for i = 1, RS_N do
+  for i = 1, K.RS_N do
     UI.text(pr("Txt_RsLine_" .. i), tostring(lines[i] or ""))
     api.setVis(pr("Txt_RsLine_" .. i), lines[i] and 0 or 1)
   end
@@ -3011,9 +3010,18 @@ function M.init(a)
   api = a
   UI.init(a)
   FS = dofile(SRC .. "fleet_stubs.lua")
+  do   -- self-test controller (window binds it in S5b); a load error must not break the Fleet UI
+    local okS, C = pcall(function() return dofile(SRC .. "selftest_ui.lua").new({ fleet = FS, api = api, M = M, R = UI.R, MC = MC, SC = UI.SC }) end)
+    UI.selftest = okS and C or nil
+    -- engine tick: always-on game-thread timer, independent of window visibility (the window only shows status)
+    if UI.selftest and api.loopGT then api.loopGT(250, function() pcall(UI.selftest.tick); return false end) end
+  end
   local pal = { Gold = K.GOLD }
   for k, v in pairs(K.ROLE_COL) do pal[k] = v end
   UI.palette(pal)
 end
+
+-- self-test hooks (selftest_steps_move.lua via the S5 window): role change and the selected ids
+M.selftest_api = { applyRole = applyRole, selIds = selIds }
 
 return M

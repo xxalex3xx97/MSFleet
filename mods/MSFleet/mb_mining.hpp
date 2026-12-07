@@ -10,7 +10,7 @@
 // GAME FACTS: ASSUMPTION: the loop runs only on the game thread (engine tick). Status file: MiningStatus.txt, lines
 //       "<ship id>|<ship name>|<simple status>|<state>: <result>" (simple = idle/mining/traveling/refueling/unloading).
 //       MiningStatusX.txt (same dir, written every second and at job start/end): "<ship id>|<run 0/1>|<cargo %>|<speed m/s>|<next state>|<left items or -1>|<job>|<jobphase>|<resource or ->|<sys>,<chx>,<chy>,<chz> or ->".
-//       MiningLog.txt (same dir, written when changed): "<ship id>|<hh:mm:ss>|<text>" per Log tab line, last 50 per ship, every ship, oldest first (mlog / mine_log_write).
+//       MiningLog.txt (logs dir, written when changed): "<ship id>|<hh:mm:ss>|<text>" per Log tab line, last 50 per ship, every ship, oldest first (mlog / mine_log_write).
 //       ROW LOGIC: each queue row amount = target ore mined (got). amount 0 = unlimited (mine until cargo full). Docks only on cargo full or fuel low.
 //       Row reached -> next row, keep mining (no dock). Queue end: repeat on = wrap, repeat off = go home, unload, HALT.
 //       Cargo probe: one "MINE cargo probe ship=" line per ship with capacity/size-like properties (names unconfirmed).
@@ -103,6 +103,8 @@ namespace
         int64_t hold_ch[3] = {0, 0, 0};        // flee: hold point chunk and raw loc
         double hold_loc[3] = {0, 0, 0};
         bool hold_fly_only = false;            // flee: a real warp failed or ended short: fly the rest
+        int hold_dock = 0;                     // float: dock the current hold point/flight belongs to (a change resets the hold state)
+        int hold_fails = 0;                    // float: failed flight/warp tries of this wait (non-flee gives up after FLOAT_TRY_MAX)
         double hold_t = 0.0;                   // hold_ph 1: seconds since the flight/warp to the slot started
         int dl_n = 0;                          // dock time limit: undock/wait/redock rounds used (reset on normal finish, STOP ALL, Start)
         double dl_wait_t = 0.0;                // MS_DLWAIT: seconds waited after the undock
@@ -130,6 +132,7 @@ namespace
         bool flee = false;                     // hull hit: the dock trip ends in HALT (trip_end)
         int qpark = 0;   // queue-wait park: 0 none, 1 parking job running, 2 parked in a parking dock (queue place kept), 3 done / not possible (once per trip)
         int64_t unl_prev = -1;                 // unload chain: docked-ore cargo after the last dock trip (-1 = first hop)
+        int float_dock = 0;                    // dock just left with no parking dock: HALT/DLWAIT ship floats at that dock's float point (mine_step), 0 = none
         bool unl_undock = false;               // MS_UNDOCK: the undock is the unload chain's (then dock_mining trip), not the seek undock
         double since_stop = 1e9;               // seconds since STOP ALL (mine_halt)
         double empty_t = 0.0;                  // CHECK: sum of check periods with no rock in range in a row (belt hop at MINE_BELT_EMPTY_S); reset on rock found / loop start / stop
@@ -214,6 +217,7 @@ namespace
         double ra_acc = 0.0;                   // reactor auto input: seconds since the last periodic check (REACTOR_AUTO_PERIOD_S)
     };
     std::map<int, MineSt> g_mine;
+    std::map<int, MineSt> g_wait_float;   // per waiting ship: wait_float state (see wait_float)
     std::map<int, int> g_mine_fault_n;   // per ship: SEH faults since its Start (mine_fault); reset by Start
 
     // WHAT: Log tab. Per ship, the last MINE_LOG_KEEP lines (local time hh:mm:ss + user-readable text), oldest first. Written to MiningLog.txt.
@@ -982,6 +986,7 @@ namespace
             mv_cancel(sid);
         }
         if (mi != g_mine.end()) { mi->second.hold_ph = 0; mi->second.hold_t = 0.0; mi->second.hold_warp = false; mi->second.hold_pt_ok = false; mi->second.hold_fly_only = false; }
+        g_wait_float.erase(sid);
         for (auto& kv : g_net_docks) net_slot_free(kv.second, sid);
         const auto si = g_net_ships.find(sid);
         if (si != g_net_ships.end()) { si->second.slot = 0; si->second.phase = 0; }
@@ -1008,6 +1013,7 @@ namespace
             if (g_jobs[i].sid != sid) { ++i; continue; }
             tlog(STR("dock job seq=") + std::to_wstring(g_jobs[i].seq) + STR(" cancelled by mining loop"));
             if (g_jobs[i].cmd != "undock") chunk_hold_target_clear(sid);   // same rule as job_finish: a far trip's cube target ends with the job
+            man_flight_end(g_jobs[i]);
             g_jobs.erase(g_jobs.begin() + static_cast<std::ptrdiff_t>(i));
             any = true;
         }
@@ -1016,6 +1022,7 @@ namespace
         std::wstring err;
         set_autopilot(sid, false, err);
         zero_all_dual(ship);
+        jump_cancel_try(ship, sid, true, warp_real_running(sid), STR("cancel-dock-job"));
     }
 
     // WHAT: wait text of a ship queued for a dock (dock network verdict + elapsed time). A flee shows "Fleeing: waiting for dock".
@@ -1138,7 +1145,7 @@ namespace
     bool g_pin_primed = false;                                   // false until the first pin pass after game load: that pass only records seq (no switch)
     std::map<int,std::pair<std::string,std::string>> g_ore_switch_ft;   // sid -> (from ore key, to ore key) for the log line
     std::map<std::string,double> g_pl_skip_t;
-    void pl_load() { if (g_pl_loaded) return; g_pl_loaded = true; try { std::ifstream f(get_dll_dir() / "PoolStats.txt", std::ios::binary); std::stringstream ss; ss << f.rdbuf(); pl_stats_parse(ss.str(), g_pl_stats); } catch (...) {} }
+    void pl_load() { if (g_pl_loaded) return; g_pl_loaded = true; try { Rows r; state_load(get_dll_dir(), "PoolStats", r, [](const std::string& t) { std::map<PlKey,PlStat> m; pl_stats_parse(t, m); return pl_stats_rows(m); }); pl_stats_from_rows(r, g_pl_stats); } catch (...) {} }
     void pl_skip(int sid, const char* why) { if (fl_skip_log_ok(g_pl_skip_t, std::to_string(sid) + ":" + why, g_now)) log_line(STR("PROBE learn skip ship=") + std::to_wstring(sid) + STR(" reason=") + widen(why)); }
     void pl_trip_start(int sid) { pl_load(); g_pl_trip[sid] = fl_trip_snap(g_now, g_fleet_assign, sid, N_ORE); }
     // why = nullptr: silent (ship forgotten). Logs only when a trip was really running.
@@ -1151,7 +1158,7 @@ namespace
       pl_record(g_pl_stats, g_pl_cap, sid, ORE_KEY[t.ore], t.dock, items, secs, full); ++g_pl_trips_done[sid];
       log_line(STR("PROBE learn ship=") + std::to_wstring(sid) + STR(" ore=") + widen(ORE_KEY[t.ore]) + STR(" dock=") + std::to_wstring(t.dock) + STR(" items=") + std::to_wstring(static_cast<int>(items)) + STR(" secs=") + std::to_wstring(static_cast<int>(secs))
                + STR(" rate=") + std::to_wstring(static_cast<int>(pl_rate(items, secs) + 0.5)) + STR(" mean=") + std::to_wstring(static_cast<int>(g_pl_stats[PlKey{sid, ORE_KEY[t.ore], t.dock}].rate + 0.5)) + STR(" n=") + std::to_wstring(g_pl_stats[PlKey{sid, ORE_KEY[t.ore], t.dock}].n));
-      try { write_atomic(get_dll_dir() / "PoolStats.txt", pl_stats_encode(g_pl_stats)); } catch (...) {}
+      try { state_write(state_file(get_dll_dir(), "PoolStats", ".json"), rows_encode(pl_stats_rows(g_pl_stats))); } catch (...) {}
       try { write_atomic(get_dll_dir() / "PoolShips.txt", pl_ships_text(g_pl_stats)); } catch (...) {} }
 
     bool park_try(UObject* ship, int sid, MineSt& m, const wchar_t* why, bool forcePark = false);   // defined above trip_end
@@ -1283,14 +1290,24 @@ namespace
         return true;
     }
 
+    // WHAT: ship sid just undocked from dock d with no parking dock: it floats at d's float point (mine_step drives float_flight), never hovers at the exit point.
+    void float_leave(int sid, MineSt& m, int d)
+    {
+        if (d <= 0) return;
+        m.float_dock = d; m.hold_ph = 0; m.hold_t = 0.0; m.hold_warp = false; m.hold_pt_ok = false; m.hold_fly_only = false;
+        log_line(STR("DOCKLEAVE ship=") + std::to_wstring(sid) + STR(" dock=") + std::to_wstring(d) + STR(" -> float"));
+    }
+
     // WHAT: idle ship still docked at an ore (unload) dock and no parking dock: undock and float (never wait at an ore dock). Returns true when the undock started (caller returns).
     bool float_off_dock(UObject* ship, int sid, MineSt& m, const std::wstring& txt, const std::wstring& shown)
     {
-        if (!fl_float_off_dock(m.btn, m.err, m.flee, net_docked_at(sid, ship), eff_cfg(sid).park_docks)) return false;
+        const int at = net_docked_at(sid, ship);
+        if (!fl_float_off_dock(m.btn, m.err, m.flee, at, eff_cfg(sid).park_docks)) return false;
         cancel_dock_job(ship, sid);
         g_job_res.erase(sid);
         const std::wstring ur = job_start(sid, "undock", -1);
         if (undock_failed(ur)) return false;
+        float_leave(sid, m, at);
         m.t = 0.0; m.st = MS_HALT;
         mlog(sid, STR("Idle: no parking dock, undocking"));
         mset(sid, m, txt, shown);
@@ -2734,6 +2751,7 @@ namespace
     constexpr double DOCK_SLOT_ARRIVE_M = 100.0;   // a warp to a slot is arrived within this distance
     constexpr double DOCK_SLOT_WARP_WAIT_S = 15.0; // a slot warp not arrived after this long is tried again
     constexpr double DOCK_SLOT_RETRY_S = 5.0;      // a failed slot flight/warp start waits this long before the next try
+    constexpr int FLOAT_TRY_MAX = 3;               // a non-flee waiter that failed this many flight/warp tries holds where it is (one log line)
 
     // WHAT: reflection reads of the station blueprint (same walk as MSCore st_blueprint / st_read_blocks / st_transform, own copy).
     FProperty* fl_field(UStruct* st, const TCHAR* name)
@@ -2966,19 +2984,28 @@ namespace
     // WHAT: the dock's line is set on its first slot: direction from the dock toward this ship (+X when the ship is in another system), turned by net_line_dir_fix.
     // WHAT: close in the same system (sweep_fly_back) = point flight (approach_rock with PtTarget); else warp_send. Holding = zero_all, hold_ph 2.
     // WHY: waiting ships keep out of the dock; the grant (st_trip) takes them from the slot. A docked ship is not a waiter (no slot).
-    bool slot_flight(UObject* ship, int sid, MineSt& m, double dt)
+    // WHAT: ship sid floats at the float point (net_float_point) away from every dock approach corridor of dock d: real warp or point flight, then hold. Shared by every waiter (busy dock, flee).
+    // WHY: a waiter must never hover in front of a dock; s = the ship's NetShip (a ship without one uses a local slot 1).
+    bool float_flight(UObject* ship, int sid, int d, MineSt& m, double dt)
     {
+        if (ship_docked(ship)) { m.hold_ph = 0; m.hold_t = 0.0; m.hold_warp = false; m.hold_pt_ok = false; m.hold_fly_only = false; m.hold_dock = 0; m.hold_fails = 0; return true; }   // docked: nothing of the last wait survives
         const auto gi = g_net_ships.find(sid);
-        if (gi == g_net_ships.end() || gi->second.waits_dock == 0) return true;
-        if (ship_docked(ship)) return true;
-        NetShip& s = gi->second;
-        const int d = s.waits_dock;
+        NetShip tmp_s;
+        NetShip& s = gi != g_net_ships.end() ? gi->second : tmp_s;
         const auto pi = g_net_dockpos.find(d);
         const auto di = g_net_docks.find(d);
         if (pi == g_net_dockpos.end() || !pi->second.known || di == g_net_docks.end()) return false;
         DockPos& dp = pi->second;
         NetDock& nd = di->second;
-        if (s.slot == 0) s.slot = net_slot_assign(nd, sid);
+        const std::wstring FT = m.flee ? STR("FLEE") : STR("FLOAT");
+        const std::wstring ft = m.flee ? STR("flee") : STR("float");
+        if (m.hold_dock != d)   // new wait at another dock: old hold point/flight not reused
+        {
+            if (m.hold_ph == 1) { if (m.hold_warp) warp_cancel(sid); mv_cancel(sid); }
+            m.hold_ph = 0; m.hold_t = 0.0; m.hold_warp = false; m.hold_pt_ok = false; m.hold_fly_only = false; m.hold_dock = d; m.hold_fails = 0;
+        }
+        int fslot = s.slot;   // only a real waiter (waits_dock == d) takes a net slot; float_leave ships use local slot 1, no ghost slot
+        if (fslot == 0) { if (gi != g_net_ships.end() && s.waits_dock == d) fslot = s.slot = net_slot_assign(nd, sid); else fslot = 1; }
         const int sys = sys_id(ship);
         int64_t ch[3] = {0, 0, 0};
         double loc[3] = {0, 0, 0};
@@ -2986,7 +3013,7 @@ namespace
         const bool same = readable && sys == dp.sys;
         double dk[3];
         dock_abs_m(dp.ch, dp.loc, dk);
-        if (m.flee && !m.hold_pt_ok)   // a flee's hold point: once per flee, outside the station, out from the station origin (or the dock)
+        if (!m.hold_pt_ok)   // the float point: once per wait/flee, outside the station, out from the station origin (or the dock)
         {
             std::vector<double> od;   // other docks of this system: distance (m) from dock d
             for (const auto& kv : g_net_dockpos)
@@ -3004,7 +3031,6 @@ namespace
             int64_t och[3] = {dp.ch[0], dp.ch[1], dp.ch[2]};
             double oloc[3] = {dp.loc[0], dp.loc[1], dp.loc[2]};
             if (ook) { std::copy(sch, sch + 3, och); std::copy(sloc, sloc + 3, oloc); }
-            const double hd = flee_hold_dist_m(ext, od) + (s.slot - 1) * NET_SLOT_STEP_M;
             double dir[3] = {1.0, 0.0, 0.0};   // other system or unreadable ship: +X
             if (same)
             {
@@ -3015,11 +3041,12 @@ namespace
                 const double len = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
                 if (len > 0.0) for (int i = 0; i < 3; ++i) dir[i] = v[i] / len;
             }
-            double off[3];
-            for (int i = 0; i < 3; ++i) off[i] = dir[i] * hd;
+            const std::array<double, 3> fp = net_float_point(ext, od, dir, fslot);
+            const double off[3] = {fp[0], fp[1], fp[2]};
+            const double hd = std::sqrt(off[0] * off[0] + off[1] * off[1] + off[2] * off[2]);
             dock_add_m(och, oloc, off, m.hold_ch, m.hold_loc);
-            m.hold_pt_ok = true;
-            log_line(STR("FLEE hold station=") + std::to_wstring(spid) + STR(" extent_m=") + std::to_wstring(ext) + STR(" blocks=") + std::to_wstring(nblk) +
+            m.hold_pt_ok = true; m.hold_fails = 0;
+            log_line(FT + STR(" hold station=") +std::to_wstring(spid) + STR(" extent_m=") + std::to_wstring(ext) + STR(" blocks=") + std::to_wstring(nblk) +
                      STR(" origin=") + (ook ? STR("station") : STR("dock")) + STR(" hold_m=") + std::to_wstring(hd) + STR(" ship=") + std::to_wstring(sid));
         }
         if (!dp.dir_known)
@@ -3052,15 +3079,17 @@ namespace
             for (int i = 0; i < 3; ++i) dp.dir[i] = dir[i];
             dp.dir_known = true;
         }
-        const std::wstring slot_no = std::to_wstring(s.slot);
         const std::wstring dname = widen(net_dock_label(d));
         const std::wstring who = widen(net_ship_label(sid));
+        auto give_up = [&]() -> bool {   // non-flee waiter: bounded float
+            if (m.flee || ++m.hold_fails < FLOAT_TRY_MAX) return false;
+            log_line(STR("FLOAT hold gave up (fail) ship=") + std::to_wstring(sid) + STR(" dock=") + std::to_wstring(d) + STR(" after ") + std::to_wstring(m.hold_fails) + STR(" tries, holding here"));
+            slot_arrive(ship, sid, m, s, d);
+            return true;
+        };
         // the hold target: the flee's hold point (m.hold_ch / m.hold_loc); a dock wait uses its slot on the dock line
         auto target_of = [&](int64_t tch[3], double tch_loc[3]) {
-            if (m.flee) { std::copy(m.hold_ch, m.hold_ch + 3, tch); std::copy(m.hold_loc, m.hold_loc + 3, tch_loc); return; }
-            double off[3];
-            net_slot_pos(dp.dir, s.slot, off);
-            dock_add_m(dp.ch, dp.loc, off, tch, tch_loc);
+            std::copy(m.hold_ch, m.hold_ch + 3, tch); std::copy(m.hold_loc, m.hold_loc + 3, tch_loc);
         };
         // same system and within DOCK_SLOT_ARRIVE_M of the target
         auto at_target = [&]() -> bool {
@@ -3076,31 +3105,23 @@ namespace
         if (m.hold_ph == 2) return true;   // holding
         if (m.hold_ph == 1)
         {
-            if (m.flee && m.hold_warp && warp_real_running(sid)) return true;   // a flee's real warp runs: no timers, no move job
+            if (m.hold_warp && warp_real_running(sid)) return true;   // a real warp runs: no timers, no move job
             m.hold_t += dt;
             if (m.hold_warp)
             {
                 if (at_target()) { slot_arrive(ship, sid, m, s, d); return true; }
-                if (m.flee)   // real warp over and not at the hold point: fly the rest
-                {
-                    m.hold_fly_only = true; m.hold_ph = 0; m.hold_t = 0.0; s.phase = 0;
-                    log_line(STR("FLEE hold real warp ended short ship=") + std::to_wstring(sid) + STR(", flying the rest"));
-                    return true;
-                }
-                if (m.hold_t < DOCK_SLOT_WARP_WAIT_S) return true;
-                m.hold_ph = 0; m.hold_t = DOCK_SLOT_RETRY_S / 2.0;   // not arrived in time: warp again after the retry wait
-                s.phase = 0;
+                // warp over and not at the float point: fly the rest
+                if (give_up()) return true;
+                m.hold_fly_only = true; m.hold_ph = 0; m.hold_t = 0.0; s.phase = 0;
+                log_line(FT + STR(" hold real warp ended short ship=") + std::to_wstring(sid) + STR(", flying the rest"));
                 return true;
             }
             if (mv_active(sid) && m.hold_t < SWEEP_FLY_TIMEOUT_S) return true;
             if (mv_active(sid)) mv_cancel(sid);   // flight timed out: hold where it is
-            if (m.flee)   // a flee's point flight ended: hold only at the hold point, else fly the rest
-            {
-                if (at_target()) { slot_arrive(ship, sid, m, s, d); return true; }
-                m.hold_fly_only = true; m.hold_ph = 0; m.hold_t = 0.0; s.phase = 0;
-                return true;
-            }
-            slot_arrive(ship, sid, m, s, d);
+            // point flight ended: hold only at the float point, else fly the rest
+            if (at_target()) { slot_arrive(ship, sid, m, s, d); return true; }
+            if (give_up()) return true;
+            m.hold_fly_only = true; m.hold_ph = 0; m.hold_t = 0.0; s.phase = 0;
             return true;
         }
         // hold_ph 0: start the flight or warp (retry wait after a failure)
@@ -3111,7 +3132,6 @@ namespace
             m.hold_t = 0.0;
         }
         if (!readable) return false;   // no position to fly to: the caller's flee fallback keeps the ship moving
-        if (m.flee)
         {
             // flee: the hold point is a real warp (flee_move_kind) or a point flight; never the cheat teleport (warp_send)
             int64_t tch[3] = {0, 0, 0};
@@ -3141,12 +3161,12 @@ namespace
                 if (r == STR("ok"))
                 {
                     m.hold_ph = 1; m.hold_warp = true; m.hold_t = 0.0; s.phase = 1;
-                    mlog(sid, STR("Control: ") + who + STR(" real warp to the flee hold point near ") + dname);
-                    log_line(STR("CONTROL ship=") + std::to_wstring(sid) + STR(" flee real warp to hold point dock=") + std::to_wstring(d) + STR(" hold_m=") + std::to_wstring(dist));
+                    mlog(sid, STR("Control: ") + who + STR(" real warp to the ") + ft + STR(" hold point near ") + dname);
+                    log_line(STR("CONTROL ship=") + std::to_wstring(sid) + STR(" ") + ft + STR(" real warp to hold point dock=") + std::to_wstring(d) + STR(" hold_m=") + std::to_wstring(dist));
                     return true;
                 }
                 chunk_hold_target_clear(sid);
-                log_line(STR("CONTROL ship=") + std::to_wstring(sid) + STR(" flee real warp refused: ") + r + STR(" (flying)"));
+                log_line(STR("CONTROL ship=") + std::to_wstring(sid) + STR(" ") + ft + STR(" real warp refused: ") + r + STR(" (flying)"));
             }
             if (m.hold_fly_only && dist > 20000.0)   // real warp failed and the hold point is far: a 45 m/s flight under fire kills the ship, so jump with the instant warp
             {
@@ -3156,11 +3176,11 @@ namespace
                 if (warp_send(sid, dp.sys, tch, arr, false, e))
                 {
                     m.hold_ph = 1; m.hold_warp = true; m.hold_t = 0.0; s.phase = 1;
-                    log_line(STR("CONTROL ship=") + std::to_wstring(sid) + STR(" flee real warp failed, instant warp to hold point dist_m=") + std::to_wstring(dist));
+                    log_line(STR("CONTROL ship=") + std::to_wstring(sid) + STR(" ") + ft + STR(" real warp failed, instant warp to hold point dist_m=") + std::to_wstring(dist));
                     return true;
                 }
                 chunk_hold_target_clear(sid);
-                log_line(STR("CONTROL ship=") + std::to_wstring(sid) + STR(" flee instant warp failed: ") + e);
+                log_line(STR("CONTROL ship=") + std::to_wstring(sid) + STR(" ") + ft + STR(" instant warp failed: ") + e);
             }
             if (same)
             {
@@ -3171,54 +3191,39 @@ namespace
                 if (move_start(sid, "approach_rock", -1, nullptr, &pt) == STR("waiting"))
                 {
                     m.hold_ph = 1; m.hold_warp = false; m.hold_t = 0.0; s.phase = 1;
-                    mlog(sid, STR("Control: ") + who + STR(" flying to the flee hold point near ") + dname);
-                    log_line(STR("CONTROL ship=") + std::to_wstring(sid) + STR(" flee flying to hold point dock=") + std::to_wstring(d) + STR(" dist_m=") + std::to_wstring(dist));
+                    mlog(sid, STR("Control: ") + who + STR(" flying to the ") + ft + STR(" hold point near ") + dname);
+                    log_line(STR("CONTROL ship=") + std::to_wstring(sid) + STR(" ") + ft + STR(" flying to hold point dock=") + std::to_wstring(d) + STR(" dist_m=") + std::to_wstring(dist));
                     return true;
                 }
             }
+            if (give_up()) return true;
             m.hold_t = dt > 0.0 ? dt : 1.0;   // no flight or warp started (or other system without real warp): retry after the wait
-            log_line(STR("CONTROL ship=") + std::to_wstring(sid) + STR(" flee hold flight not started same=") + std::to_wstring(same ? 1 : 0));
+            log_line(STR("CONTROL ship=") + std::to_wstring(sid) + STR(" ") + ft + STR(" hold flight not started same=") + std::to_wstring(same ? 1 : 0));
             return true;
         }
-        {
-            double off[3], tch_loc[3];
-            int64_t tch[3];
-            net_slot_pos(dp.dir, s.slot, off);
-            dock_add_m(dp.ch, dp.loc, off, tch, tch_loc);
-            double a[3], t[3];
-            dock_abs_m(ch, loc, a);
-            dock_abs_m(tch, tch_loc, t);
-            const double dist = std::sqrt((a[0] - t[0]) * (a[0] - t[0]) + (a[1] - t[1]) * (a[1] - t[1]) + (a[2] - t[2]) * (a[2] - t[2]));
-            if (sweep_fly_back(same, dist))
-            {
-                PtTarget pt;
-                pt.sys = dp.sys;
-                std::copy(tch, tch + 3, pt.ch);
-                std::copy(tch_loc, tch_loc + 3, pt.loc);
-                if (move_start(sid, "approach_rock", -1, nullptr, &pt) == STR("waiting"))
-                {
-                    m.hold_ph = 1; m.hold_warp = false; m.hold_t = 0.0; s.phase = 1;
-                    mlog(sid, STR("Control: ") + who + STR(" flying to holding slot ") + slot_no + STR(" near ") + dname);
-                    log_line(STR("CONTROL ship=") + std::to_wstring(sid) + STR(" flying to holding slot ") + slot_no + STR(" dock=") + std::to_wstring(d));
-                    return true;
-                }
-            }
-            chunk_hold_target(sid, dp.sys, tch);
-            const int64_t arr[3] = {static_cast<int64_t>(tch_loc[0]), static_cast<int64_t>(tch_loc[1]), static_cast<int64_t>(tch_loc[2])};
-            std::wstring e;
-            if (warp_send(sid, dp.sys, tch, arr, false, e))
-            {
-                m.hold_ph = 1; m.hold_warp = true; m.hold_t = 0.0; s.phase = 1;
-                mlog(sid, STR("Control: ") + who + STR(" flying to holding slot ") + slot_no + STR(" near ") + dname);
-                log_line(STR("CONTROL ship=") + std::to_wstring(sid) + STR(" warping to holding slot ") + slot_no + STR(" dock=") + std::to_wstring(d));
-            }
-            else
-            {
-                m.hold_t = dt > 0.0 ? dt : 1.0;   // retry after DOCK_SLOT_RETRY_S
-                log_line(STR("CONTROL ship=") + std::to_wstring(sid) + STR(" holding slot warp failed: ") + e);
-            }
-            return true;
-        }
+    }
+
+    // WHAT: waiting ship sid goes to its float point near its dock and holds there. Returns false only when the dock position is unknown.
+    bool slot_flight(UObject* ship, int sid, MineSt& m, double dt)
+    {
+        const auto gi = g_net_ships.find(sid);
+        if (gi == g_net_ships.end() || gi->second.waits_dock == 0) return true;
+        return float_flight(ship, sid, gi->second.waits_dock, m, dt);
+    }
+
+    // WHAT: attacker/escort/hauler queued for a busy dock (net waits_dock) floats at the float point, never hovers in front of the dock. Call every tick from the waiting sites; no-op for miners (mine_step does it) and while a job runs.
+    void wait_float(int sid, double dt)
+    {
+        const auto mi = g_mine.find(sid);
+        const auto gi = g_net_ships.find(sid);
+        if (mi != g_mine.end() && mi->second.run) return;
+        if (gi == g_net_ships.end() || gi->second.waits_dock == 0) { g_wait_float.erase(sid); return; }
+        if (job_running(sid)) return;
+        UObject* ship = find_by_id(STR("DMSPlayerShipObject"), sid);
+        if (!ship) return;
+        const bool first = !g_wait_float.count(sid);
+        if (first) log_line(STR("WAITFLOAT ship=") + std::to_wstring(sid) + STR(" dock=") + std::to_wstring(gi->second.waits_dock) + STR(" -> float"));
+        float_flight(ship, sid, gi->second.waits_dock, g_wait_float[sid], dt);
     }
 
     constexpr double WARP_TRIP_STANDOFF_M = 300.0;   // a far dock trip warps to this distance from the dock
@@ -3495,7 +3500,7 @@ namespace
             g_job_res.erase(sid);
             if (granted && job_running(sid))
             {   // WHY: the grant arrived while the queue-park job was still flying: end it (keep the reservation) or job_start fails "dock job already running for this ship"
-                for (size_t i = 0; i < g_jobs.size();) { if (g_jobs[i].sid == sid) g_jobs.erase(g_jobs.begin() + static_cast<std::ptrdiff_t>(i)); else ++i; }
+                for (size_t i = 0; i < g_jobs.size();) { if (g_jobs[i].sid == sid) { man_flight_end(g_jobs[i]); g_jobs.erase(g_jobs.begin() + static_cast<std::ptrdiff_t>(i)); } else ++i; }
                 g_ob.erase(sid); g_pf.erase(sid);
                 std::wstring perr;
                 set_autopilot(sid, false, perr);
@@ -3563,10 +3568,16 @@ namespace
         std::wstring left;
         if (is_refuel(m))
         {
+            // WHY: the dock only serves its own fuels (dock tags), so wait only for those. A warp-only dock never raises deuterium.
+            int veto = 0;
+            if (!ss_empty(g_ss)) veto = ss_fuel_veto(g_ss, sid, ss_group_of(sid), ss_role_of(sid));
+            const int dk = dock_of(ship);
+            std::vector<int> served;
+            if (dk > 0) served = dock_fuel_idx(c, g_dock_tags, dk, veto);
+            else for (int i = 0; i < N_FUEL; ++i) if (c.fuel[i].on) served.push_back(i);   // no dock id: old rule (all enabled fuels)
             int64_t sum = 0;
-            for (int i = 0; i < N_FUEL; ++i)
+            for (int i : served)
             {
-                if (!c.fuel[i].on) continue;
                 std::wstring w;
                 UObject* it = item_c(FUEL_ITEM[i], w);
                 const int64_t have = alive(it) ? inv_total(ship, it) : -1;
@@ -3624,9 +3635,11 @@ namespace
                 return;
             }
             ++m.dl_n;
+            const int at_d = dock_of(ship);
             const std::wstring ur = job_start(sid, "undock", -1);
             if (undock_failed(ur)) { m.st = MS_HALT; m.err = true; mset(sid, m, STR("ERROR: undock failed: ") + ur, STR("ERROR: undock failed: ") + ur); return; }
-            const std::wstring n = std::to_wstring(m.dl_n) + STR("/") + std::to_wstring(MINE_DOCK_RETRIES);
+            if (fl_float_off_dock(false, false, false, at_d, eff_cfg(sid).park_docks)) float_leave(sid, m, at_d);
+            const std::wstring n =std::to_wstring(m.dl_n) + STR("/") + std::to_wstring(MINE_DOCK_RETRIES);
             m.st = MS_DLWAIT; m.dl_wait_t = 0.0; m.left_last.clear();
             mset(sid, m, STR("Dock time limit, waiting ") + std::to_wstring(static_cast<int>(MINE_DOCK_RETRY_WAIT_S)) + STR(" s (") + n + STR(")"),
                  STR("Dock time limit (") + N + STR(" s), undocking to free the dock, retry ") + n);
@@ -3812,6 +3825,11 @@ namespace
         chunk_hold_tick(sid);
         resume_tick(ship, sid, m, dt);
         if (step_pre(ship, sid, m, dt, on2)) return;
+        if (m.float_dock > 0)   // just undocked, no parking dock: float at the dock's float point once the undock job is over (else clear)
+        {
+            if (m.st != MS_HALT && m.st != MS_DLWAIT) { m.float_dock = 0; m.hold_ph = 0; m.hold_pt_ok = false; m.hold_fly_only = false; }
+            else if (!job_running(sid)) { float_flight(ship, sid, m.float_dock, m, dt); if (m.hold_ph == 2) m.float_dock = 0; }   // arrived and holding: the float is over, no more pulling
+        }
         if (g_ore_switch.count(sid)) { ore_switch_now(ship, sid, m); if (g_ore_switch.count(sid) == 0) return; }   // applied: next tick runs the new state (c is from before the switch)
         switch (m.st)
         {
@@ -4570,7 +4588,7 @@ namespace
         static std::string last = "\x01";
         if (s == last) return;
         last = s;
-        try { write_atomic(get_dll_dir() / "MiningLog.txt", s); } catch (...) {}
+        try { write_atomic(get_log_dir() / "MiningLog.txt", s); } catch (...) {}
     }
 
     // WHAT: a mining ship was destroyed (confirmed by the scan, mb_ships.hpp): every per-ship state of the mod is dropped, one log line.
@@ -4591,7 +4609,8 @@ namespace
     void mine_forget_ship(int sid)
     {
         pl_trip_abort(sid, nullptr);
-        if (!g_mine_names.count(sid) && !g_mine.count(sid) && !g_mine_log.count(sid)) return;
+        if (g_destroyed.count(sid)) { g_mine_log.erase(sid); return; }
+        if (!g_mine_names.count(sid) &&!g_mine.count(sid) && !g_mine_log.count(sid)) return;
         const std::wstring name = g_mine_names.count(sid) ? g_mine_names[sid] : std::wstring(STR("?"));
         // destroyed record (session): last-known attackers, hull, position, states and the Log tab lines are kept before the maps are erased.
         // The lines go to MiningLog.txt as "<name> (destroyed)" (20 lines + a final line with the attackers); the combat line goes to MiningCombat.txt.
@@ -5001,7 +5020,11 @@ namespace
             mlog(h, STR("Control: ") + widen(net_ship_label(h)) + STR(" asked to leave ") + widen(net_dock_label(d.id)) + STR(" (") + widen(why) + STR(")"));
             const std::wstring who = STR("Leaving dock for ship ") + widen(net_ship_label(d.queue.front()));
             // a holding ship the ledger undocked: the hold clock stops, it retries the dock trip after the 30 s dock time limit wait (no dock limit round)
-            if (st == HS_WORKING && g_mine[h].st == MS_HOLD) { g_mine[h].st = MS_DLWAIT; g_mine[h].dl_wait_t = 0.0; g_mine[h].left_last.clear(); }
+            if (st == HS_WORKING && g_mine[h].st == MS_HOLD)
+            {
+                g_mine[h].st = MS_DLWAIT; g_mine[h].dl_wait_t = 0.0; g_mine[h].left_last.clear();
+                if (fl_float_off_dock(false, false, false, d.id, c.park_docks)) float_leave(h, g_mine[h], d.id);
+            }
             mset(h, g_mine[h], who, who);
             log_line(STR("NET dock=") + std::to_wstring(d.id) + STR(" UNDOCK holder=") + std::to_wstring(h) + STR(" for=") + std::to_wstring(d.queue.front()));
         }

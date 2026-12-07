@@ -135,7 +135,7 @@ def check_dock_filter():  # slice L1: AUTO-FILTER applier lives in FleetUI (dock
         problems.append("dock_filter.lua missing")
     else:
         df = read(dfp)
-        for s in ("DockFilter.txt", "set_dock_filter"):
+        for s in ("DockFilter", "set_dock_filter"):
             if s not in df: problems.append("dock_filter.lua lacks " + s)
     m = read(FLEET_MAIN)
     if "dock_filter.lua" not in m or not m.index("dock_filter.lua") < m.index("local okW"):
@@ -584,7 +584,7 @@ def check_g1b():  # slice G1b: signature repaint, prepass only for our widgets, 
         i_name = pp.find("GetFullName", pp.find("else"))
         if i_ours < 0 or i_name < i_ours: pr.append("onPrepass GetFullName before OURS lookup")
     for t in (w, ui):
-        if not re.search(r"^(local |K\.)DBG = false", t, re.M): pr.append("DBG flag missing")
+        if not re.search(r"^(local |K\.)DBG = .*\.debug\(\)", t, re.M): pr.append("DBG flag missing")
     if "step(" not in pr_ or "step(" not in lua_body(ui, "local function holo(") or "step(" not in pp: pr.append("step() missing in paintRow/holo/onPrepass")
     report("g1b_source", pr)
 
@@ -1859,7 +1859,7 @@ print(table.concat(out, "\n"))
 def check_r4_stubs():
     pr = []
     stubs, mc, ui, hpp = read(STUBS), read(MINECFG), read(FLEET), read(MB_LOGIC)
-    for pat in ('function fleet.sectors()', 'dofile(SRC .. "sectors.lua")', '"Sectors.txt"', 'function fleet.pinned()', '"MiningPinned.txt"', 'function fleet.ship_chunk(id)', '"MiningStatusX.txt"', "r[10]",
+    for pat in ('function fleet.sectors()', 'dofile(SRC .. "sectors.lua")', '"Sectors"', 'function fleet.pinned()', '"MiningPinned"', 'function fleet.ship_chunk(id)', '"MiningStatusX.txt"', "r[10]",
                 'function fleet.warp_belt(ids) send_all({ "warp_belt" }, ids) end', 'function fleet.haul_route_load(rid)', 'function fleet.haul_route_save(steps, rep, rid)', '"FleetHaulRoute.txt"',
                 'dofile(SRC .. "haul_route.lua")', 'function fleet.roles_load()', 'function fleet.roles_save(map)', '"FleetRoles.txt"', "function fleet.haul_set(...) stub(", "fleet.net_status = net_status",
                 'rdlines("NetShips.txt")', 'or net[r[1]] or "Idle"'):
@@ -2555,7 +2555,7 @@ def check_holo_prewarm():  # 2026-11-21: whole list in one paint, holograms prew
     ui_p = lua_body(ui, "local function paintRow(")
     for call in ("start", "setVis", "text", "chip", "bar", "holo", "tint"):
         if 'st("%s")' % call not in ui_p: pr.append("paintRow step missing: " + call)
-    if not re.search(r"^K\.DBG = false", ui, re.M): pr.append("DBG default changed")
+    if not re.search(r"^K\.DBG = dofile\(SRC \.\. \"fleet_config\.lua\"\)\.debug\(\)", ui, re.M): pr.append("DBG default changed")
     report("holo_prewarm", pr)
 
 
@@ -2807,7 +2807,7 @@ local glob = { unload_docks_nickel = "5,7", unload_docks_cobalt = "9" }
 local tags = { nickel = { "3" } }
 local function ids(r) local t = {} for _, x in ipairs(r) do t[#t + 1] = x.target .. ":" .. x.dock end return table.concat(t, ",") end
 print(ids(MC.rows(glob, tags, {}, { ["5"] = true, ["9"] = true })))   -- 7 removed, tagged 3 kept
-print(ids(MC.rows(glob, tags, {}, nil)))                             -- no docks.txt: nothing hidden
+print(ids(MC.rows(glob, tags, {}, nil)))                             -- no docks.json: nothing hidden
 local pr = { { ore = "nickel", dock = 5 }, { ore = "nickel", dock = 7 } }
 print(#MC.pool_known(pr, { ["5"] = true }) .. "," .. #MC.pool_known(pr, nil))
 """

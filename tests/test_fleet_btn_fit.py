@@ -3,7 +3,7 @@ Rule: px >= ceil(chars * fontPx * 0.62 * scale) + 14  (scale max = 150 %, listut
 import ast, math, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-UE = os.path.join(os.path.dirname(HERE), "ue", "MiningUnitUI", "scripts")
+UE = os.path.join(os.path.dirname(HERE), "ue", "FleetUI", "scripts")
 SCALES = [0.8, 0.9, 1.0, 1.25, 1.5]
 FONTS = (11, 10, 13)
 # dynamic row-button labels (longest the Lua ever sets); ore buttons ellipsize, not listed

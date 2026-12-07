@@ -5,6 +5,7 @@
 // USED BY: mb_dockjob (skip), dllmain.cpp (scan_and_log).
 // GAME FACTS: none here. The laser read and the debounce come from MSCore (API 15).
 #pragma once
+#include "mb_state.hpp"
 
 namespace
 {
@@ -105,8 +106,8 @@ int sys_id(UObject* o);   // mb_warp.hpp (defined later)
     // ids enabled for mining (ship_enable), persisted in MiningShipsExtra.txt
     std::set<int> g_ships_extra;
     std::set<int> g_clean_only;   // tractor-only ships (cleaners): kept in g_mine_ids for the sweep, never in the ore pool or a mining start (set by scan_and_log)
-    void ships_extra_save(){ try{ write_atomic(get_dll_dir()/"MiningShipsExtra.txt", fl_encode_ids(g_ships_extra)); }catch(...){ log_line(STR("MiningShipsExtra.txt write failed")); } }
-    void ships_extra_load(){ try{ std::ifstream f(get_dll_dir()/"MiningShipsExtra.txt", std::ios::binary); std::string s((std::istreambuf_iterator<char>(f)), {}); g_ships_extra = fl_parse_ids(s); }catch(...){} }
+    void ships_extra_save(){ try{ Rows rows; for (int id : g_ships_extra) rows.push_back(RowObj{ {"id", rv_num(id)} }); state_write(state_file(get_dll_dir(), "MiningShipsExtra", ".json"), rows_encode(rows)); }catch(...){ log_line(STR("MiningShipsExtra.json write failed")); } }
+    void ships_extra_load(){ try{ Rows rows; state_load(get_dll_dir(), "MiningShipsExtra", rows, [](const std::string& t) { Rows o; for (int id : fl_parse_ids(t)) o.push_back(RowObj{ {"id", rv_num(id)} }); return o; }); g_ships_extra.clear(); for (const RowObj& r : rows) { double id = 0; if (rv_num_get(r, "id", id)) g_ships_extra.insert(static_cast<int>(id)); } }catch(...){} }
 
     // WHAT: Health read of one ship under SEH (ctx for seh_run). ok = the property was read.
     struct HpCtx { UObject* ship; int32_t hp; bool ok; };

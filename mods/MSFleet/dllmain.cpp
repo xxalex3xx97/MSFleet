@@ -42,12 +42,102 @@
 #include "mb_attackrun.hpp"
 #include "mb_haulrun.hpp"
 #include "mb_chunkhold.hpp"
+#include "mb_selftest.hpp"
 #include "mb_devcmd.hpp"
 #include "mb_testcmd.hpp"
 #include "mb_actions.hpp"
 #include "mb_watchdog.hpp"
 #include "mb_compat_run.hpp"
 #include "mod_mine.hpp"
+#include <LuaMadeSimple/LuaMadeSimple.hpp>
+
+// WHAT: first start only. When Mods\MSFleet\config.json is missing, writes it from the old marker files. The marker files are left in place. Errors are logged and swallowed.
+// WHY: the switches move to one file; a failed import must not stop the mod, because the markers still work on their own.
+void fleet_cfg_migrate()
+{
+    try
+    {
+        const auto mod_dir = get_dll_dir().parent_path();
+        const auto cfg = mod_dir / L"config.json";
+        std::error_code ec;
+        if (std::filesystem::exists(cfg, ec)) return;
+        FcMarkers m;
+        const auto ui_dir = mod_dir.parent_path() / L"FleetUI";   // tags/modal/subwin markers are read by the Lua UI from Mods/FleetUI/
+        m.ui_tags_off = std::filesystem::exists(ui_dir / L"tags_off.txt", ec);
+        m.ui_modal_off = std::filesystem::exists(ui_dir / L"modal_off.txt", ec);
+        m.ui_hook_off = std::filesystem::exists(mod_dir / L"hook_off.txt", ec);
+        m.ui_subwin_off = std::filesystem::exists(ui_dir / L"subwin_off.txt", ec);
+        m.debug_probes = std::filesystem::exists(get_dll_dir() / L"debug_probes.txt", ec);
+        for (const auto& e : std::filesystem::directory_iterator(ui_dir, ec))
+        {
+            std::string id;
+            if (fc_subwin_id(e.path().filename().string(), id)) m.subwin_ids_off.push_back(id);
+        }
+        const std::string text = fc_migrate_text(m);
+        try { write_atomic(cfg, text); }
+        catch (...)
+        {
+            log_line(STR("[Fleet] config.json import failed: old marker files kept"));
+            return;
+        }
+        if (!fc_config_matches(cfg, text))
+        {
+            log_line(STR("[Fleet] config.json read-back mismatch: old marker files kept"));
+            return;
+        }
+        const int removed = fc_delete_imported(mod_dir, ui_dir, get_dll_dir(), fc_import_list(m));
+        log_line(STR("[Fleet] config.json created from the old marker files; removed ") + std::to_wstring(removed) + STR(" marker file(s)"));
+    }
+    catch (...) { log_line(STR("[Fleet] config.json import skipped (error): old marker files kept")); }
+}
+
+// Lua: MSFleetNative_get(name) -> published text or nil. MSFleetNative_version(name) -> version (0 when never published). MSFleetNative_dump() -> path of the dump file, nil when the write fails.
+int lua_fleet_get(const LuaMadeSimple::Lua& lua)
+{
+    const auto text = g_publish.get(std::string(lua.get_string(1)));
+    if (text) lua.set_string(*text);
+    else lua.set_nil();
+    return 1;
+}
+
+int lua_fleet_version(const LuaMadeSimple::Lua& lua)
+{
+    lua.set_integer(static_cast<long long>(g_publish.version(std::string(lua.get_string(1)))));
+    return 1;
+}
+
+// WHAT: writes every published name into Mods\MSFleet\logs\FleetDump.txt (one section per name) and returns its path. nil when the file cannot be written.
+// WHY: memory-only telemetry is not on disk any more, so bug reports need this on-demand copy.
+int lua_fleet_dump(const LuaMadeSimple::Lua& lua)
+{
+    try
+    {
+        const auto path = get_log_dir() / L"FleetDump.txt";
+        std::filesystem::create_directories(path.parent_path());
+        std::ofstream o(path, std::ios::binary | std::ios::trunc);
+        if (!o) throw std::runtime_error("cannot write dump");
+        o << g_publish.dump();
+        o.close();
+        lua.set_string(path.string());
+    }
+    catch (...) { lua.set_nil(); }
+    return 1;
+}
+
+// WHAT: registers the MSFleetNative_* Lua globals once per lua_State (same guard as MSCore register_globals).
+void register_fleet_globals(LuaMadeSimple::Lua& lua)
+{
+    g_state_warn = [](const std::string& s) { log_line(widen(s)); };   // legacy import warnings (mb_state.hpp), once per key
+    static std::mutex mu;
+    static std::set<void*> done;
+    {
+        std::lock_guard<std::mutex> g(mu);
+        if (!done.insert(lua.get_lua_state()).second) return;
+    }
+    lua.register_function("MSFleetNative_get", lua_fleet_get);
+    lua.register_function("MSFleetNative_version", lua_fleet_version);
+    lua.register_function("MSFleetNative_dump", lua_fleet_dump);
+}
 
 class FleetMod : public RC::CppUserModBase
 {
@@ -60,6 +150,7 @@ public:
         ModVersion = widen(kVersion);
         ModDescription = STR("Ship mining module (dev tool: Test tab)");
         ModAuthors = STR("local");
+        fleet_cfg_migrate();
         fleet_register(kMineModule);
         fleet_init_all();
     }
@@ -73,6 +164,18 @@ public:
         if (g_tick_cb) { Hook::UnregisterCallback(g_tick_cb); g_tick_cb = 0; }
         g_hook_registered = false;
         fleet_shutdown_all();
+    }
+
+    // WHAT: Lua state start. The unnamed override (MSCore only) and the named one (every started Lua mod) register the MSFleetNative_* globals, once per state.
+    // WHY: same pattern as MSCore, so FleetUI's Lua can read the published files.
+    auto on_lua_start(LuaMadeSimple::Lua& lua, LuaMadeSimple::Lua&, LuaMadeSimple::Lua&, LuaMadeSimple::Lua*) -> void override
+    {
+        register_fleet_globals(lua);
+    }
+
+    auto on_lua_start(RC::StringViewType, LuaMadeSimple::Lua& lua, LuaMadeSimple::Lua&, LuaMadeSimple::Lua&, LuaMadeSimple::Lua*) -> void override
+    {
+        register_fleet_globals(lua);
     }
 
     // WHAT: runs once Unreal is up. Reloads the config, sets up the Test-tab command bus (cmd_init), and registers the engine tick hook once.

@@ -15,6 +15,7 @@
 #include <string>
 #include <thread>
 #include "mb_wd_logic.hpp"
+#include "mb_logdir.hpp"
 
 namespace mb_wd
 {
@@ -113,10 +114,10 @@ namespace mb_wd
         return false;
     }
 
-    // WHAT: appends one line to MiningFreeze.txt in the dlls folder. Failures are dropped.
+    // WHAT: appends one line to MiningFreeze.txt in the logs folder. Failures are dropped.
     inline void write_line(const std::string& line)
     {
-        std::ofstream f(std::filesystem::path(g_dir) / L"MiningFreeze.txt", std::ios::app | std::ios::binary);
+        std::ofstream f(logdir_from_dll(g_dir) / L"MiningFreeze.txt", std::ios::app | std::ios::binary);
         if (f) f << line << "\n";
     }
 

@@ -55,15 +55,15 @@ namespace
         {
             static std::filesystem::file_time_type last{};
             static bool seen = false;
-            const auto p = get_dll_dir() / "FleetPoolPins.txt";
+            const auto p = state_src(get_dll_dir(), "FleetPoolPins");
             std::error_code ec;
             const auto mt = std::filesystem::last_write_time(p, ec);
             if (ec) { if (seen) { g_pool_pins.clear(); seen = false; } g_pin_primed = true; return; }   // no file = nothing loaded: later pins are new
             if (seen && mt == last) return;
             seen = true; last = mt;
-            std::ifstream f(p, std::ios::binary);
-            std::stringstream ss; ss << f.rdbuf();
-            pl_pins_parse(ss.str(), g_pool_pins);
+            Rows rows;
+            state_load(get_dll_dir(), "FleetPoolPins", rows, [](const std::string& t) { std::map<int,PlPin> m; pl_pins_parse(t, m); return pl_pins_rows(m); });
+            pl_pins_from_rows(rows, g_pool_pins);
             if (!g_pin_primed) { for (const auto& kv : g_pool_pins) g_pin_seq[kv.first] = kv.second.seq; g_pin_primed = true; }   // first read after game load: pins already there are recorded, not switched
         }
         catch (...) {}
@@ -124,7 +124,7 @@ namespace
             pool_pins_refresh();
             ss_refresh();
             static bool s_pa_loaded = false;
-            if (!s_pa_loaded) { s_pa_loaded = true; try { std::ifstream f(get_dll_dir() / "PoolAssign.txt", std::ios::binary); std::stringstream ss; ss << f.rdbuf(); pl_assign_parse(ss.str(), g_pool_prev); } catch (...) {} }
+            if (!s_pa_loaded) { s_pa_loaded = true; try { Rows rows; state_load(get_dll_dir(), "PoolAssign", rows, [](const std::string& t) { std::map<int,std::pair<std::string,int>> m; pl_assign_parse(t, m); return pl_assign_rows(m); }); pl_assign_from_rows(rows, g_pool_prev); } catch (...) {} }
             Config pc = g_cfg; apply_dock_tags(pc);
             std::vector<PlRow> live;
             for (const PlRow& r : pl_parse(g_cfg.pool_rows)) { const int oi = pl_ore_index(r.ore, ORE_KEY, N_ORE); if (oi >= 0 && std::find(pc.ore_docks[oi].begin(), pc.ore_docks[oi].end(), r.dock) != pc.ore_docks[oi].end()) live.push_back(r); }   // refuel rows and deleted dock rows are ignored
@@ -226,7 +226,7 @@ namespace
             }
             for (const auto& l : mv) log_line(l);
             if (!mv.empty()) log_line(STR("[FLEET] pool plan round: moves=") + std::to_wstring(mv.size()));
-            { static std::string s_saved; const std::string at = pl_assign_encode(g_pool_prev); if (at != s_saved) { s_saved = at; try { write_atomic(get_dll_dir() / "PoolAssign.txt", at); } catch (...) {} } }
+            { static std::string s_saved; const std::string at = rows_encode(pl_assign_rows(g_pool_prev)); if (at != s_saved) { s_saved = at; try { state_write(state_file(get_dll_dir(), "PoolAssign", ".json"), at); } catch (...) {} } }
             g_fleet_assign.clear(); g_pool_idle.clear(); g_pool_noore.clear();
             for (size_t i = 0; i < ps.size(); ++i)
             {

@@ -24,7 +24,7 @@ function LoopInGameThreadWithDelay() return 1 end
 function CancelDelayedAction() end
 local T = dofile(SRC .. "ship_tags.lua")
 T.DATA = TMP
-local function file() local f = io.open(TMP .. "FleetTags.txt", "r"); if not f then return nil end; local s = f:read("a"); f:close(); return s end
+local function file() local f = io.open(TMP .. "FleetTags.json", "r"); if not f then return nil end; local s = f:read("a"); f:close(); return s end
 '''
 
 BODY = r'''
@@ -60,12 +60,12 @@ local function rfile() local f = io.open(TMP .. "FleetRoleTags.txt", "r"); if no
 T.save = function(...) local ok = realsave(...); order[#order + 1] = "save:" .. (file() or ""):gsub("\n", ";"); return ok end
 local ships = { { id = "7", name = "Bob", role = "Mine", assign = { ore = "Titanium" } } }
 eq(T.run(ships, R), 1, "run 1 queued")
-eq(order[1], "save:7|titanium;", "entry written first")
+eq(order[1], "save:[{\"id\":7,\"ore\":\"titanium\"}]", "entry written first")
 eq(order[2], "rsave:7|MINER;", "role entry written before queue")
 eq(order[3], "queue:7=Bob [MINER] [TITANIUM]", "then rename queued")
 eq(T.rown["7"], "MINER", "rown set")
 eq(rfile(), "7|MINER\n", "role file content")
-eq(file(), "7|titanium\n", "file content")
+eq(file(), "[{\"id\":7,\"ore\":\"titanium\"}]", "file content")
 -- pending: no re-queue; confirm
 eq(T.run(ships, R), 0, "pending blocks")
 ships[1].name = "Bob [MINER] [TITANIUM]"
@@ -73,13 +73,13 @@ eq(T.run(ships, R), 0, "confirmed, idempotent")
 -- ore changes
 ships[1].assign = { ore = "Nickel" }
 eq(T.run(ships, R), 1, "ore change queued")
-eq(file(), "7|nickel\n", "entry updated before rename")
+eq(file(), "[{\"id\":7,\"ore\":\"nickel\"}]", "entry updated before rename")
 ships[1].name = "Bob [MINER] [NICKEL]"; T.run(ships, R)
 -- role None removes, then entry deleted once name is clean
 ships[1].role = "None"; ships[1].assign = nil
 eq(T.run(ships, R), 1, "remove queued")
 eq(q["7"], "Bob", "name restored")
-eq(file(), "7|nickel\n", "entry kept until name is clean")
+eq(file(), "[{\"id\":7,\"ore\":\"nickel\"}]", "entry kept until name is clean")
 eq(T.rown["7"], "MINER", "role entry kept while tag in name")
 ships[1].name = "Bob"
 for _ = 1, 4 do T.run(ships, R) end
@@ -87,7 +87,7 @@ eq(T.own["7"], "nickel", "4 runs gone: entry kept")
 eq(T.rown["7"], nil, "role entry dropped on clean name")
 eq(rfile(), "", "role file emptied")
 T.run(ships, R)
-eq(file(), "", "5th run: entry deleted after removal")
+eq(file(), "[]", "5th run: entry deleted after removal")
 -- user tags untouched
 local u = { { id = "8", name = "Nick [NICKEL:100]", role = "Mine", assign = { ore = "Titanium" } },
   { id = "9", name = "Zed [COBALT]", role = "Mine", assign = { ore = "Titanium" } },

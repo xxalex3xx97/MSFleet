@@ -1,7 +1,7 @@
 // FILE: mods/MSFleet/mb_belt.hpp
 // WHAT: sector reading for the belt warp (PART 6d C1). sectors_read lists every SolarSystemSector with its system, chunk, half extents, name and ore list
 //       (GenParams.ResourceRichness[].Item). belt_target picks the sector a ship should warp to for the needed ore: the same system only, the ore must be there,
-//       score = squared chunk distance (the current sector and the belt setting "<id>" win). sectors_file_tick writes Sectors.txt (id|name|ores) every 10 s.
+//       score = squared chunk distance (the current sector and the belt setting "<id>" win). sectors_file_tick writes Sectors.json (rows id|name|ores) every 10 s.
 // WHY separate: the belt choice is its own rule set (AUTO / none / sector id) and feeds the mining loop state machine, so it stays out of mb_mining.hpp.
 // DEPENDS ON: mb_common.hpp (alive, log_line, write_atomic, get_dll_dir, u8), mb_ue.hpp (obj_id, obj_display, get_int_prop, get_obj_prop, call_text, type_text),
 //             mb_warp.hpp (sec_axes, sys_id, get_chunk), mb_config.hpp (Config belt field, passed in as a string).
@@ -9,6 +9,8 @@
 // GAME FACTS (probes 2026-10-29): SolarSystemSector{ID, ParentID (solar system id), ChunkLocation, HalfExtents, GenParams}; GenParams is an OBJECT (data asset).
 //   ResourceRichness elements {Item (object), Amount}. Item names: obj_display, else GetName (ITEM_CobaltOre). Unvisited sectors are readable (SECTOR-LIST probe).
 #pragma once
+
+#include "mb_state.hpp"
 
 #include <fstream>
 #include <set>
@@ -202,7 +204,7 @@ namespace
         return best->id;
     }
 
-    // WHAT: writes Sectors.txt ("<id>|<name>|<ores>|<ore ids>|<sys>,<chx>,<chy>,<chz>" per sector, | in names replaced by a space) every 10 s, only when the text changed.
+    // WHAT: writes Sectors.json (one row per sector: id, name, ores, ids, at="<sys>,<chx>,<chy>,<chz>"; | in names replaced by a space) every 10 s, only when the text changed.
     //       5th field = system id and chunk of the sector (Lua computes the distance to the ship). Logs one BELT line on each change (sector count, first sector, its ores).
     // WHY: the Lua window reads the list for the belt selector; the log shows what the game reports for ore names.
     void sectors_file_tick(double dt)
@@ -212,7 +214,7 @@ namespace
         if (acc < 60.0) return;
         acc = 0.0;
         const std::vector<SecInfo> secs = sectors_read();
-        std::string s;
+        Rows srows;
         for (const SecInfo& e : secs)
         {
             std::wstring nm = e.name, ores = e.ores_txt;
@@ -226,12 +228,13 @@ namespace
                 ids += u8(o->GetName());
             }
             const std::string where = std::to_string(e.sys) + "," + std::to_string(e.ch[0]) + "," + std::to_string(e.ch[1]) + "," + std::to_string(e.ch[2]);
-            s += std::to_string(e.id) + "|" + u8(nm) + "|" + u8(ores) + "|" + ids + "|" + where + "\n";
+            srows.push_back(RowObj{ { "id", rv_str(std::to_string(e.id)) }, { "name", rv_str(u8(nm)) }, { "ores", rv_str(u8(ores)) }, { "ids", rv_str(ids) }, { "at", rv_str(where) } });
         }
+        const std::string s = rows_encode(srows);
         static std::string last = "\x01";
         if (s == last) return;
         last = s;
-        try { write_atomic(get_dll_dir() / "Sectors.txt", s); } catch (...) {}
+        try { state_write(state_file(get_dll_dir(), "Sectors", ".json"), s); } catch (...) {}
         if (!secs.empty())
             log_line(STR("SECTOR sectors=") + std::to_wstring(secs.size()) + STR(" first: ") + secs[0].name + STR(" ores: ") + secs[0].ores_txt);
     }
@@ -456,7 +459,7 @@ namespace
     std::vector<ClutterRow> g_clutter;
     bool g_clutter_known = false;
 
-    // WHAT: every 30 s (first call at once): read MSCore_floaters into g_clutter and write Clutter.txt (id|count|sys,chx,chy,chz per sector; first line "!off" when unavailable), only when the text changed.
+    // WHAT: every 30 s (first call at once): read MSCore_floaters into g_clutter and write Clutter.json (rows id, count, at="sys,chx,chy,chz" per sector; row id "!off" when unavailable), only when the text changed.
     void clutter_file_tick(double dt)
     {
         static double acc = 60.0;
@@ -465,19 +468,20 @@ namespace
         acc = 0.0;
         std::vector<MsFloaterSec> rows;
         const int n = ms_floaters(rows);
-        std::string s;
-        if (n < 0) { g_clutter.clear(); g_clutter_known = false; s = "!off\n"; }
+        Rows crows;
+        if (n < 0) { g_clutter.clear(); g_clutter_known = false; crows.push_back(RowObj{ {"id", rv_str("!off")} }); }
         else
         {
             g_clutter.clear();
             for (const MsFloaterSec& r : rows) { ClutterRow c; c.id = r.id; c.count = r.count; c.sys = r.sys; for (int k = 0; k < 3; ++k) c.ch[k] = r.ch[k]; g_clutter.push_back(c); }
             g_clutter_known = true;
-            s = clutter_encode(g_clutter);
+            crows = clutter_rows(g_clutter);
         }
+        const std::string s = rows_encode(crows);
         static std::string last = "\x01";
         if (s == last) return;
         last = s;
-        try { write_atomic(get_dll_dir() / "Clutter.txt", s); } catch (...) {}
+        try { state_write(state_file(get_dll_dir(), "Clutter", ".json"), s); } catch (...) {}
         log_line(STR("CLUTTER sectors=") + std::to_wstring(g_clutter.size()) + STR(" known=") + (g_clutter_known ? STR("1") : STR("0")));
     }
 

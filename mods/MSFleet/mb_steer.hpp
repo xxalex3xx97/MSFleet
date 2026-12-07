@@ -424,6 +424,8 @@ namespace
         for (int sid : sc_ids) sc_mv_sync(sid);
     }
 
+    bool g_dock_manual_call = false;   // true only while jobs_tick makes its own stage-5 manual-flight move_start (mb_dockjob.hpp)
+
     // WHAT: start a face_rock or approach_rock job. Returns "waiting" when started, else the error text. Only one move job at a time.
     //       Steps: 1 refuse if a move job runs or a dock job runs for this ship. 2 find the ship, claim it (policy). 3 pick the rock (rock_sel,
     //       else nearest of INI resource). 4 approach_rock needs mining_distance set. 5 ShipControl starts the job (steps and console read there), log.
@@ -434,7 +436,7 @@ namespace
         if (is_piloted(sid)) return STR("error: you are piloting this ship");
         // 1. one move job at a time, and no dock job for the same ship
         if (mv_active(sid)) return STR("error: move job already running");
-        for (const DockJob& j : g_jobs) if (j.sid == sid) return STR("error: dock job already running for this ship");
+        for (const DockJob& j : g_jobs) if (j.sid == sid && !(g_dock_manual_call && j.stage == 5)) return STR("error: dock job already running for this ship");
         // 2. ship
         UObject* ship = find_by_id(STR("DMSPlayerShipObject"), sid);
         if (!alive(ship)) return STR("error: ship not found");

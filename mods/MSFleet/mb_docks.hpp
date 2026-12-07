@@ -1,5 +1,5 @@
 // FILE: mods/MSFleet/mb_docks.hpp
-// WHAT: finds docks in the world (by in-game name or numeric id) and writes docks.txt and stations.txt for the Lua Mining window.
+// WHAT: finds docks in the world (by in-game name or numeric id) and writes docks.json and stations.txt for the Lua Mining window.
 // WHY separate: dock and item lookup is shared by the orders, test-tab and dock-job code.
 // DEPENDS ON: mb_common (widen, log_line, get_dll_dir, write_atomic, u8, g_sig_dock_file, g_lists_logged, g_probes), mb_mscore (ms_load, g_ms, ms_station_names), mb_ue (obj_id, obj_display, read_text_prop).
 // USED BY: mb_rocks, mb_orders, mb_ships, mb_testcmd, dllmain.cpp.
@@ -60,11 +60,11 @@ namespace
     bool g_station_busy = false;                   // set by mine_cmd/trip_begin; the next scan skips the walk and reuses the cache
     std::map<int, std::wstring> g_station_names;   // last good walk: station id -> in-game name (MSCore_stations; empty = unknown)
     std::map<int, int> g_station_flags;            // last good walk: station id -> MSCore pad flags (bit0 player class, bit1 flag valid); missing = 0
-    std::map<int, int> g_dock_station;             // dock id -> station id (docks.txt column 6; -1 unknown)
+    std::map<int, int> g_dock_station;             // dock id -> station id (docks.json column 6; -1 unknown)
     std::map<int, int> g_dock_kind;                // dock id -> 1 industrial, 0 normal, -1 unknown (last scan)
 
     // dock memory (write_lists): a dock not seen in a scan stays listed as stale (column 9 = 1) while its station is not loaded.
-    std::map<int, std::string> last_rows;          // dock id -> docks.txt row without column 9 (kept from the last scan that saw the dock)
+    std::map<int, RowObj> last_rows;             // dock id -> docks row without the stale column (kept from the last scan that saw the dock)
     std::map<int, int> last_station;               // dock id -> station id from ParentID (-1 unknown)
     struct StnMem { std::wstring name; int player = -1; };
     std::map<int, StnMem> g_station_mem;           // station id -> name and player flag from the last walk that saw it (stations.txt rows of stale docks)
@@ -152,7 +152,7 @@ namespace
 
     // ---------------- lists for the Lua window ----------------
 
-    // WHAT: writes docks.txt (id|in-game name|object name|class|display name|station id|station name|kind|stale) and stations.txt (id|name|live_dock_count|stale|player) next to the dll. Each is rewritten when its content changes (always on the first call).
+    // WHAT: writes docks.json (id|in-game name|object name|class|display name|station id|station name|kind|stale) and stations.txt (id|name|live_dock_count|stale|player) next to the dll. Each is rewritten when its content changes (always on the first call).
     // WHY: the Lua Mining window reads these files, so it can list docks and stations with their names without doing its own reflection (brief Update 9).
     //      The dock walk only sees loaded objects, so a dock of an unloaded station vanishes from it: such a dock is kept with stale=1 and its station stays listed.
     //      A dock whose station is loaded and which is not seen is really removed. Errors are logged and never thrown into the engine tick.
@@ -168,12 +168,12 @@ namespace
             if (g_debug) log_line(STR("[FLEET] DBG dock walk begin"));
             if (fl_dock_scan_keep_prev(!find_all_seh(STR("Dock"), v)))
             {
-                dock_fault_log(STR("FindAllOf"));   // WHY: keep docks.txt and the memory of the last good scan
+                dock_fault_log(STR("FindAllOf"));   // WHY: keep docks.json and the memory of the last good scan
                 return;
             }
             if (g_debug) log_line(STR("[FLEET] DBG dock walk end n=") + std::to_wstring(v.size()));
             int dock_rows = 0;
-            // station names for the extra docks.txt columns: at most one walk per 60 s, never in a trip tick (see station_refresh)
+            // station names for the extra docks.json columns: at most one walk per 60 s, never in a trip tick (see station_refresh)
             if (g_debug) log_line(STR("[FLEET] DBG station walk begin"));
             station_refresh();
             if (g_debug) log_line(STR("[FLEET] DBG station walk end n=") + std::to_wstring(g_station_names.size()));
@@ -215,10 +215,11 @@ namespace
             }
             { static int s_dk_empties = 0; s_dk_empties = seen.empty() ? s_dk_empties + 1 : 0;
               g_dock_known_valid = fl_dock_known_valid(g_dock_known_valid, !seen.empty(), s_dk_empties); g_dock_known = fl_dock_known(last_rows); }
-            std::string dk;
-            for (const auto& kv : last_rows) dk += kv.second + (seen.count(kv.first) ? "|0" : "|1") + "\n";
+            Rows dkr;   // one row per remembered dock; stale 0 = seen by this scan, 1 = kept from memory
+            for (const auto& kv : last_rows) { RowObj r = kv.second; r.push_back({ "stale", rv_str(seen.count(kv.first) ? "0" : "1") }); dkr.push_back(r); }
+            const std::string dk = rows_encode(dkr);
             // DOCKDIAG: when the dock list changes, log what each dock object looks like (alive, reachable, outer), so a removed dock that
-            // lingers in the F4 list shows which flag tells it apart. Diagnostic only: docks.txt is unchanged.
+            // lingers in the F4 list shows which flag tells it apart. Diagnostic only: docks.json is unchanged.
             if (dk != g_sig_dock_file)
             {
                 for (UObject* o : v)
@@ -235,24 +236,24 @@ namespace
             }
             if (dk != g_sig_dock_file)
             {
-                write_atomic(dir / "docks.txt", dk);
+                state_write(state_file(dir, "docks", ".json"), dk);
                 g_sig_dock_file = dk;
                 if (!g_lists_logged)
                 {
                     g_lists_logged = true;
-                    log_line(STR("lists written: docks=") + std::to_wstring(dock_rows) + STR(" (docks.txt)"));
+                    log_line(STR("lists written: docks=") + std::to_wstring(dock_rows) + STR(" (docks.json)"));
                 }
             }
             // stations.txt: one row per loaded station, plus one per station that only a kept stale dock points at
             std::map<int, int> live_n;   // station id -> live dock rows this scan
             for (int id : seen) { const int s = last_station[id]; if (s > 0) ++live_n[s]; }
-            std::string stn;
+            Rows stn;
             for (const auto& kv : g_station_names)
             {
                 auto fl = g_station_flags.find(kv.first);
                 auto ln = live_n.find(kv.first);
-                stn += fl_station_row(kv.first, u8(kv.second), ln == live_n.end() ? 0 : ln->second, false,
-                                      fl_station_player(fl == g_station_flags.end() ? 0 : fl->second)) + "\n";
+                stn.push_back(fl_station_row(kv.first, u8(kv.second), ln == live_n.end() ? 0 : ln->second, false,
+                                      fl_station_player(fl == g_station_flags.end() ? 0 : fl->second)));
             }
             std::set<int> gone_st;   // stations not loaded, pointed at by a kept stale dock
             for (const auto& kv : last_rows)
@@ -264,13 +265,14 @@ namespace
             {
                 auto m = g_station_mem.find(s);
                 auto ln = live_n.find(s);
-                stn += fl_station_row(s, m == g_station_mem.end() ? std::string() : u8(m->second.name),
-                                      ln == live_n.end() ? 0 : ln->second, true, m == g_station_mem.end() ? -1 : m->second.player) + "\n";
+                stn.push_back(fl_station_row(s, m == g_station_mem.end() ? std::string() : u8(m->second.name),
+                                      ln == live_n.end() ? 0 : ln->second, true, m == g_station_mem.end() ? -1 : m->second.player));
             }
-            if (stn != g_sig_station_file)
+            const std::string stn_json = rows_encode(stn);
+            if (stn_json != g_sig_station_file)
             {
-                write_atomic(dir / "stations.txt", stn);
-                g_sig_station_file = stn;
+                state_write(dir / "stations.json", stn_json);
+                g_sig_station_file = stn_json;
             }
         }
         catch (const std::exception& e) { log_line(STR("lists write failed: ") + widen(e.what())); }

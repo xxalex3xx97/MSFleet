@@ -13,7 +13,7 @@
 // USED BY: dllmain.cpp (tick lambda: compat_killed, compat_run, compat_selftest through the thunks).
 // GAME FACTS: the contract table names come from tools/compat_names.py (run over the mod headers). Names read through a computed path, names
 //             only seen in dev/test code, and BP classes are not in the table (see the report of the slice).
-// Log keyword: 'COMPAT'. Files: MiningCompat.txt (dll dir): the self-test text, first line "SAFE MODE" after safe mode.
+// Log keyword: 'COMPAT'. Files: MiningCompat.txt (logs dir): the self-test text, first line "SAFE MODE" after safe mode.
 #pragma once
 
 #include <atomic>
@@ -268,13 +268,14 @@ namespace
                 g_compat.add(F_CHUNKHOLD, "MSCore chunk natives", rd, u8(std::wstring(w)));
             }
         }
+        g_compat.add(F_DOCK, "MSCore ghost-dock heal export (optional)", true, g_ms.heal_ship_dock ? "present" : "missing: no heal");
 
         for (const CompatRow& r : g_compat.rows)
             if (!r.ok) out(STR("COMPAT ") + widen(feature_name(r.f)) + STR(" disabled: ") + widen(r.what) + STR(": ") + widen(r.why));
         g_compat.done = true;
         out(STR("COMPAT summary:\n") + widen(g_compat.summary()));
         g_compat_text = u8(txt);
-        try { write_atomic(get_dll_dir() / "MiningCompat.txt", g_compat_text); } catch (...) {}
+        try { write_atomic(get_log_dir() / "MiningCompat.txt", g_compat_text); } catch (...) {}
         return true;
     }
 
@@ -309,7 +310,7 @@ namespace
             if (!compat_seh_halt(sid, &code)) log_line(STR("COMPAT safe mode: stop of ship ") + std::to_wstring(sid) + STR(" faulted code=") + ch_hex(code));
         }
         try { chunk_hold_release_all(); } catch (...) {}
-        try { write_atomic(get_dll_dir() / "MiningCompat.txt", std::string("SAFE MODE\n") + g_compat_text); } catch (...) {}
+        try { write_atomic(get_log_dir() / "MiningCompat.txt", std::string("SAFE MODE\n") + g_compat_text); } catch (...) {}
     }
 
     // WHAT: one tick step under SEH and the fault counter. Ok resets the streak. A fault is logged with its code, address, module + offset,

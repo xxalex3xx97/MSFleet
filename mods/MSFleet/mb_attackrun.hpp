@@ -19,6 +19,7 @@
 
 #include "mb_attack.hpp"
 #include "mb_shipcfg_atk.hpp"
+#include "mb_state.hpp"
 #include "mb_fight.hpp"
 
 namespace
@@ -117,7 +118,7 @@ namespace
         const std::vector<StBase> bs = st_bases(pts, nm);
         g_st_rt.clear();
         g_dock_base.clear();
-        std::string t;
+        Rows t;
         for (StBase b : bs)
         {
             const auto dp = g_net_dockpos.find(b.first_dock);
@@ -144,14 +145,16 @@ namespace
             std::string ds;
             for (int d : b.docks) { g_dock_base[d] = b.id; ds += (ds.empty() ? "" : ",") + std::to_string(d); }
             const SecInfo* ssec = sector_of(g_atk_secs, r.pt.sys, r.pt.ch);   // col 7: sector id, 0 = unknown
-            t += std::to_string(b.id) + "|" + r.name + "|" + std::to_string(r.ndocks) + "|" + std::to_string(static_cast<int>(r.extent)) + "|" +
-                 std::to_string(r.pt.sys) + "," + std::to_string(r.pt.ch[0]) + "," + std::to_string(r.pt.ch[1]) + "," + std::to_string(r.pt.ch[2]) + "|" + ds + "|" +
-                 std::to_string(ssec ? ssec->id : 0) + "\n";
+            t.push_back(RowObj{ {"id", rv_str(std::to_string(b.id))}, {"name", rv_str(r.name)}, {"ndocks", rv_str(std::to_string(r.ndocks))},
+                {"extent", rv_str(std::to_string(static_cast<int>(r.extent)))},
+                {"at", rv_str(std::to_string(r.pt.sys) + "," + std::to_string(r.pt.ch[0]) + "," + std::to_string(r.pt.ch[1]) + "," + std::to_string(r.pt.ch[2]))},
+                {"docks", rv_str(ds)}, {"sector", rv_str(std::to_string(ssec ? ssec->id : 0))} });
         }
-        if (t != g_st_last)
+        const std::string tj = rows_encode(t);
+        if (tj != g_st_last)
         {
-            g_st_last = t;
-            try { write_atomic(get_dll_dir() / "StationAnchors.txt", t); } catch (...) {}
+            g_st_last = tj;
+            try { state_write(get_dll_dir() / "StationAnchors.json", tj); } catch (...) {}
         }
     }
 
@@ -1258,6 +1261,7 @@ namespace
                         }
                     }
                 }
+                if (!docked) wait_float(sid, dt);   // dock busy: float away from the dock approach, not in front of it
                 s.m_text = s.m_dk_text;
                 atk_note(sid, s, widen(s.m_dk_text));
                 return;
@@ -1556,6 +1560,7 @@ namespace
         for (const Job& jb : jobs)
         {
             const int sid = jb.sid;
+            if (g_destroyed.count(sid)) continue;
             {   // always on (not PROBE): one line per ship per 10 s, before the escort-wins skip so every assigned ship shows
                 static std::map<int, ULONGLONG> last_logged;
                 ULONGLONG& lt = last_logged[sid];

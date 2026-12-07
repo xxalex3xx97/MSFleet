@@ -61,6 +61,11 @@ namespace
         const bool allowed = act == "dock_mining" || act == "dock_refuel" || act == "dock_auto" || act == "undock" || act == "park" ||
                              act == "mine_start" || act == "recall" || act.rfind("dock_to:", 0) == 0 || act.rfind("warp_to:", 0) == 0;
         if (!allowed) return STR("error: unknown action");
+        if (act.rfind("dock_to:", 0) == 0)
+        {   // the picked dock must exist before anything (stop, undock) runs
+            const int dk = std::atoi(act.c_str() + 8);
+            if (dk > 0 && !alive(find_by_id(STR("Dock"), dk))) { reason_push(sid, act, "error: no such dock"); return STR("error: no such dock"); }
+        }
         const auto mit = g_mine.find(sid);
         const int prev = fl_resume_kind(g_esc_want.count(sid) > 0, mit != g_mine.end() && mit->second.run);
         const std::wstring res = (g_mine_blocked && act == "mine_start") ? std::wstring(STR("error: Mining mod is handling mining")) : run_cmd(seq, sid, act);
@@ -122,6 +127,7 @@ namespace
             if (a.wait_dock)
             {   // queued refuel: re-send every dock_retry_seconds until the dock is free; the pause stays until then
                 if (a.t >= ACT_MAX_S) { net_leave_slot(sid); reason_push(sid, a.act, "error: Took too long, gave up"); act_restore(sid, a.prev); it = g_act.erase(it); continue; }
+                wait_float(sid, dt);   // never hover in front of the busy dock
                 a.acc += dt;
                 if (a.acc < static_cast<double>(g_cfg.dock_retry_seconds)) { ++it; continue; }
                 a.acc = 0.0;
