@@ -66,7 +66,15 @@ do
 end
 local function PERSIST_ON() return PERSIST and not PERSIST_OFF end
 local PACE   -- nil = dynList paints every row; number = entries created/painted per dynList call (hidden prebuild only)
-local function holdReads() S.noRead = os.clock() + 0.6 end
+local HOLD = { by = "?", n = 0 }   -- log-only: last caller of holdReads and how many holds so far (danger poll 'starved' line)
+local function holdReads()
+  S.noRead = os.clock() + 0.6
+  HOLD.n = HOLD.n + 1
+  pcall(function()
+    local function at(l) local i = debug.getinfo(l, "Sl"); return i and (tostring(i.short_src):match("[^\\/]*$") .. ":" .. tostring(i.currentline)) or "?" end
+    HOLD.by = at(5) .. " <- " .. at(6)   -- 1 at, 2 this closure, 3 pcall, 4 holdReads, 5 its caller, 6 the caller's caller
+  end)
+end
 local function reading() return os.clock() >= (S.noRead or 0) end
 
 -- ===== game-thread loop (UE4SS async-thread loops run their Lua INSIDE this Lua state: race with the game thread = crash 2026-11-23) =====
@@ -972,6 +980,7 @@ end
 
 -- ===== api for fleet_ui =====
 local api = { popupFlow = popupFlow, w = w, setVis = setVis, setText = setText, try = try, ok = ok, rd = rd, L = L, guard = guard, deepFind = deepFind,
+  holdInfo = function() return HOLD.by, HOLD.n end,
   dynList = dynList, dynState = function(key) return S.dyn and S.dyn[key] or nil end, groupList = groupList, modalSelect = modalSelect, modalOff = modalOff, sectorSelect = sectorSelect, prepassCount = function() local n = npre; npre = 0; return n end, reading = reading, holdReads = holdReads,
   setTab = M.setTab, onClick = onClick, setPainting = setPainting, paintScope = paintScope, nat = nat, dbg = function() return DBG end, armHooks = armHooks, src = SRC, data = SRC,
   holoHost = holoHost, holoRelease = holoRelease,

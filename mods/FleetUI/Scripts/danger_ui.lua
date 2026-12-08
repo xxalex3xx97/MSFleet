@@ -54,7 +54,7 @@ return function(X)
     if rd then SINCE[role] = nil; STARVED[role] = nil
     else
       SINCE[role] = SINCE[role] or t
-      if t - SINCE[role] > 5 and not STARVED[role] then STARVED[role] = true; print("[FleetUI] danger poll starved " .. role .. "\n") end
+      if t - SINCE[role] > 5 and not STARVED[role] then STARVED[role] = true; local by, n = nil, nil; if X.holdInfo then by, n = X.holdInfo() end; print("[FleetUI] danger poll starved " .. role .. (by and (" lastHold=" .. tostring(by) .. " holds=" .. tostring(n)) or "") .. "\n") end
     end
     local tup = table.concat({ tostring(S.page), tostring(S.rlRole), tostring(rd), tostring(c), tostring(cfgv) }, "|")
     local L = LAST[role]

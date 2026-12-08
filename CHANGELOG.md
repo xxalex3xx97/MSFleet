@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Changed: the `danger poll starved` log line now also names who last closed the read gate (`lastHold=<file:line> <- <caller>` and `holds=<count>`; diagnostics only, no behaviour change; not tested in the game yet).** Used to find what keeps the Miners page from reading its checkboxes.
 - **Changed: the Danger checkbox poll now logs what it sees (diagnostics only, no behaviour change; not tested in the game yet).** New FleetUI log lines: `poll <role> page=.. rlRole=.. reading=.. found=.. chk=.. cfg=..` (when the values change, else at most every 10 s), `danger flip <role> <old>-><new> write=<ok>`, `danger poll starved <role>` (once, when reads stay closed for more than 5 s) and `danger write refused: ...` (store refused the write).
 
 - **Fixed: Danger checkbox changes were not seen when the Miner page tree exceeded the walk cap (not tested in the game yet).** The page widget index now walks breadth-first with a larger cap (24000 nodes), so the Danger box and its per-ship line / Clear button are always found. New log lines: `walk: <page> <n> nodes (CAP HIT) missing <names>` when the cap is still hit, `danger check unreadable <role>` (once per role) and `danger write failed`.
