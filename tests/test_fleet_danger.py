@@ -184,7 +184,23 @@ UIs.read_check = function() return nil end
 local DU2 = dofile(SRC .. "danger_ui.lua")({ UI = UIs, SRC = SRC, getS = function() return S0 end, M = { repaint = function() end }, reading = function() return true end })
 DU2.poll(find, "Miner"); DU2.poll(find, "Miner"); DU2.poll(find, "Haul")
 print = rp
-eq(#logs, 2, "unreadable: one log line per role"); eq((logs[1] or ""):find("danger check unreadable Miner", 1, true) ~= nil, true, "unreadable log text")
+local unr = {}
+for _, m in ipairs(logs) do if m:find("danger check unreadable", 1, true) then unr[#unr + 1] = m end end
+eq(#unr, 2, "unreadable: one log line per role"); eq((unr[1] or ""):find("danger check unreadable Miner", 1, true) ~= nil, true, "unreadable log text")
+-- poll diagnostics: tuple line only on change, starved once after 5 s, flip line on write
+local nowt, rdg = 0, false
+local DU3 = dofile(SRC .. "danger_ui.lua")({ UI = UIs, SRC = SRC, getS = function() return S0 end, M = { repaint = function() end }, reading = function() return rdg end, clock = function() return nowt end })
+local function cnt(pat) local k = 0; for _, m in ipairs(logs) do if m:find(pat, 1, true) then k = k + 1 end end return k end
+logs = {}; print = function(m) logs[#logs + 1] = m end
+UIs.read_check = function() return nil end
+DU3.poll(find, "Haul"); nowt = 3; DU3.poll(find, "Haul")
+eq(cnt("danger poll starved"), 0, "starved: not before 5 s"); eq(cnt("] poll Haul"), 1, "poll line: unchanged tuple not repeated")
+nowt = 6; DU3.poll(find, "Haul"); nowt = 7; DU3.poll(find, "Haul")
+eq(cnt("danger poll starved Haul"), 1, "starved: logged once after 5 s")
+rdg = true; UIs.read_check = function() return false end; nowt = 8
+eq(DU3.poll(find, "Haul"), 1, "poll: reading + box OFF -> 1 change")
+eq(cnt("danger flip Haul 1->0 write=true"), 1, "flip line logged"); eq(C.read().haul, 0, "flip: store haul == 0")
+print = rp
 -- ui_core walk: breadth-first, wanted widget at depth 1 beside a huge first subtree is still found
 local function node(name, kids) return { name = name, kids = kids or {} } end
 local big = node("Big", {})

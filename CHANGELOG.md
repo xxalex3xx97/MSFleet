@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Changed: the Danger checkbox poll now logs what it sees (diagnostics only, no behaviour change; not tested in the game yet).** New FleetUI log lines: `poll <role> page=.. rlRole=.. reading=.. found=.. chk=.. cfg=..` (when the values change, else at most every 10 s), `danger flip <role> <old>-><new> write=<ok>`, `danger poll starved <role>` (once, when reads stay closed for more than 5 s) and `danger write refused: ...` (store refused the write).
+
 - **Fixed: Danger checkbox changes were not seen when the Miner page tree exceeded the walk cap (not tested in the game yet).** The page widget index now walks breadth-first with a larger cap (24000 nodes), so the Danger box and its per-ship line / Clear button are always found. New log lines: `walk: <page> <n> nodes (CAP HIT) missing <names>` when the cap is still hit, `danger check unreadable <role>` (once per role) and `danger write failed`.
 
 - **Per-ship danger overrides are shown (not tested in the game yet).** The Miners, Hauler, Cleaner and Escort tabs show "N ships have their own setting" (ships of that role with their own "avoid dangerous sectors" value) and a Clear button; both are hidden when there are none. Clear removes only that per-ship value, only when pressed, in the current save's override. The ship window labels the field "(own setting)". Precedence is unchanged (the per-ship value still beats the Danger toggle). The line needs the regenerated FleetUI pak.

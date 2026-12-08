@@ -45,8 +45,28 @@ return function(X)
   end
 
   -- checkbox -> flag; returns the number of changes
+  -- log-only diagnostics: poll tuple when it changes (+ every 10 s), 'starved' once when reads stay closed > 5 s
+  local clock = X.clock or os.clock
+  local LAST, SINCE, STARVED = {}, {}, {}
+  local function plog(find, role, c, cfgv)
+    local rd = (X.reading and X.reading()) and true or false
+    local t = clock()
+    if rd then SINCE[role] = nil; STARVED[role] = nil
+    else
+      SINCE[role] = SINCE[role] or t
+      if t - SINCE[role] > 5 and not STARVED[role] then STARVED[role] = true; print("[FleetUI] danger poll starved " .. role .. "\n") end
+    end
+    local tup = table.concat({ tostring(S.page), tostring(S.rlRole), tostring(rd), tostring(c), tostring(cfgv) }, "|")
+    local L = LAST[role]
+    if not L or L.tup ~= tup or t - L.t >= 10 then
+      LAST[role] = { tup = tup, t = t }
+      print("[FleetUI] poll " .. role .. " page=" .. tostring(S.page) .. " rlRole=" .. tostring(S.rlRole) .. " reading=" .. tostring(rd) .. " found=" .. tostring(find ~= nil) .. " chk=" .. tostring(c) .. " cfg=" .. tostring(cfgv) .. "\n")
+    end
+  end
+
   function D.poll(find, role)
     local c = UI.read_check(find, "Chk_DgAvoid_" .. role)
+    plog(find, role, c, DG.read()[FLAG[role]])
     if c == nil then
       if X.reading and X.reading() and not NIL[role] then NIL[role] = true; print("[FleetUI] danger check unreadable " .. role .. "\n") end   -- once per role, only while reads are open
       return 0
@@ -54,7 +74,9 @@ return function(X)
     local cfg = DG.read()
     if c == (cfg[FLAG[role]] == 1) then return 0 end
     cfg[FLAG[role]] = c and 1 or 0
-    S.painted["dg." .. role] = save(cfg) and c or nil   -- write failed: next paint resets the box to the file value
+    local ok = save(cfg)
+    print("[FleetUI] danger flip " .. role .. " " .. (c and 0 or 1) .. "->" .. (c and 1 or 0) .. " write=" .. tostring(ok) .. "\n")
+    S.painted["dg." .. role] = ok and c or nil   -- write failed: next paint resets the box to the file value
     return 1
   end
 
