@@ -1,0 +1,68 @@
+{
+  "global": {
+    "danger": {
+      "level": "2",
+      "miner": "1"
+    },
+    "ini": {
+      "enabled": "1",
+      "flee_resume": "1"
+    },
+    "iniShips": {
+      "12": {
+        "idle_seconds": "30"
+      }
+    },
+    "names": "1|Ünï ✓ 😀\n2|Bob \"B\" \\ x\n",
+    "poolPins": [
+      {
+        "id": 7,
+        "once": 0,
+        "ore": "ITEM_Cobalt",
+        "seq": 0
+      },
+      {
+        "id": 9,
+        "once": 1,
+        "ore": "ITEM_Graphite",
+        "seq": 3
+      }
+    ],
+    "ships": {
+      "ship": {
+        "7": {
+          "mine": {
+            "docks": [
+              1,
+              2
+            ]
+          }
+        }
+      }
+    },
+    "ui": {
+      "text_size_pct": "120"
+    }
+  },
+  "imported": {
+    "at": "20261208-120000",
+    "files": 3
+  },
+  "version": 1,
+  "worlds": {
+    "_new": {
+      "danger": {
+        "miner": "0"
+      }
+    },
+    "alpha": {
+      "iniShips": {
+        "12": {
+          "idle_seconds": "60"
+        }
+      },
+      "names": "",
+      "poolPins": []
+    }
+  }
+}

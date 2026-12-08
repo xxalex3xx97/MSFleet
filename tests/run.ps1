@@ -223,6 +223,18 @@ if ($LASTEXITCODE -ne 0) {
     if ($LASTEXITCODE -eq 0) { Add-Row 'test_danger' 'PASS' $line } else { Add-Row 'test_danger' 'FAIL' $line }
 }
 
+# ---- 12b2a. test_userconfig (mb_json.hpp + mb_ucore.hpp: userConfig.json store, importer, INI text) ----
+Write-Host "== test_userconfig" -ForegroundColor Cyan
+cl /nologo /EHsc /std:c++17 /W3 /I mods\MSFleet /I external\ShipControl tests\test_userconfig.cpp /Fe:tests\out\test_userconfig.exe /Fo:tests\out\
+if ($LASTEXITCODE -ne 0) {
+    Add-Row 'test_userconfig' 'FAIL' 'compile failed'
+} else {
+    $out = & .\tests\out\test_userconfig.exe 2>&1
+    $out | ForEach-Object { Write-Host $_ }
+    $line = ($out | Where-Object { $_ -match '^test_userconfig: ' } | Select-Object -Last 1)
+    if ($LASTEXITCODE -eq 0) { Add-Row 'test_userconfig' 'PASS' $line } else { Add-Row 'test_userconfig' 'FAIL' $line }
+}
+
 # ---- 12b2b. test_shipcfg (mb_shipcfg.hpp JSON parse + resolve) ----
 Write-Host "== test_shipcfg" -ForegroundColor Cyan
 cl /nologo /EHsc /std:c++17 /W3 /I mods\MSFleet tests\test_shipcfg.cpp /Fe:tests\out\test_shipcfg.exe /Fo:tests\out\
