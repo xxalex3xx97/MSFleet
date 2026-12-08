@@ -1,14 +1,15 @@
 # Changelog
 
-## 0.10.1 (not released)
+## 0.10.1 (2026-12-08)
 
 - **Miner search.** A miner with no rock in its sector searches again: its skips are wiped every 60 s and the search retries every 60 s. No sector with the ore no longer halts a miner.
 - **Registry sector choice.** A miner leaves its sector only for a sector with live rocks of its ore, read from the rock registry. Without a usable registry the old static ore list decides. A docked miner with no rock in its sector undocks and warps to such a sector.
 - **Search log lines.** `SEARCH sector=<id> '<name>' ore=<item> reg=<n> loaded=<n|-> nearest=<m|-> verdict=<...>` once per sector considered (again only when it changes), with ` DISAGREE` when registry and loaded rocks differ. Also `SEARCH wipe` and `SEARCH docked hop`.
 - **No-ore status.** When no sector has the ore the status reads `Idle: no ore (rocks: <name> <id> <count>, ...)` and the search runs again after 60 s.
-- **Miners tab rock counts.** In the Sector Selector each ore with rocks in a sector shows its icon with the rock count to the right (up to 9 ores, two lines when more than 5). The ship's ore comes first, in amber; the rest by count. `64+` marks the capped fallback, `?` means the registry is not ready, `no rocks` marks an empty sector. Stations sit on their own line. Needs the updated FleetUI pak; an older pak shows the icons only. Exact counts need MSCore 0.10.1 (API 34, `MSCore_rockreg_count`); older MSCore shows capped counts.
+- **Miners tab rock counts.** In the Sector Selector each ore with rocks in a sector shows its icon with the rock count to the right (up to 9 ores, two lines when more than 5). The ship's ore comes first, in amber; the rest by count. `64+` marks the capped fallback, `?` means the registry is not ready, `no rocks` marks an empty sector. Stations sit on their own line. Needs the updated FleetUI pak; an older pak shows the icons only.
 - **Fuel counts what the ship holds.** The refuel check, the refuel wait and the Miners tab count warp fuel in the warp drive plus warp fuel in cargo, so a full drive no longer sends a ship to refuel. `FUELCHK` lines carry `drive=` (the total), `tank=` (the drive) and `cargo=`.
 - **Refuel filter follows the amounts.** A changed fuel amount on a miner that is refuelling re-applies its filter rows while it is docked.
+- **Requires MSCore 0.10.1.**
 
 ## 0.10.0 (2026-12-08)
 

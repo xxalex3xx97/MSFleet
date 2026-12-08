@@ -4,7 +4,7 @@
 
 > **BETA.** Ships can be lost. Back up your saves before you use it.
 
-Fleet manager for **Main Sequence** (Steam). Press **F5** in the game to open the **Fleet** window and give your ships a role: Miner, Hauler, Cleaner, Escort, Defender or Attacker. Version **0.10.0**, see [CHANGELOG.md](CHANGELOG.md).
+Fleet manager for **Main Sequence** (Steam). Press **F5** in the game to open the **Fleet** window and give your ships a role: Miner, Hauler, Cleaner, Escort, Defender or Attacker. Version **0.10.1**, see [CHANGELOG.md](CHANGELOG.md).
 
 ![First start: F5, Miners tab, + Add, Start all, Emergency stop](docs/img/first-start.svg)
 
@@ -17,7 +17,7 @@ Interactive guide (click the tabs): **https://xxalex3xx97.github.io/MSFleet/**
 ## Requirements
 
 - Main Sequence (Steam) with UE4SS v4.
-- MSCore 0.10.0 or newer and ShipControl 0.7.1 or newer. Exact rock counts in the Sector Selector need MSCore 0.10.1.
+- MSCore 0.10.1 or newer and ShipControl 0.7.1 or newer.
 
 The MSCore manager installs all of these for you.
 
