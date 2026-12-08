@@ -1758,22 +1758,27 @@ local me = { 6, -5, 395, 0 }
 print(S.km({ 6, -5, 395, 0 }, me) .. "|" .. S.km({ 6, 85, 400, 0 }, me) .. "|" .. S.km({ 7, -5, 395, 0 }, me))
 """
 
-# 2026-12-08 miners tab rock counts: 6th field "ITEM_X=12,ITEM_Y=64+" (64+ = capped fallback), no field = unknown ("? rocks")
+# 2026-12-08 Sector Selector ore strip: 6th field "ITEM_X=12,ITEM_Y=64+" (64+ = capped fallback), no field = registry unusable ("?" per static ore).
+# Output per row: id:key=count,... |highlight (1 = first icon is the ship's ore) |none (usable registry, no rocks)
 SEC_ROCKS_DRIVER = r"""local S = dofile(arg[1] .. "sectors.lua")
 local rows = { { "12", "Zeta Belt", "Iron, Ice", "ITEM_Iron, ITEM_Ice", "1,10,20,30", "ITEM_Iron=12,ITEM_Ice=64+" },
   { "20", "Gamma", "Iron", "ITEM_Iron", "1,10,20,30", "" }, { "21", "Delta", "Iron", "ITEM_Iron", "1,10,20,30", "ITEM_Iron=1" },
-  { "22", "Epsilon", "Iron", "ITEM_Iron", "1,10,20,30" } }
+  { "22", "Epsilon", "Iron", "ITEM_Iron", "1,10,20,30" }, { "30", "Big", "Iron", "ITEM_Iron", "1,10,20,30", "ITEM_Iron=17208,ITEM_Ice=999" } }
 local secs = S.parse(rows)
 local out = {}
 for _, ctx in ipairs({ { ores = true, ore = "ITEM_Iron" }, { ores = true, ore = "ITEM_Ice" }, { ores = true } }) do
-  for _, o in ipairs(S.options(secs, nil, {}, ctx)) do out[#out + 1] = o.id .. ":" .. o.cols[5] end
+  for _, o in ipairs(S.options(secs, nil, {}, ctx)) do
+    local t = {}
+    for k, key in ipairs(o.ores) do t[#t + 1] = key .. "=" .. o.orenum[k] end
+    out[#out + 1] = o.id .. ":" .. table.concat(t, ",") .. "|" .. tostring(o.orehl) .. "|" .. tostring(o.none) .. "|" .. o.cols[5]
+  end
   out[#out + 1] = "--"
 end
 print(table.concat(out, "\n"))
 """
-SEC_ROCKS_WANT = ["21:1 rock", "22:? rocks", "20:0 rocks", "12:12 rocks", "--",
-                  "21:0 rocks", "22:? rocks", "20:0 rocks", "12:64+ rocks", "--",
-                  "21:Iron 1", "22:? rocks", "20:0 rocks", "12:Ice 64+, Iron 12", "--"]
+SEC_ROCKS_WANT = ["30:ITEM_Iron=17,208,ITEM_Ice=999|1|false|", "21:ITEM_Iron=1|1|false|", "22:ITEM_Iron=?|1|false|", "20:ITEM_Iron=0|1|false|", "12:ITEM_Iron=12,ITEM_Ice=64+|1|false|", "--",
+                  "30:ITEM_Ice=999,ITEM_Iron=17,208|1|false|", "21:ITEM_Ice=0,ITEM_Iron=1|1|false|", "22:ITEM_Iron=?|nil|false|", "20:ITEM_Ice=0|1|false|", "12:ITEM_Ice=64+,ITEM_Iron=12|1|false|", "--",
+                  "30:ITEM_Iron=17,208,ITEM_Ice=999|nil|false|", "21:ITEM_Iron=1|nil|false|", "22:ITEM_Iron=?|nil|false|", "20:|nil|true|", "12:ITEM_Ice=64+,ITEM_Iron=12|nil|false|", "--"]
 
 
 def check_r4_sectors():
@@ -2064,7 +2069,7 @@ def check_r4_sector_modal():
     for m in re.finditer(r'setVis\(w\("(Opt_Sec_|Bdr_SecCur_)" \.\. i\), ([^\n]*)\)', w):
         if m.group(1) == "Bdr_SecCur_" and m.group(2).strip().endswith("0"): pr.append("Bdr_SecCur_ set to vis 0")
     if "Sz_ModalIcon" in w or "Sz_SecOre" in w or "Sz_ModalIcon" in ui or "Sz_SecOre" in ui: pr.append("Lua touches the fixed icon boxes")
-    for pat in ("Btn_SecOutside", "Btn_SecClose", "Edt_SecSearch", "Row_SecOres_", "Img_SecOre_", "Txt_SecName_", "Txt_SecId_", "Txt_SecDist_", "Txt_SecEmpty", "sectorSelect = sectorSelect",
+    for pat in ("Btn_SecOutside", "Btn_SecClose", "Edt_SecSearch", "Row_SecOres_", "Row_SecOres2_", "Img_SecOre_", "Txt_SecOre_", "Txt_SecNone_", "Txt_SecName_", "Txt_SecId_", "Txt_SecDist_", "Txt_SecEmpty", "sectorSelect = sectorSelect",
                 "if m.iconWait then", "m.iconT0 = m.iconT0 or os.clock()", "if S.smodal then S.smodal = nil", "if S.modal then S.modal = nil"):
         if pat not in w: pr.append("fleet_win.lua lacks " + pat)
     sp = lua_body(w, "local function sectorPick(i)")

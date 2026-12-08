@@ -534,6 +534,12 @@ for k, h in pairs({ [-1] = "555555", [0] = "2E6B2E", [1] = "8A6A00", [2] = "B847
   local r, g, b = tonumber(h:sub(1, 2), 16) / 255, tonumber(h:sub(3, 4), 16) / 255, tonumber(h:sub(5, 6), 16) / 255
   M.SEC_RISK_COL[k] = { R = r ^ 2.2, G = g ^ 2.2, B = b ^ 2.2, A = 1.0 }
 end
+-- rock count text on the light modal: normal dark grey, ship's ore (first icon) dark amber
+M.SEC_NUM_COL = {}
+for k, h in pairs({ n = "333333", hl = "8A5A00" }) do
+  local r, g, b = tonumber(h:sub(1, 2), 16) / 255, tonumber(h:sub(3, 4), 16) / 255, tonumber(h:sub(5, 6), 16) / 255
+  M.SEC_NUM_COL[k] = { R = r ^ 2.2, G = g ^ 2.2, B = b ^ 2.2, A = 1.0 }
+end
 local function sectorPaint()
   local m = S.smodal
   if not m then return end
@@ -559,8 +565,12 @@ local function sectorPaint()
         try("sec risk tint", function() rt:SetColorAndOpacity({ SpecifiedColor = M.SEC_RISK_COL[rk0] or M.SEC_RISK_COL[-1] }) end)
       end
       UI.cell(w("Txt_SecSt_" .. i), cols[5] or "")
-      for k = 1, 6 do
+      local nums = o.orenum or {}
+      local hasNum = ok(w("Txt_SecOre_" .. i .. "_1"))   -- old pak without the count texts: icons only
+      if hasNum then setVis(w("Txt_SecSt_" .. i), (cols[5] or "") ~= "" and 4 or 1) end
+      for k = 1, 9 do
         local im, rk, key = w("Img_SecOre_" .. i .. "_" .. k), i .. ":" .. k, ores[k]
+        local nt = w("Txt_SecOre_" .. i .. "_" .. k)
         if key then
           if m.rowKey[rk] ~= key then
             local okk, why = itemIconOn(im, key)
@@ -578,11 +588,23 @@ local function sectorPaint()
           m.rowKey[rk] = nil
           setVis(im, 1)
         end
+        if ok(nt) then
+          setText(nt, key and nums[k] or "")
+          setVis(nt, key and nums[k] and 4 or 1)
+          local hl = (k == 1 and o.orehl) and "hl" or "n"
+          if m.numTint[rk] ~= hl then
+            m.numTint[rk] = hl
+            try("sec num tint", function() nt:SetColorAndOpacity({ SpecifiedColor = M.SEC_NUM_COL[hl] }) end)
+          end
+        end
       end
-      setVis(w("Row_SecOres_" .. i), (#ores > 0 or (cols[5] or "") ~= "") and 0 or 1)
+      local nn = w("Txt_SecNone_" .. i)
+      if ok(nn) then setText(nn, o.none and "no rocks" or ""); setVis(nn, o.none and 4 or 1) end
+      setVis(w("Row_SecOres2_" .. i), #ores > 5 and 0 or 1)
+      setVis(w("Row_SecOres_" .. i), (#ores > 0 or o.none or (not hasNum and (cols[5] or "") ~= "")) and 0 or 1)
       setVis(b, 0)
     else
-      for k = 1, 6 do m.rowKey[i .. ":" .. k] = nil; setVis(w("Img_SecOre_" .. i .. "_" .. k), 1) end
+      for k = 1, 9 do m.rowKey[i .. ":" .. k] = nil; setVis(w("Img_SecOre_" .. i .. "_" .. k), 1); setVis(w("Txt_SecOre_" .. i .. "_" .. k), 1) end
       setVis(w("Bdr_SecCur_" .. i), 1)
       setVis(b, 1)
     end
@@ -624,7 +646,7 @@ local function sectorSelect(a)
   holdReads()
   S.mgen = (S.mgen or 0) + 1   -- stops the other modal's watch
   if S.modal then S.modal = nil; setVis(w("Pnl_Modal"), 1) end
-  S.smodal = { all = a.options or {}, q = "", onPick = a.onPick, id = a.id, empty = a.empty, rowKey = {}, riskTint = {}, readAt = os.clock() + 0.7 }
+  S.smodal = { all = a.options or {}, q = "", onPick = a.onPick, id = a.id, empty = a.empty, rowKey = {}, riskTint = {}, numTint = {}, readAt = os.clock() + 0.7 }
   pcall(function() w("Edt_SecSearch"):SetText(FText("")) end)   -- no keyboard focus
   local cap = 400
   pcall(function()
