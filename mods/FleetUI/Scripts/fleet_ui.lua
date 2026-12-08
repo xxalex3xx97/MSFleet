@@ -2464,7 +2464,7 @@ function M.bind()
   UI.bind_button(api.w, "Btn_StTsMinus", function() M.stepTextSize(-1) end)
   UI.bind_button(api.w, "Btn_StTsPlus", function() M.stepTextSize(1) end)
   api.setVis(api.w("Btn_TabCombat"), 1); api.setVis(api.w("Sp_Tab8"), 1)   -- Sp_Tab8 is never built in the pak: nil is skipped
-  UI.DGU = dofile(SRC .. "danger_ui.lua")({ UI = UI, SRC = SRC, M = M, getS = function() return S end })
+  UI.DGU = dofile(SRC .. "danger_ui.lua")({ UI = UI, SRC = SRC, M = M, getS = function() return S end, roles = rolesEnsure, setVis = function(o, v) api.setVis(o, v) end })
   UI.SSU = dofile(SRC .. "shipset_ui.lua")({ UI = UI, api = api, SRC = SRC, hint = hint })   -- cog autostart boxes only (shipset_ui.lua)
   UI.dev = dofile(SRC .. "dev_win.lua")({ UI = UI, api = api, M = M })
   UI.dev.reg()

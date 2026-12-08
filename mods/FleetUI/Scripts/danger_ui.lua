@@ -26,6 +26,20 @@ return function(X)
       display = function(v) return SHORT[v] or tostring(v) end,
       set = function(v) local c = DG.read(); c.level = v; save(c) end,
       repaint = function() X.M.repaint() end })
+    -- ships with their own per-ship setting (Txt_DgOwn_<Role> + Btn_DgOwnClear_<Role>; missing in an old WBP = skipped). Hidden when none.
+    local n = #DG.own_ids(role, X.roles and X.roles() or {})
+    local t, b = find("Txt_DgOwn_" .. role), find("Btn_DgOwnClear_" .. role)
+    if X.setVis then
+      if t ~= nil then X.setVis(t, n > 0 and 0 or 1) end
+      if b ~= nil then X.setVis(b, n > 0 and 0 or 1) end
+    end
+    if n > 0 and t ~= nil then UI.text(t, DG.own_text(n)); UI.text(find("Txt_DgOwnClear_" .. role), "Clear") end
+    UI.bind_button(find, "Btn_DgOwnClear_" .. role, function()
+      if not DG.clear_own(role, X.roles and X.roles() or {}) then
+        S.msg = "Could not write userConfig.json"; S.hint = true
+      end
+      X.M.repaint()
+    end)
   end
 
   -- checkbox -> flag; returns the number of changes
