@@ -617,12 +617,21 @@ def dg_rows(w):
     for role, parent, after in DG_ROLES:
         if parent == 'Bx_GpSettings_In' and _find(w, 'Sz_DgLevel_' + role):  # built at 130 before: match the 170 px sibling selectors
             _find(w, 'Sz_DgLevel_' + role).set_editor_property('width_override', 170.0)
-        if not _find(w, parent) or _find(w, 'Row_DgAvoid_' + role):
+        if not _find(w, parent):
             continue
-        field(w, 'DgAvoid_' + role, parent, 'Avoid dangerous sectors', 'check')
-        field(w, 'DgLevel_' + role, parent, 'Avoid at', 'select', sel_px=170 if parent == 'Bx_GpSettings_In' else 130)  # = sibling selectors of the box
-        for n in after:
-            uew.move_last(parent, w, n)
+        built = False
+        if not _find(w, 'Row_DgAvoid_' + role):
+            field(w, 'DgAvoid_' + role, parent, 'Avoid dangerous sectors', 'check')
+            field(w, 'DgLevel_' + role, parent, 'Avoid at', 'select', sel_px=170 if parent == 'Bx_GpSettings_In' else 130)  # = sibling selectors of the box
+            built = True
+        if not _find(w, 'Txt_DgOwn_' + role):  # own-danger line + Clear button under the danger row (Lua danger_ui.lua sets the text / shows both; Collapsed by default)
+            _collapse(_t(w, 'Txt_DgOwn_' + role, parent, FONTS[0], TEXT, label='', pad=(0, 2, 0, 2), h='Left'))
+            sized_button(w, 'Btn_DgOwnClear_' + role, parent, 'Txt_DgOwnClear_' + role, 'Clear', 52, 24, pad=(0, 2, 0, 2), h='Left', v='Center')
+            _collapse(_find(w, 'Btn_DgOwnClear_' + role))
+            built = True
+        if built:
+            for n in after:
+                uew.move_last(parent, w, n)
 
 
 def wrap_left(w):
