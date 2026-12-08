@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fixed: the empty-box self-heal no longer rewrites an empty value onto an empty box (not tested in the game yet).** The live log named the box: `Edt_RlMRadius` is empty by default, and the heal "restored" that empty text on every poll, closing the read gate each time. The heal now skips boxes whose previous value is empty, so the Miners checkboxes (Danger "Avoid dangerous sectors", fuel boxes) are read again.
+
 - **Fixed: the Miners page never read its checkboxes (Danger "Avoid dangerous sectors", fuel boxes) while a mining edit box read empty (not tested in the game yet).** The self-heal that puts the previous value back into an empty edit box ran on every poll, and each rewrite closes the window read gate for 0.6 s, so the gate never opened and no checkbox change was seen. The rewrite now runs at most once per 2 s per box and logs `edit box reads empty, restoring <name>` the first time, so the box that reads empty is named in the log.
 
 - **Changed: the `danger poll starved` log line now also names who last closed the read gate (`lastHold=<file:line> <- <caller>` and `holds=<count>`; diagnostics only, no behaviour change; not tested in the game yet).** Used to find what keeps the Miners page from reading its checkboxes.
