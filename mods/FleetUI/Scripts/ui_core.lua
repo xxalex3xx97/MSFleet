@@ -6,7 +6,7 @@ local PAL = {}                                                   -- name -> "#RR
 local IDX = {}                                                   -- page name -> find(name)
 local BOUND = setmetatable({}, { __mode = "k" })                 -- widget -> click bound once
 local HANDLER = setmetatable({}, { __mode = "k" })               -- widget -> latest click fn
-local WALK_NODES = 6000
+local WALK_NODES = 24000                                        -- 4x the whole-window size, hard cap
 local FAILS = {}                                                     -- selector name -> modal failure count, or "off" after 2
 local KB = setmetatable({}, { __mode = "k" })    -- sub-window widgets: click bound once, NOT cleared by C.reset
 local KH = setmetatable({}, { __mode = "k" })
@@ -194,27 +194,42 @@ function C.list(sp)
     bind = sp.bindFn }
 end
 
--- index(page): one bounded walk of the page subtree, cached until C.reset(). Returns find(name) (page-local only)
-function C.index(page)
+-- index(page[, want]): one bounded BREADTH-first walk of the page subtree (shallow widgets are never starved by a deep branch), cached until C.reset().
+-- want = optional list of names the page must contain: the walk stops as soon as all are found. Returns find(name) (page-local only)
+function C.index(page, want)
   if IDX[page] then return IDX[page] end
-  local map, nodes = {}, 0
-  local function rec(o, d)
-    if nodes >= WALK_NODES or d > 48 or not api.ok(o) then return end
-    nodes = nodes + 1
-    local s, n = pcall(function() return o:GetFName():ToString() end)
-    if s and n and map[n] == nil then map[n] = o end
-    local s2, c = pcall(function() return o:GetChildrenCount() end)
-    if s2 and type(c) == "number" and c > 0 then
-      for i = 0, c - 1 do
-        local s3, ch = pcall(function() return o:GetChildAt(i) end)
-        if s3 then rec(ch, d + 1) end
+  local map, nodes, left = {}, 0, want and #want or -1
+  local need = {}
+  for _, n in ipairs(want or {}) do need[n] = true end
+  local q, qh = { { api.w(page), 0 } }, 1
+  while q[qh] and nodes < WALK_NODES and left ~= 0 do
+    local o, d = q[qh][1], q[qh][2]
+    q[qh] = false; qh = qh + 1
+    if d <= 48 and api.ok(o) then
+      nodes = nodes + 1
+      local s, n = pcall(function() return o:GetFName():ToString() end)
+      if s and n and map[n] == nil then
+        map[n] = o
+        if need[n] then need[n] = nil; left = left - 1 end
       end
-    else
-      local s4, ct = pcall(function() return o:GetContent() end)
-      if s4 then rec(ct, d + 1) end
+      local s2, c = pcall(function() return o:GetChildrenCount() end)
+      if s2 and type(c) == "number" and c > 0 then
+        for i = 0, c - 1 do
+          local s3, ch = pcall(function() return o:GetChildAt(i) end)
+          if s3 then q[#q + 1] = { ch, d + 1 } end
+        end
+      else
+        local s4, ct = pcall(function() return o:GetContent() end)
+        if s4 then q[#q + 1] = { ct, d + 1 } end
+      end
     end
   end
-  rec(api.w(page), 0)  -- ponytail: page-local walk (names repeat across pages); capped, once per window
+  if nodes >= WALK_NODES and left ~= 0 then   -- cap hit with wanted names still missing (or no want list): one line per page
+    local miss = {}
+    for n in pairs(need) do miss[#miss + 1] = n end
+    table.sort(miss)
+    print(string.format("[FleetUI] walk: %s %d nodes (CAP HIT) missing %s\n", tostring(page), nodes, #miss > 0 and table.concat(miss, ",") or "-"))
+  end
   local function find(name) return map[name] end
   IDX[page] = find
   return find

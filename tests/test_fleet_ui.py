@@ -2068,7 +2068,7 @@ def check_r4_sector_modal():
     mn, modal_n = re.search(r"^local MN = (\d+)", w, re.M), re.search(r"^MODAL_N = (\d+)", py, re.M)
     if not mn or not modal_n or mn.group(1) != modal_n.group(1): pr.append("MN != MODAL_N")
     if "local WALK_NODES, WALK_DEPTH = 6000, 48" not in w: pr.append("fleet_win WALK_NODES must be 6000")
-    if "local WALK_NODES = 6000" not in core: pr.append("ui_core per-page cap stays 6000")
+    if "local WALK_NODES = 24000" not in core: pr.append("ui_core per-page cap is 24000 (BFS index, danger fix)")
     if '(m.id ~= nil and o.id == m.id) and 4 or 1)' not in w: pr.append("Bdr_SecCur_ must be 4 or 1, never 0")
     for m in re.finditer(r'setVis\(w\("(Opt_Sec_|Bdr_SecCur_)" \.\. i\), ([^\n]*)\)', w):
         if m.group(1) == "Bdr_SecCur_" and m.group(2).strip().endswith("0"): pr.append("Bdr_SecCur_ set to vis 0")

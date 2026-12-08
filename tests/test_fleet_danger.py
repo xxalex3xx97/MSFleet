@@ -174,6 +174,41 @@ DU.paint(find, "Haul")
 eq(vis["Btn_DgOwnClear_Haul"], 1, "line + Clear hidden after clear (N==0)")
 local sw = io.open(SRC .. "ship_win.lua", "rb"); local swsrc = sw:read("*a"); sw:close()
 eq(swsrc:find('f.label .. " (own setting)"', 1, true) ~= nil and swsrc:find('f.key == "combat.dg_avoid"', 1, true) ~= nil, true, "ship window marks combat.dg_avoid label '(own setting)'")
+-- poll: unticked box reaches the store; unreadable box logs once per role
+UIs.read_check = function(f, nm) return false end
+eq(DU.poll(find, "Miner"), 1, "poll: box OFF -> 1 change"); eq(C.read().miner, 0, "poll: store miner == 0")
+eq(DU.poll(find, "Miner"), 0, "poll: second read no change")
+local logs, rp = {}, print
+print = function(m) logs[#logs + 1] = m end
+UIs.read_check = function() return nil end
+local DU2 = dofile(SRC .. "danger_ui.lua")({ UI = UIs, SRC = SRC, getS = function() return S0 end, M = { repaint = function() end }, reading = function() return true end })
+DU2.poll(find, "Miner"); DU2.poll(find, "Miner"); DU2.poll(find, "Haul")
+print = rp
+eq(#logs, 2, "unreadable: one log line per role"); eq((logs[1] or ""):find("danger check unreadable Miner", 1, true) ~= nil, true, "unreadable log text")
+-- ui_core walk: breadth-first, wanted widget at depth 1 beside a huge first subtree is still found
+local function node(name, kids) return { name = name, kids = kids or {} } end
+local big = node("Big", {})
+local function fill(nd, cnt, d) for i = 1, cnt do local c = node("n" .. d .. "_" .. i); nd.kids[i] = c end end
+fill(big, 300, 1); for _, c in ipairs(big.kids) do fill(c, 100, 2) end   -- 30301 nodes under Big
+local root = node("Root", { big, node("Chk_DgAvoid_Miner") })
+local mk = function(nd) return setmetatable({}, { __index = function(_, k)
+  if k == "GetFName" then return function() return { ToString = function() return nd.name end } end end
+  if k == "GetChildrenCount" then return function() return #nd.kids end end
+  if k == "GetChildAt" then return function(_, i) return nd.kids[i + 1] and nd.wrap(nd.kids[i + 1]) end end end }) end
+local cache = {}
+local function wrap(nd) if not cache[nd] then nd.wrap = wrap; cache[nd] = mk(nd) end return cache[nd] end
+local UC2 = dofile(SRC .. "ui_core.lua")
+UC2.init({ w = function() return wrap(root) end, ok = function(o) return o ~= nil end, reading = function() return true end })
+local lg = {}
+print = function(m) lg[#lg + 1] = m end
+local fnd = UC2.index("Page", { "Chk_DgAvoid_Miner" })
+print = rp
+eq(fnd("Chk_DgAvoid_Miner") ~= nil, true, "walk: wanted widget beside a 30k subtree is found"); eq(#lg, 0, "walk: found early, no cap line")
+UC2.reset()
+print = function(m) lg[#lg + 1] = m end
+UC2.index("Page", { "Nope" })
+print = rp
+eq(#lg, 1, "walk: cap hit logs one line"); eq((lg[1] or ""):find("CAP HIT) missing Nope", 1, true) ~= nil, true, "walk: cap line names the missing widget")
 print("info danger checks " .. n .. ", failed " .. fails)
 '''
 

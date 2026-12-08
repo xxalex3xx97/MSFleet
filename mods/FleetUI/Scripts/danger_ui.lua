@@ -6,12 +6,14 @@ return function(X)
   local S = setmetatable({}, { __index = function(_, k) return X.getS()[k] end, __newindex = function(_, k, v) X.getS()[k] = v end })
   local DG = dofile(X.SRC .. "danger_cfg.lua")
   local D = {}
+  local NIL = {}
   local FLAG = { Miner = "miner", Haul = "haul", Clean = "clean", Escort = "escort" }
   local SHORT = { [1] = "Low", [2] = "Medium", [3] = "High" }   -- shown on the button (the modal list shows DG.levels text)
 
   local function save(cfg)
     if DG.write(cfg) then return true end
     S.msg = "Could not write userConfig.json"; S.hint = true
+    print("[FleetUI] danger write failed\n")
     return false
   end
 
@@ -45,7 +47,10 @@ return function(X)
   -- checkbox -> flag; returns the number of changes
   function D.poll(find, role)
     local c = UI.read_check(find, "Chk_DgAvoid_" .. role)
-    if c == nil then return 0 end
+    if c == nil then
+      if X.reading and X.reading() and not NIL[role] then NIL[role] = true; print("[FleetUI] danger check unreadable " .. role .. "\n") end   -- once per role, only while reads are open
+      return 0
+    end
     local cfg = DG.read()
     if c == (cfg[FLAG[role]] == 1) then return 0 end
     cfg[FLAG[role]] = c and 1 or 0
