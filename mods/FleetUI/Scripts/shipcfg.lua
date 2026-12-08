@@ -1,10 +1,10 @@
--- FleetShips.json codec + storage (per-ship settings). Plain module (no UE calls), model of mods/MSFleet/mb_shipcfg.hpp: same strict schema.
+-- Per-ship settings codec + storage (userConfig.json "ships"; was FleetShips.json) (per-ship settings). Plain module (no UE calls), model of mods/MSFleet/mb_shipcfg.hpp: same strict schema.
 -- doc = { global = {key=scalar}, role = {name={key=scalar}}, group = {...}, ship = {["<id>"]={...}} }. Scalars: number, string, boolean. Absent = inherit.
--- Lua is the only writer; the engine reads on mtime change. Any decode problem = nil/empty doc = everything inherits.
+-- Stored in userConfig.json section "ships"; the engine reads it from the same store. Any decode problem = nil/empty doc = everything inherits.
 local M = {}
 local SRC = debug.getinfo(1, "S").source:match("^@(.*[/\\])")
 M.DATA = SRC and (SRC .. "../../MSFleet/dlls/") or "ue4ss/Mods/MSFleet/dlls/"   -- same derivation as mine_cfg.lua
-M.FILE = M.DATA .. "FleetShips.json"
+-- (FleetShips.json is gone: section "ships" of userConfig.json)
 M.PAGES = { "fuel", "move", "dock", "combat", "role", "gen" }
 M.MAXBYTES = 1048576
 local LAYERS = { "role", "group", "ship" }
@@ -118,47 +118,26 @@ function M.encode(doc)
   return "{" .. table.concat(parts, ",") .. "}\n"
 end
 
-local function slurp(p) local f = io.open(p, "rb"); if not f then return nil end local d = f:read("*a"); f:close(); return d end
-local function put(path, s)
-  local fh = io.open(path, "wb")
-  if not fh then return false end
-  local ok = fh:write(s)
-  fh:close()
-  return ok ~= nil
-end
+-- storage = userConfig.json section "ships" (N kind, same doc shape as the old FleetShips.json; atomic write + corrupt-file copy are the store's job, uc_store.lua).
+-- The current save's section replaces the global one as a whole: a write copies the effective doc into the save's override.
+local UCS = dofile(SRC .. "uc_store.lua")
 
--- read: doc, "ok" | "missing" | "corrupt". Missing/corrupt main file falls back to <file>.bak (left by a crash mid-write).
-local corrupt = false
+-- read: doc, "ok" | "missing" | "corrupt" (section present but fails the strict decode = everything inherits)
 function M.read()
-  local s = slurp(M.FILE)
-  local d = s and M.decode(s)
-  if d then corrupt = false; return d, "ok" end
-  local b = slurp(M.FILE .. ".bak")
-  local bd = b and M.decode(b)
-  if bd then corrupt = false; return bd, "ok" end
-  if s == nil then corrupt = false; return M.empty(), "missing" end
-  corrupt = true
+  local sec = UCS.get().section("ships")
+  if sec == nil then return M.empty(), "missing" end
+  local d = M.decode(UCS.json().encode(sec))
+  if d then return d, "ok" end
   return M.empty(), "corrupt"
 end
 
--- write: tmp (verified) -> bak -> remove -> rename, same as mine_cfg.lua M.write. First write after a corrupt read keeps the bad file as .corrupt.
+-- write: false = too big / not encodable / store not ready, read-only or write failed
 function M.write(doc)
   local s = M.encode(doc)
   if not s or #s > M.MAXBYTES then return false end
-  local F, tmp, bak = M.FILE, M.FILE .. ".tmp", M.FILE .. ".bak"
-  local function fail() os.remove(tmp); os.remove(bak); return false end
-  if not put(tmp, s) or slurp(tmp) ~= s then return fail() end
-  local old = slurp(F)
-  if old == nil and os.rename(F, F) then return fail() end
-  if corrupt and old ~= nil then put(F .. ".corrupt", old); corrupt = false end
-  if old ~= nil and (not put(bak, old) or slurp(bak) ~= old) then return fail() end
-  if old ~= nil and not os.remove(F) then return fail() end
-  if os.rename(tmp, F) then os.remove(bak); return true end
-  if put(F, s) then os.remove(tmp); os.remove(bak); return true end
-  if old ~= nil then put(F, old) end
-  os.remove(tmp)
-  if old ~= nil and slurp(F) == old then os.remove(bak) end
-  return false
+  local v = UCS.json().decode(s)
+  if not v then return false end
+  return UCS.get().set_section("ships", v, "world")
 end
 
 -- helpers. scope = "global" (name ignored) | "role" | "group" | "ship" (name = role/group name or ship id).

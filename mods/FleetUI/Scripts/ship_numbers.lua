@@ -3,6 +3,7 @@
 -- map[id] = { n, base } kept forever (FleetNames.txt 'id|n|base'). Name must equal base..' '..n to count as numbered; any other name is the user's and is never touched.
 -- ponytail: a failed rename keeps its entry, so that ship stays bare until the user renames it; add a retry when that bites.
 local SRC = debug.getinfo(1, "S").source:match("^@(.*[/\\])") or ""
+local UCS = dofile(SRC .. "uc_store.lua")   -- userConfig.json (section names)
 local N = { DATA = SRC .. "../../MSFleet/dlls/", map = {}, loaded = false, at = -1e9, PERIOD = 1, MAX = 3 }
 
 local function trim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
@@ -59,13 +60,9 @@ end
 function N.load()
   N.loaded = true
   N.map = {}
-  local fh = io.open(N.DATA .. "FleetNames.txt", "r")
-  if fh then
-    for line in fh:lines() do
-      local id, n, b = line:gsub("\r$", ""):match("^(%d+)|(%d+)|(.+)$")
-      if id then N.map[id] = { n = tonumber(n), base = b } end
-    end
-    fh:close()
+  for line in UCS.read_text("FleetNames.txt"):gmatch("[^\n]+") do   -- section names of userConfig.json
+    local id, n, b = line:gsub("\r$", ""):match("^(%d+)|(%d+)|(.+)$")
+    if id then N.map[id] = { n = tonumber(n), base = b } end
   end
 end
 
@@ -76,12 +73,7 @@ function N.save()
   table.sort(ids, function(a, b) return tonumber(a) < tonumber(b) end)
   local rows = {}
   for _, id in ipairs(ids) do rows[#rows + 1] = id .. "|" .. N.map[id].n .. "|" .. N.map[id].base .. "\n" end
-  local text, path = table.concat(rows), N.DATA .. "FleetNames.txt"
-  return (pcall(function()
-    local fh = assert(io.open(path .. ".tmp", "w")); fh:write(text); fh:close()
-    local sw = pcall(function() os.remove(path); assert(os.rename(path .. ".tmp", path)) end)
-    if not sw then local f2 = assert(io.open(path, "w")); f2:write(text); f2:close(); pcall(os.remove, path .. ".tmp") end
-  end))
+  return UCS.write_text("FleetNames.txt", table.concat(rows)) == true
 end
 
 -- ships: UI ship rows { id, name }. R = renamer. Unnamed (empty / id-only) rows are never judged.

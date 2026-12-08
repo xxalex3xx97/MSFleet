@@ -3,12 +3,9 @@
 local M = {}
 local SRC = debug.getinfo(1, "S").source:match("^@(.*[/\\])")
 M.DATA = SRC and (SRC .. "../../MSFleet/dlls/") or "ue4ss/Mods/MSFleet/dlls/"   -- same derivation as fleet_stubs.lua
-M.INI = M.DATA .. "FleetSettings.ini"   -- Fleet's own settings file (was MiningBench.ini: that name belongs to the standalone mod; mb_config.hpp copies the old file once)
-do   -- load probe (always on): shows which file Fleet reads and whether it can be opened
-  local ok, fh = pcall(io.open, M.INI, "rb"); local rd = ok and fh ~= nil
-  if rd then fh:close() end
-  print("[FleetUI] FleetSettings path=" .. M.INI .. " readable=" .. tostring(rd))
-end
+-- storage = userConfig.json (uc_store.lua): sections ini (top-level keys), iniShips ([ship.<id>] sections). The INI text the parsers below read is built by UC.ini_text(default INI).
+-- A write goes to the CURRENT SAVE's override (only the keys / ship sections that changed).
+local UCS = dofile(SRC .. "uc_store.lua")
 M.MAXROWS = 40   -- cap of (ore,dock) rows in the lists
 M.PAGE_N = 10    -- dock slots per page on the General card (= DOCK_N in add_role_pages.py, Bdr_RlMDockBg_1..10; each slot = fixed 52 px, 10 x 52 = panel height 520)
 
@@ -142,44 +139,30 @@ function M.split_text(s)
 end
 function M.join(lines, eol) return #lines > 0 and (table.concat(lines, eol) .. eol) or "" end
 function M.read()
-  local fh = io.open(M.INI, "rb")
-  if not fh then return {}, "\r\n" end
-  local s = fh:read("*a") or ""
-  fh:close()
-  return M.split_text(s)
+  return M.split_text(UCS.get().ini_text(UCS.DEFAULT_INI))
 end
-local function put(path, s)
-  local fh = io.open(path, "wb")
-  if not fh then return false end
-  local ok = fh:write(s)
-  fh:close()
-  return ok ~= nil
-end
--- Replace sequence: new content to <ini>.tmp (verified by re-reading); the current target bytes are copied to <ini>.bak; then the target is
--- removed and the .tmp renamed over it. Rename fails -> direct write; that fails too -> the target is restored from the .bak and false is
--- returned. If the .bak copy or the remove fails nothing was changed. Success deletes .tmp and .bak. (A crash between remove and rename
--- leaves the .bak next to the missing target.)
-function M.write(lines, eol)
-  local s, tmp, bak = M.join(lines, eol), M.INI .. ".tmp", M.INI .. ".bak"
-  local function slurp(p) local f = io.open(p, "rb"); if not f then return nil end local d = f:read("*a"); f:close(); return d end
-  local function report(ok, why)   -- one line per write call (always on)
-    if ok then print("[FleetUI] FleetSettings write ok path=" .. M.INI .. " bytes=" .. #s)
-    else print("[FleetUI] FleetSettings write failed at " .. why .. " path=" .. M.INI) end
-    return ok
+local function ships_of(lines)   -- id -> key/value table of every [ship.<id>] section
+  local out = {}
+  for _, l in ipairs(lines) do
+    local id = (l:match("^%s*%[(.-)%]%s*$") or ""):match("^ship%.(.+)$")
+    if id and not out[id] then out[id] = M.get(lines, "ship." .. id) end
   end
-  local function fail(why) os.remove(tmp); os.remove(bak); return report(false, why) end
-  if not put(tmp, s) or slurp(tmp) ~= s then return fail("tmp write/verify") end
-  local old = slurp(M.INI)
-  if old == nil and os.rename(M.INI, M.INI) then return fail("target unreadable") end   -- exists but unreadable (directory, locked): leave it alone
-  if old ~= nil and (not put(bak, old) or slurp(bak) ~= old) then return fail("bak copy") end
-  if old ~= nil and not os.remove(M.INI) then return fail("remove target") end
-  if os.rename(tmp, M.INI) then os.remove(bak); return report(true) end
-  print("[FleetUI] STEP FleetSettings.ini rename failed, writing directly\n")
-  if put(M.INI, s) then os.remove(tmp); os.remove(bak); return report(true) end
-  if old ~= nil then put(M.INI, old) end   -- total failure: put the original back (the .bak stays if even that fails)
-  os.remove(tmp)
-  if old ~= nil and slurp(M.INI) == old then os.remove(bak) end
-  return report(false, "direct write (restore tried)")
+  return out
+end
+-- lines (the edited text from M.read) -> store: changed top-level keys one by one, the ship sections as a whole when any differs. false = not ready / read-only / write failed
+function M.write(lines, eol)
+  local UC, J = UCS.get(), UCS.json()
+  local cur = M.split_text(UC.ini_text(UCS.DEFAULT_INI))
+  local ct, nt = M.get(cur, nil), M.get(lines, nil)
+  for _, k in ipairs(M.keys(nt)) do
+    if ct[k] ~= nt[k] and not UC.set("ini", k, nt[k], "world") then print("[FleetUI] userConfig ini write failed at key " .. k); return false end
+  end
+  for _, k in ipairs(M.keys(ct)) do
+    if nt[k] == nil and not UC.clear("ini", k, "world") then return false end
+  end
+  local cs, ns = ships_of(cur), ships_of(lines)
+  if J.encode(cs) ~= J.encode(ns) and not UC.set_section("iniShips", ns, "world") then print("[FleetUI] userConfig iniShips write failed"); return false end
+  return true
 end
 
 -- section-aware INI: section nil = top level, else "ship.<id>"

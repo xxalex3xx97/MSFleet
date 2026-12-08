@@ -4,6 +4,7 @@
 -- No game names here: renames go through renamer.lua (MSCore).
 local SRC = debug.getinfo(1, "S").source:match("^@(.*[/\\])") or ""
 local MC = dofile(SRC .. "mine_cfg.lua")
+local UCS = dofile(SRC .. "uc_store.lua")   -- userConfig.json (tags, roleTags)
 local T = { DATA = SRC .. "../../MSFleet/dlls/", own = {}, rown = {}, last = {}, pool = {}, gone = {}, nfile = 0, loaded = false, at = -1e9, PERIOD = 1, MAX = 3, GONE_MAX = 5 }
 
 local KEYS, BY_LABEL = {}, {}
@@ -72,15 +73,8 @@ end
 function T.load()
   T.loaded = true
   local J = dofile(SRC .. "rows_json.lua")
-  local rows = J.load_state(T.DATA, "FleetTags", function(text)
-    local o = {}
-    for line in text:gmatch("[^\n]+") do
-      local id, k = line:gsub("\r$", ""):match("^(%d+)|(%a+)$")
-      if id then o[#o + 1] = { id = tonumber(id), ore = k } end
-    end
-    return o
-  end)
-  for _, r in ipairs(rows) do
+  local rows = UCS.get().section("tags")   -- R section: array of { id, ore } (userConfig.json; the importer converts the legacy FleetTags file)
+  for _, r in ipairs(type(rows) == "table" and rows or {}) do
     if type(r.id) == "number" and KEYS[r.ore] then T.own[string.format("%d", r.id)] = r.ore end
   end
   local n = 0
@@ -109,23 +103,19 @@ function T.save(force)
     return false
   end
   table.sort(ids, function(a, b) return tonumber(a) < tonumber(b) end)
-  local J = dofile(SRC .. "rows_json.lua")
   local rows = {}
   for _, id in ipairs(ids) do rows[#rows + 1] = { id = tonumber(id), ore = T.own[id] } end
-  local ok = pcall(J.write_file, T.DATA .. "FleetTags.json", J.encode(rows))
+  local ok = UCS.get().set_section("tags", UCS.json().array(rows), "world")
   if ok then T.nfile = #ids end
   return ok
 end
 
 -- FleetRoleTags.txt '<id>|<ROLETAG>': which role tag Fleet wrote (display-only; lets us strip it later)
 function T.rload()
-  local fh = io.open(T.DATA .. "FleetRoleTags.txt", "r")
-  if not fh then return end
-  for line in fh:lines() do
+  for line in UCS.read_text("FleetRoleTags.txt"):gmatch("[^\n]+") do
     local id, t = line:gsub("\r$", ""):match("^(%d+)|(%u+)$")
     if id then T.rown[id] = t end
   end
-  fh:close()
 end
 function T.rsave()
   local ids = {}
@@ -133,12 +123,7 @@ function T.rsave()
   table.sort(ids, function(a, b) return tonumber(a) < tonumber(b) end)
   local rows = {}
   for _, id in ipairs(ids) do rows[#rows + 1] = id .. "|" .. T.rown[id] .. "\n" end
-  local text, path = table.concat(rows), T.DATA .. "FleetRoleTags.txt"
-  return pcall(function()
-    local fh = assert(io.open(path .. ".tmp", "w")); fh:write(text); fh:close()
-    local sw = pcall(function() os.remove(path); assert(os.rename(path .. ".tmp", path)) end)
-    if not sw then local f2 = assert(io.open(path, "w")); f2:write(text); f2:close(); pcall(os.remove, path .. ".tmp") end
-  end)
+  return UCS.write_text("FleetRoleTags.txt", table.concat(rows))   -- section roleTags (true/false)
 end
 
 -- ships: UI ship rows { id, name, role, assign = { ore } }. R = renamer. Throttled (PERIOD s); at most MAX renames queued per run.

@@ -172,12 +172,12 @@ return function(X)
       local nm = untag(s.name)
       if id == "jolly" then
         doc.ship[sid]["mine.jolly"] = true
-        if not UI.SC.write(doc) then return say("Could not write FleetShips.json") end
+        if not UI.SC.write(doc) then return say("Could not write userConfig.json") end
         pinsNow()[sid] = nil
         S.mnMsg = nm .. " (#" .. sid .. "): Jolly, goes where it is needed most after each trip"
       else
         doc.ship[sid]["mine.jolly"] = nil
-        if not UI.SC.write(doc) then return say("Could not write FleetShips.json") end
+        if not UI.SC.write(doc) then return say("Could not write userConfig.json") end
         if id == "auto" then pinsNow()[sid] = nil; S.mnMsg = "Pin removed"
         else setPin(sid, tostring(id), false); S.mnMsg = moveText(s.id, from, tostring(id)) end
         if wasJolly then S.mnMsg = S.mnMsg .. " (Jolly off)" end
@@ -202,7 +202,7 @@ return function(X)
         doc.ship[sid]["mine.docks"] = tostring(id)
         msg = nm .. " (#" .. sid .. "): manual dock " .. (c.dnames[tostring(id)] or ("Dock " .. tostring(id)))
       end
-      if not UI.SC.write(doc) then return say("Could not write FleetShips.json") end
+      if not UI.SC.write(doc) then return say("Could not write userConfig.json") end
       if effMode(key) ~= MODE_MANUAL then msg = msg .. " (set the ore to Manual to use it)" end
       say(msg)
     end }

@@ -1,11 +1,10 @@
 -- Sector danger config + SectorDanger.txt rows for the Fleet window.
 -- Plain module (no UE calls) so tests/test_fleet_danger.py can run it under lua.exe.
--- FleetDanger.txt (Lua-written prefs): key=value lines. Missing file/key = defaults.
+-- Prefs: userConfig.json section "danger" (keys level miner haul clean escort; uc_store.lua). Missing key = defaults. The engine re-reads the same section every 2 s.
 -- SectorDanger.txt (engine): id|name|count|level|age_s per sector.
 local M = {}
 local SRC = debug.getinfo(1, "S").source:match("^@(.*[/\\])")
 M.DATA = SRC and (SRC .. "../../MSFleet/dlls/") or "ue4ss/Mods/MSFleet/dlls/"   -- same derivation as mine_cfg.lua
-M.FILE = M.DATA .. "FleetDanger.txt"
 M.ROWS_FILE = M.DATA .. "SectorDanger.txt"
 
 M.DEF = { level = 2, miner = 1, haul = 1, clean = 1, escort = 1 }
@@ -44,21 +43,21 @@ function M.serialize(t)
   return table.concat(s, "\n") .. "\n"
 end
 
+local function UC() return dofile(SRC .. "uc_store.lua").get() end
 function M.read()
-  local fh = io.open(M.FILE, "rb")
-  if not fh then return copy(M.DEF) end
-  local s = fh:read("*a") or ""
-  fh:close()
-  return M.parse(s)
+  local uc, lines = UC(), {}
+  for _, k in ipairs(M.KEYS) do local v = uc.get("danger", k, nil); if v ~= nil then lines[#lines + 1] = k .. "=" .. v end end
+  return M.parse(table.concat(lines, "\n"))
 end
 
--- returns true on success, false on any write failure
+-- true on success, false on any write failure (store not ready / read-only / write failed). Only keys that differ from the current value are written, to the CURRENT SAVE's override.
 function M.write(t)
-  local fh = io.open(M.FILE, "wb")
-  if not fh then return false end
-  local ok = fh:write(M.serialize(t))
-  fh:close()
-  return ok ~= nil
+  local uc, cur = UC(), M.read()
+  for _, k in ipairs(M.KEYS) do
+    local v = t[k] == nil and M.DEF[k] or t[k]
+    if v ~= cur[k] and not uc.set("danger", k, v, "world") then return false end
+  end
+  return true
 end
 
 local function trim(s) return ((s or ""):match("^%s*(.-)%s*$")) end

@@ -66,6 +66,10 @@ Ore tags: `[NICKEL]`, `[TITANIUM]`, `[WATERICE]` and the other ores listed on th
 
 **Ships never hold a dock that is not a `[PARKING]` dock.** Idle ships undock, then park at a parking dock or float. Tag at least one dock `[PARKING]` if you want them to park.
 
+## Settings file
+
+All settings you change in the Fleet window are kept in one file, `Mods\MSFleet\userConfig.json` (next to `config.json`): a global layer plus, per save, only the values you changed for that save. A change in the window applies to the save you are playing; a save without its own value uses the global one. The text size is global. On the first start the old settings files are imported, backed up to `Mods\MSFleet\backup\<date>\` and removed (done by the C++ side). Not verified in the game yet.
+
 ## Troubleshooting
 
 - The log is `Binaries\Win64\ue4ss\UE4SS.log`. The Log button next to each ship shows what it is doing and why it stopped.
