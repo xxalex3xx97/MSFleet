@@ -410,13 +410,14 @@ ship tick: if JumpAnimProgress &gt; 0: JumpAnimProgress++; UpdateJumpChargeProgr
 <ul>
 <li><b>Fuels / ores</b> are item ids shared by INI, item objects and Lua UI (<code>docks.txt</code>/<code>items.txt</code>); cargo capacity unknown (probe idea only).</li>
 <li><b>Flee on damage</b> (<code>flee_now</code>): hull value drop (350&rarr;320 seen; 206&rarr;202 triggers) halts the ship and goes home; idle ships check hull in step 0 after <code>MINE_FLEE_GRACE_S</code>; skipped when the player flies the ship (<code>player_flies</code>: <code>PilotID == controller id</code>, partly <span class="badge u">UNVERIFIED</span>). <code>IsShipInCombat()</code> and <code>TargettedBy</code> give early warning; shields are 0 on these ships. HALT happens at trip end (after unload).</li>
-<li><b>Belt choice</b> (<code>belt_target</code>): same system only, ore must exist in the sector, score = squared chunk distance; current sector and an explicit sector id win; AUTO is the default.</li>
+<li><b>Belt choice</b> (<code>belt_target</code>): same system only; a candidate sector needs at least one live registry rock of the ore within the mine radius of the sector centre (<code>belt_cand_ok</code>). The static ore list decides only while the registry is not usable (<code>reg_ore_count</code> returns -1). Score = squared chunk distance; current sector and an explicit sector id win; AUTO is the default. Each candidate logs a <code>SEARCH</code> line (<code>belt_search_log</code>).</li>
+<li><b>Warp refuel trigger</b> (<code>auto_rule</code>): compares warp fuel on board = drive stock (<code>GetAvailableJumpFuel</code>) + warp fuel in cargo (<code>warp_fuel_total_pick</code> via <code>warp_drive</code>). <code>ship_fuel_total(ship, i)</code> is the one reader of fuel on board: every fuel decision calls it (H/D = cargo, warp = drive + cargo).</li>
 </ul>
 
 <!-- ============ MOD ============ -->
 <h2 id="mod">MiningBenchMod (C++ UE4SS mod)</h2>
 <p>Engine package is Fleet (module <code>mine</code> = the former MiningBenchMod mining loop). Data files and <code>MiningBench.ini</code> live in <code>Mods/MSFleet/dlls</code> (Fleet shares no file with any other mod). The standalone mining mod is detected by module path only (<code>mb_is_standalone_path</code>); while it is online the Mine role is refused. ShipControl owner is <code>fleet</code> (API 5 owner-scoped exports).</p>
-<p><b>Needs ShipControl 0.3.1 (API 4) and MSCore 0.8.15 (API 16, rock registry).</b> Every ship move, the speed guard and the bubble ladder run in ShipControl. Without it, Start and Collect refuse (see <a href="#sc-policy">ShipControl fail-closed policy</a>). The mining side keeps the mining facts: docks, jobs, cargo and the beam hold.</p>
+<p><b>Needs ShipControl 0.3.1 (API 4) and MSCore 0.10.0 or newer (API 16, rock registry; API 34 <code>MSCore_rockreg_count</code> for exact rock counts needs MSCore 0.10.1, older MSCore falls back to nearest_n capped at 64).</b> Every ship move, the speed guard and the bubble ladder run in ShipControl. Without it, Start and Collect refuse (see <a href="#sc-policy">ShipControl fail-closed policy</a>). The mining side keeps the mining facts: docks, jobs, cargo and the beam hold.</p>
 <p>Header-only split, one responsibility per file, each starting with a banner (WHAT / WHY / DEPENDS ON / USED BY / GAME FACTS). No game SDK headers: every field and function is found by reflection name. Include order (dependency order, <code>dllmain.cpp</code>): <code>mb_version, mb_common, mb_wd_logic, mb_pattern, mb_compat, mb_config, mb_ue, mb_mscore, mb_math, mb_docks, mb_docktags, mb_ships, mb_weapons, mb_orders, mb_filters, mb_cmdstate, mb_rocks, mb_registry, mb_shipctl, mb_steer, mb_net, mb_dockjob, mb_pin, mb_warp, mb_warpreal, mb_belt, mb_mining, mb_bubble, mb_chunkhold, mb_devcmd, mb_testcmd, mb_watchdog, mb_compat_run</code>; <code>dllmain.cpp</code> is only the entry point and the tick glue.</p>
 
 <h3 id="files">Source map</h3>
@@ -440,7 +441,7 @@ ship tick: if JumpAnimProgress &gt; 0: JumpAnimProgress++; UpdateJumpChargeProgr
 <tr><td><code>mb_pin.hpp</code></td><td>64</td><td>map pin hook</td></tr>
 <tr><td><code>mb_warp.hpp</code></td><td>499</td><td>instant warp, arrival math, jump cost</td></tr>
 <tr><td><code>mb_warpreal.hpp</code></td><td>359</td><td>real warp (variant e)</td></tr>
-<tr><td><code>mb_belt.hpp</code></td><td>263</td><td>sector read, belt target, <code>Sectors.txt</code></td></tr>
+<tr><td><code>mb_belt.hpp</code></td><td>263</td><td>sector read, belt target, <code>Sectors.json</code></td></tr>
 <tr><td><code>mb_mining.hpp</code></td><td>1102</td><td>the mining loop state machine + status files</td></tr>
 <tr><td><code>mb_bubble.hpp</code></td><td>453</td><td>mining's answers to the ShipControl bubble ladder (<code>sc_host_first_blocker</code>, <code>sc_host_bubble_profile</code>, <code>sc_host_on_bubble</code>, <code>sc_host_near_rock</code>), <code>beam_tick</code> (laser hold), <code>bubble_status</code> / <code>bubble_sim</code> dev commands. Holds no bubble state</td></tr>
 <tr><td><code>mb_chunkhold.hpp</code></td><td>496</td><td>far-chunk streaming</td></tr>
@@ -495,9 +496,11 @@ ship tick: if JumpAnimProgress &gt; 0: JumpAnimProgress++; UpdateJumpChargeProgr
 <tr><th>Function</th><th>Does</th></tr>
 <tr><td><code>sectors_read()</code></td><td>list every SolarSystemSector with system, chunk, half extents, name, ores</td></tr>
 <tr><td><code>belt_target(ship, belt, item, tried, cur, tname, ...)</code></td><td>pick the sector for the needed ore (AUTO / none / id)</td></tr>
-<tr><td><code>belt_fuel_ok(ship, sec, why)</code></td><td>jump cost &le; <code>GetAvailableJumpFuel</code> (drive only)</td></tr>
+<tr><td><code>belt_fuel_ok(ship, sec, why)</code></td><td>round trip need &le; drive (<code>warp_drive</code>: drive stock + cargo); logs <code>FUELCHK</code> with <code>drive=</code> (the total), <code>tank=</code> (the drive stock) and <code>cargo=</code></td></tr>
+<tr><td><code>reg_ore_count(sys, item, p, rad, nearest, capped)</code></td><td>live registry rocks of one ore within <code>rad</code> of p: <code>MSCore_rockreg_count</code> (exact) or <code>reg_nearest_n</code> capped at 64; -1 = registry not usable</td></tr>
+<tr><td><code>belt_search_log(...)</code>, <code>belt_search_log_reset</code>, <code>loaded_rocks(ship, item, rad)</code></td><td><code>SEARCH sector=</code> line per candidate (written on change; reset by <code>search_wipe</code>); loaded rocks around the ship (current sector only)</td></tr>
 <tr><td><code>cur_sector_id</code>, <code>sector_of</code>, <code>ship_pos</code> (property fallback because no <code>GetChunkLocation</code> fn), <code>sec_ores</code>, <code>ore_label</code></td><td>helpers</td></tr>
-<tr><td><code>sectors_file_tick(dt)</code></td><td>writes <code>Sectors.txt</code> every 10 s</td></tr>
+<tr><td><code>sectors_file_tick(dt)</code></td><td>writes <code>Sectors.json</code> every 60 s, only when the text changed; <code>rocks</code> field per sector (see status files)</td></tr>
 </table>
 
 <h4>mb_mining.hpp <small>loop</small></h4>
@@ -509,6 +512,8 @@ ship tick: if JumpAnimProgress &gt; 0: JumpAnimProgress++; UpdateJumpChargeProgr
 <tr><td><code>mine_halt(sid)</code></td><td>hard stop (latches HALT), releases chunk hold, cancels warp</td></tr>
 <tr><td><code>trip_begin / trip_end / go_home / after_undock</code></td><td>dock-trip lifecycle (trip kinds: unload, refuel, ...; <code>force</code> param for button trips)</td></tr>
 <tr><td><code>belt_go(ship, sid, m, cfg, item, mark_cur)</code></td><td>pick a belt and start the real warp</td></tr>
+<tr><td><code>docked_hop(ship, sid, m, cfg, item)</code></td><td>docked miner with no rock: sets <code>m.warp_to</code> (undock, then warp) or waits NR_RETRY_PAUSE_S (60 s)</td></tr>
+<tr><td><code>search_wipe(sid, m, item, rad)</code></td><td>clears the per-ship skips and tried list (every 12 empty checks, about 60 s, and at no-ore); logs <code>SEARCH wipe</code></td></tr>
 <tr><td><code>warp_belt_cmd(sid)</code></td><td>"Warp to belt" button / <code>warp_belt</code> command</td></tr>
 <tr><td><code>rock_in_range / cargo_full / cargo_pct / hold_left</code></td><td>checks</td></tr>
 <tr><td><code>flee_now / player_flies</code></td><td>damage reaction</td></tr>
@@ -615,7 +620,7 @@ ship tick: if JumpAnimProgress &gt; 0: JumpAnimProgress++; UpdateJumpChargeProgr
 <tr><td><code>NetShips.txt</code></td><td>C++ every 1 s</td><td>ships in the dock network: name, holding slot, priority, phase (none|flying|holding|cleared)</td></tr>
 <tr><td><code>MiningOre.txt</code></td><td>C++ on change</td><td><code>count|unix seconds</code> of floating ore (Collect ore button label)</td></tr>
 <tr><td><code>MiningPinned.txt</code></td><td>C++</td><td>last pinned sector id, 0 = none</td></tr>
-<tr><td><code>Sectors.txt</code></td><td>C++ every 10 s</td><td><code>id|name|ores|ore ids|sys,chunk</code> (field 5 for km)</td></tr>
+<tr><td><code>Sectors.json</code></td><td>C++ every 60 s, on change</td><td>one row per sector: <code>id, name, ores, ids, at="sys,chx,chy,chz", rocks</code>. <code>rocks</code>: <code>ITEM_X=count,...</code> (ores with rocks only, exact count when MSCore_rockreg_count resolves), <code>ITEM_X=64+</code> capped fallback, <code>-</code> registry not usable (UI shows "? rocks"), empty = usable, no rocks</td></tr>
 <tr><td><code>docks.txt</code>, <code>items.txt</code>, <code>ships.txt</code></td><td>C++</td><td>pickers for the UI</td></tr>
 <tr><td>dock occupancy</td><td>C++ (<code>dock_occ_write</code>)</td><td>for "Dock [Unload: ship]" role tags</td></tr>
 </table>
@@ -636,9 +641,11 @@ ship tick: if JumpAnimProgress &gt; 0: JumpAnimProgress++; UpdateJumpChargeProgr
 
 <h3 id="logging">Logging</h3>
 <p><code>log_line()</code> (mb_common.hpp) writes a line only when debug is on, or when the lower-cased line contains one of these keep words (substring match, <code>sector </code> and <code>reg </code> keep their trailing space):</p>
-<div class="sig">error, fail, warn, exception, halt, stopped, loaded, mining loop, going to, dock retry, mine weapons, warpsector, sector , fuelchk, fuelwarp, jumpcost, warpcur, warpreal, chunkhold, devstation, sweep, fault, compat, combat, attack, reg , dockdiag</div>
+<div class="sig">error, warpflight, tripwarp, fail, warn, exception, halt, stopped, loaded, mining loop, atk pick, atk idle, going to, dock retry, jump-target cancel, manual-flight, mine weapons, warpsector, sector , search , fuelchk, fuelwarp, jumpcost, warpcur, warpreal, chunkhold, devstation, sweep, fault, compat, combat, attack, reg , escort, lite ship=, atk tick, atk waiting for world, atk world ready, los hold, atk protect, autostart, undock, stall, pool move, pool plan, registered ship, clean, rockpick, unload give-up, unload pass, refuel done, sos , devclear, atk go , atk arrive , atk clear , atk enemy , atk far_visible, atk approach_lost, atk return_docked, atk warp_end</div>
+<p>Probe lines (<code>probe </code>, <code>dockdiag</code>, <code>warpreal watch</code>) pass only with probes on, or when they hold <code>fail, fault, error, warn, exception</code> or <code>mismatch</code>. <code>FILTERS start</code> and <code>FILTERS already set</code> hold no keep word: they reach <code>UE4SS.log</code> only with debug on.</p>
 <p><b>Gotcha:</b> a line without a keep word is silently dropped unless debug is on. This applies to <code>tlog</code> lines too (prefix <code>test cmd: </code> has no keep word): a success result such as <code>result: ok ...</code> is dropped, <code>result: error: ...</code> is kept. Add the word when adding a log tag. Logs go to <code>UE4SS.log</code>.</p>
 <p><b>Debug switch</b>: <code>debug_on</code> / <code>debug_off</code> (dev commands, mb_devcmd.hpp). Send them through the command file: <code>&lt;epoch ms&gt;|&lt;ship id&gt;|debug_on</code>. The seq must be above the last one (the Lua UI uses <code>os.time()*1000</code>). Runtime only: off after every start.</p>
+<p><b>Miner search</b> (kept): <code>SEARCH sector=&lt;id&gt; '&lt;name&gt;' ore=&lt;item&gt; reg=&lt;n&gt;[+] loaded=&lt;n|-&gt; nearest=&lt;m|-&gt; verdict=&lt;candidate | skip (no live rocks) | skip (no ore in sector list)&gt;</code>, with <code> DISAGREE</code> when reg and loaded differ (one is 0, the other not). <code>reg=n/a</code> = registry not used (static list). <code>+</code> = capped at 64. <code>SEARCH wipe ship=..</code>, <code>SEARCH docked hop ship=.. from=.. to=..</code>. <code>FUELCHK</code> (kept) carries <code>drive=</code> (drive stock + cargo), <code>tank=</code> (drive stock) and <code>cargo=</code>.</p>
 <p><b>Lines to look for</b> (Fleet side; the ShipControl side is under <a href="#sc-logs">ShipControl log lines</a>): <code>SHIPCTL loaded</code>, <code>SHIPCTL load failed</code> (kept). <code>SHIPCTL claim ship=N owner=mining</code>, <code>SHIPCTL claim refused</code>, <code>SHIPCTL release</code>, <code>SHIPCTL speed: using ShipControl</code>, <code>BEAM hold / resume / yield</code>, <code>SHIPBLOCK add / remove</code> (need debug). A refusal shows in the UI and in the result line <code>seq=.. result: error: ShipControl not installed or too old ..</code> (kept).</p>
 
 <!-- ============ SHIPCONTROL ============ -->

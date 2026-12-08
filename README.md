@@ -17,7 +17,7 @@ Interactive guide (click the tabs): **https://xxalex3xx97.github.io/MSFleet/**
 ## Requirements
 
 - Main Sequence (Steam) with UE4SS v4.
-- MSCore 0.10.0 or newer and ShipControl 0.7.1 or newer.
+- MSCore 0.10.0 or newer and ShipControl 0.7.1 or newer. Exact rock counts in the Sector Selector need MSCore 0.10.1.
 
 The MSCore manager installs all of these for you.
 
@@ -45,7 +45,7 @@ The MSCore manager installs all of these for you.
 
 ![Roles](docs/img/roles.svg)
 
-- **Miners** mine rocks, unload at the dock tagged for the ore, refuel when needed. Miners tab: Mining jobs (Nickel, Silica, Titanium, with **Rebalance**), Operation (Radius, Mining distance), Warp management (Sector Selector, Warp range).
+- **Miners** mine rocks, unload at the dock tagged for the ore, refuel when needed. Miners tab: Mining jobs (Nickel, Silica, Titanium, with **Rebalance**), Operation (Radius, Mining distance), Warp management (Sector Selector, Warp range). The Sector Selector shows the rocks of the ship's ore in each sector. A miner with no rock in its sector goes to a sector that has rocks; when no sector has its ore it searches again after 60 s.
 - **Haulers** follow a route built from Load item, Unload item, Wait, Refuel and Park steps.
 - **Cleaners** collect floating ore (ships with a tractor).
 - **Escort** ships follow the escorted ship.
@@ -70,6 +70,7 @@ Ore tags: `[NICKEL]`, `[TITANIUM]`, `[WATERICE]` and the other ores listed on th
 
 - The log is `Binaries\Win64\ue4ss\UE4SS.log`. The Log button next to each ship shows what it is doing and why it stopped.
 - To switch the mod off without removing it, set `kill_switch=1` in `Binaries\Win64\ue4ss\Mods\MSFleet\dlls\FleetSettings.ini` (`0` turns it back on).
+- A miner that cannot find rocks writes `SEARCH` lines to `UE4SS.log`: one per sector it checks, with `reg=` (rocks in the rock registry) and `loaded=` (rocks loaded around the ship, current sector only). `DISAGREE` marks a mismatch between the two.
 - Only for bug reports: set `"debug_probes": true` in `Binaries\Win64\ue4ss\Mods\MSFleet\config.json` to turn on extra logging; set it back to `false` afterwards.
 - Compatibility report after a game update: search `COMPAT` in `UE4SS.log`, or open `MiningCompat.txt` in the mod's `logs` folder.
 

@@ -2,11 +2,13 @@
 
 ## 0.10.1 (not released)
 
-- **Miner search with evidence.** A miner with no rock in range never idles on "nothing in range": it searches again (wipes its skips every 60 s, retries every 60 s). Belt hops go only to sectors where the rock registry shows live rocks of the ore. Log lines `SEARCH sector=.. reg=.. loaded=.. nearest=.. verdict=..` per candidate sector (`DISAGREE` when registry and loaded rocks disagree), `SEARCH wipe`, `SEARCH docked hop`. Status when no sector has the ore lists the sectors checked with their rock counts.
-- **Registry sector choice.** A docked miner with no rock in its sector undocks and warps only to a sector with live rocks. Without a usable registry the old static ore list decides.
-- **Miners tab rock counts.** The sector selector shows the rocks of the ship's ore per sector (`N rocks`, `64+` for the capped fallback, `? rocks` while the registry is not ready). Exact counts need MSCore 0.10.1 (API 34, `MSCore_rockreg_count`); older MSCore shows capped counts.
-- **Refuel trips now consider the drive tank.** The warp refuel trigger counts the drive tank (GetAvailableJumpFuel) on top of the cargo, but only after a warp of that ship was seen to drain it (log line `WARPTANK validated`). Until then the trigger counts cargo only, as before. `FUELCHK` lines carry `getter=` and `cargo=`.
-- **Refuel filter follows the fuel amounts.** A changed fuel amount on a refuelling miner re-applies the logistic filter (`FILTERS start` once per change).
+- **Miner search.** A miner with no rock in its sector searches again: its skips are wiped every 60 s and the search retries every 60 s. No sector with the ore no longer halts a miner.
+- **Registry sector choice.** A miner leaves its sector only for a sector with live rocks of its ore, read from the rock registry. Without a usable registry the old static ore list decides. A docked miner with no rock in its sector undocks and warps to such a sector.
+- **Search log lines.** `SEARCH sector=<id> '<name>' ore=<item> reg=<n> loaded=<n|-> nearest=<m|-> verdict=<...>` once per sector considered (again only when it changes), with ` DISAGREE` when registry and loaded rocks differ. Also `SEARCH wipe` and `SEARCH docked hop`.
+- **No-ore status.** When no sector has the ore the status reads `Idle: no ore (rocks: <name> <id> <count>, ...)` and the search runs again after 60 s.
+- **Miners tab rock counts.** In the Sector Selector each ore with rocks in a sector shows its icon with the rock count to the right (up to 9 ores, two lines when more than 5). The ship's ore comes first, in amber; the rest by count. `64+` marks the capped fallback, `?` means the registry is not ready, `no rocks` marks an empty sector. Stations sit on their own line. Needs the updated FleetUI pak; an older pak shows the icons only. Exact counts need MSCore 0.10.1 (API 34, `MSCore_rockreg_count`); older MSCore shows capped counts.
+- **Fuel counts what the ship holds.** The refuel check, the refuel wait and the Miners tab count warp fuel in the warp drive plus warp fuel in cargo, so a full drive no longer sends a ship to refuel. `FUELCHK` lines carry `drive=` (the total), `tank=` (the drive) and `cargo=`.
+- **Refuel filter follows the amounts.** A changed fuel amount on a miner that is refuelling re-applies its filter rows while it is docked.
 
 ## 0.10.0 (2026-12-08)
 
