@@ -62,10 +62,10 @@ eq(byid(o, "1").cols[4], "?", "no danger row -> ?")
 eq(byid(o, "9").risk, -1, "missing row risk -1")
 
 -- stations text
-eq(byid(o, "2225").cols[5], "2 stations: D, E", "2 stations text")
-eq(byid(o, "1").cols[5], "3 stations: A, B +1", "3+ truncation text")
-eq(byid(o, "2").cols[5], "1 station: F", "1 station text")
-eq(byid(o, "9").cols[5], "", "no stations -> empty")
+eq(byid(o, "2225").cols[5], "? rocks | 2 stations: D, E", "2 stations text")
+eq(byid(o, "1").cols[5], "? rocks | 3 stations: A, B +1", "3+ truncation text")
+eq(byid(o, "2").cols[5], "? rocks | 1 station: F", "1 station text")
+eq(byid(o, "9").cols[5], "? rocks", "no stations -> empty")
 
 -- cols layout and km
 eq(byid(o, "1").cols[1] .. "|" .. byid(o, "1").cols[2] .. "|" .. byid(o, "1").cols[3], "Near|1|35 km", "name/id/km cols")

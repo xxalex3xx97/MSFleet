@@ -21,10 +21,10 @@ function M.parse(rows)
       for n in (r[5] or ""):gmatch("[^,]+") do at[#at + 1] = tonumber(n) end
       local ok = #at == 4
       for i = 1, 4 do if at[i] == nil then ok = false end end
-      -- rocks (col 6, optional): "ITEM_X=12,ITEM_Y=64+" (64+ = capped fallback count, exact otherwise); rk_known = field present
+      -- rocks (col 6, optional): "ITEM_X=12,ITEM_Y=64+" (64+ = capped fallback count, exact otherwise); rk_known = field present and not "-" (the C++ side writes "-" while the rock registry is not usable)
       local rocks, rcap = {}, {}
       for k, n, p in (r[6] or ""):gmatch("([^,=]+)=(%d+)(%+?)") do rocks[k] = tonumber(n); rcap[k] = p == "+" end
-      out[#out + 1] = { id = id, name = name, ores = ores, at = ok and at or nil, rocks = rocks, rcap = rcap, rk_known = r[6] ~= nil }
+      out[#out + 1] = { id = id, name = name, ores = ores, at = ok and at or nil, rocks = rocks, rcap = rcap, rk_known = r[6] ~= nil and r[6] ~= "-" }
     end
   end
   table.sort(out, function(a, b)
