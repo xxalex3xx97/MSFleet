@@ -626,7 +626,7 @@ def dg_rows(w):
             built = True
         if not _find(w, 'Txt_DgOwn_' + role):  # own-danger line + Clear button under the danger row (Lua danger_ui.lua sets the text / shows both; Collapsed by default)
             _collapse(_t(w, 'Txt_DgOwn_' + role, parent, FONTS[0], TEXT, label='', pad=(0, 2, 0, 2), h='Left'))
-            sized_button(w, 'Btn_DgOwnClear_' + role, parent, 'Txt_DgOwnClear_' + role, 'Clear', 52, 24, pad=(0, 2, 0, 2), h='Left', v='Center')
+            sized_button(w, 'Btn_DgOwnClear_' + role, parent, 'Txt_DgOwnClear_' + role, 'Clear', 64, 24, pad=(0, 2, 0, 2), h='Left', v='Center')
             _collapse(_find(w, 'Btn_DgOwnClear_' + role))
             built = True
         if built:
