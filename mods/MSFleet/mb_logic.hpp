@@ -663,15 +663,16 @@ namespace
         return same_system ? warp_fuel_need(dist_chunks) <= drive : 2LL * jump_cost <= drive;
     }
 
-    // WHAT: warp fuel a decision uses. The GetAvailableJumpFuel getter when it reads >0, else the ITEM_WarpFuel cargo count (items, -1 unreadable).
-    // WHY: the getter reads the warp drive's own fuel; miners keep the fuel in cargo, so it reads 0 while the cargo holds 300 items.
-    inline long long warp_drive_pick(bool got, long long getter, long long items)
+    // WHAT: warp fuel on board = drive stock (GetAvailableJumpFuel getter, -1 unreadable) + ITEM_WarpFuel in cargo (items, -1 unreadable). -1 only when both are unreadable.
+    // WHY: the drive holds up to 100 and the cargo holds the rest; the getter is the drive stock, not a capacity, and cargo does not include it (FUELCHK 2026-12-08).
+    inline long long warp_fuel_total_pick(bool got, long long getter, long long items)
     {
-        if (got && getter > 0) return getter;
-        return std::max(items, got ? getter : -1LL);
+        const long long g = got ? std::max(getter, 0LL) : -1;
+        if (g < 0 && items < 0) return -1;
+        return std::max(g, 0LL) + std::max(items, 0LL);
     }
 
-    // WHAT: 1 = fuel read proves a warp drive (>0), else -1 unknown. 0 (no drive) is never returned: warp_drive_pick cannot tell a missing drive from an empty one.
+    // WHAT: 1 = fuel read proves a warp drive (>0), else -1 unknown. 0 (no drive) is never returned: warp_fuel_total_pick cannot tell a missing drive from an empty one.
     inline int warp_has_drive_pick(long long drive) { return drive > 0 ? 1 : -1; }
 
     // WHAT: dock trip warps when it is longer than km kilometres. km <= 0 turns the trip warp off; dist_m <= 0 never warps (no divide by zero in the standoff).
@@ -1830,12 +1831,6 @@ namespace
         if (reg >= 0 && loaded >= 0 && ((reg == 0) != (loaded == 0))) s += L" DISAGREE";
         return s;
     }
-    // WHAT: drive-tank validation: true once a Fleet warp left the GetAvailableJumpFuel getter LOWER than before (it drains like a tank). Stays true.
-    // WHY: the getter reads 100 before every warp; the refuel trigger may count it only after a warp proved it drains (user 2026-12-08).
-    inline bool warp_tank_validate(bool validated, long long before, long long after) { return validated || (before >= 0 && after >= 0 && after < before); }
-    // WHAT: fuel the warp refuel trigger uses: cargo, plus the drive-tank getter only when validated and readable. Unreadable cargo (< 0) stays < 0.
-    inline long long warp_trigger_fuel(bool validated, long long cargo, long long getter) { return cargo < 0 || !validated || getter < 0 ? cargo : cargo + getter; }
-
     // WHAT: every rock in range is skipped: a rock exists when the skip list is ignored, but none is found with it. HALT "rocks give no ore".
     inline bool all_rocks_skipped(bool rock_ignoring_skip, bool rock_with_skip) { return rock_ignoring_skip && !rock_with_skip; }
 

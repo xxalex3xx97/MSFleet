@@ -50,7 +50,6 @@ namespace
         call_int(ship, STR("GetAvailableJumpFuel"), f1);
         log_line(std::wstring(STR("FUELWARP real after drive=")) + std::to_wstring(f1) + STR(" before=") + std::to_wstring(g_wr.fuel0) +
                  STR(" consumed=") + (f1 >= 0 && g_wr.fuel0 >= 0 && f1 < g_wr.fuel0 ? STR("yes") : STR("no")));
-        warp_tank_note(g_wr.sid, g_wr.fuel0, f1);
     }
 
     // WHAT: ends the run (budget used up or ship lost): log line, state reset. Only variant e exists now, so there is no next variant.

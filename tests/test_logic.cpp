@@ -369,11 +369,12 @@ static void t_warp_fuel()
     CHECK(!warp_fuel_ok(true, 25.0, 0, 3));
     CHECK(warp_fuel_ok(false, 9999.0, 5, 10));      // other system: 2 * jump_cost <= drive, distance ignored
     CHECK(!warp_fuel_ok(false, 0.0, 5, 9));
-    CHECK(warp_drive_pick(true, 100, 300) == 100);  // getter >0 wins
-    CHECK(warp_drive_pick(true, 0, 300) == 300);    // getter 0 (miner: fuel in cargo) -> cargo count
-    CHECK(warp_drive_pick(false, -1, 300) == 300);  // getter failed -> cargo count
-    CHECK(warp_drive_pick(true, 0, 0) == 0);        // both empty -> 0
-    CHECK(warp_drive_pick(false, -1, -1) == -1);    // both unreadable -> -1
+    CHECK(warp_fuel_total_pick(true, 100, 300) == 400);  // drive stock + cargo
+    CHECK(warp_fuel_total_pick(true, 0, 300) == 300);    // empty drive -> cargo only
+    CHECK(warp_fuel_total_pick(false, -1, 300) == 300);  // getter failed -> cargo only
+    CHECK(warp_fuel_total_pick(true, 0, 0) == 0);        // both empty -> 0
+    CHECK(warp_fuel_total_pick(false, -1, -1) == -1);    // both unreadable -> -1
+    CHECK(warp_fuel_total_pick(true, 100, -1) == 100);   // cargo unreadable -> drive stock
     CHECK(warp_has_drive_pick(100) == 1); CHECK(warp_has_drive_pick(0) == -1); CHECK(warp_has_drive_pick(-1) == -1);   // 0 never returned (ambiguous)
 }
 
@@ -526,10 +527,6 @@ static void t_loop_guards()
         CHECK(search_line(L"X", 1, L"a", 64, 0, 5, L"c", true).find(L"reg=64+") != std::wstring::npos);
         CHECK(search_line(L"X", 1, L"a", 64, 0, 5, L"c").find(L"reg=64 ") != std::wstring::npos);
     }
-    // drive tank: validated only after a warp left the getter lower; the trigger adds it only then
-    CHECK(!warp_tank_validate(false, 100, 100) && !warp_tank_validate(false, 100, 101) && warp_tank_validate(false, 100, 85));
-    CHECK(!warp_tank_validate(false, -1, 85) && !warp_tank_validate(false, 100, -1) && warp_tank_validate(true, 100, 100));
-    CHECK(warp_trigger_fuel(false, 10, 100) == 10 && warp_trigger_fuel(true, 10, 100) == 110 && warp_trigger_fuel(true, 10, -1) == 10 && warp_trigger_fuel(true, -1, 100) == -1);
     CHECK(MINE_DWAIT_MAX_S == 900.0);
     CHECK(!dwait_halt(900.0));
     CHECK(dwait_halt(900.5));

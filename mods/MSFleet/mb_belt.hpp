@@ -115,7 +115,7 @@ namespace
         return s ? s->id : 0;
     }
 
-    // WHAT: round-trip fuel check for a belt sector. Same system: need = 2 * ceil(dist_km / 50) warp fuel items (1 item = 50 km); have = GetAvailableJumpFuel = items in the WarpDrive inventory (max 100). Other system: 2 * GetJumpCost <= drive.
+    // WHAT: round-trip fuel check for a belt sector. Same system: need = 2 * ceil(dist_km / 50) warp fuel items (1 item = 50 km); have = warp fuel on board = drive stock (GetAvailableJumpFuel, max 100) + warp fuel in cargo (warp_drive). Other system: 2 * GetJumpCost <= have.
     bool belt_fuel_ok(UObject* ship, const SecInfo& s, std::wstring& why)
     {
         int32_t cost = 0, drive = 0;
@@ -139,7 +139,7 @@ namespace
         log_line(STR("FUELCHK sector=") + std::to_wstring(s.id) + STR(" rule=") + (same ? STR("km") : STR("jumpcost")) +
                  STR(" dist_km=") + std::to_wstring(static_cast<long long>(km)) + STR(" need=") + std::to_wstring(need) +
                  STR(" drive=") + std::to_wstring(drive) + STR(" jump_cost=") + std::to_wstring(cost) +
-                 STR(" round_trip_ok=") + (ok ? STR("yes") : STR("no")) + STR(" getter=") + std::to_wstring(getter) + STR(" cargo=") + i64w(cargo));
+                 STR(" round_trip_ok=") + (ok ? STR("yes") : STR("no")) + STR(" tank=") + std::to_wstring(getter) + STR(" cargo=") + i64w(cargo));
         if (!ok) why = STR("not enough warp fuel for round trip");
         return ok;
     }

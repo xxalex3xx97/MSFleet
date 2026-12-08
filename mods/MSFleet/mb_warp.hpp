@@ -264,7 +264,6 @@ namespace
         int32_t f1 = -1;   // fuel after the teleport: lower than before = the warp spent fuel
         call_int(ship, STR("GetAvailableJumpFuel"), f1);
         log_line(STR("FUELWARP after drive=") + std::to_wstring(f1) + STR(" before=") + std::to_wstring(w.fuel0) + STR(" consumed=") + (f1 >= 0 && w.fuel0 >= 0 && f1 < w.fuel0 ? STR("yes") : STR("no")));
-        warp_tank_note(w.sid, w.fuel0, f1);
         if (match) return;
         if (w.retried)
         {

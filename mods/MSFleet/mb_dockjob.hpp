@@ -217,7 +217,7 @@ namespace
         return o;
     }
 
-    // WHAT: warp fuel for a decision (see warp_drive_pick). -1 = unreadable. getter (optional) gets the raw GetAvailableJumpFuel read, -1 when it failed.
+    // WHAT: warp fuel on board (see warp_fuel_total_pick): drive stock (getter) + warp fuel in cargo. -1 = unreadable. getter (optional) gets the raw GetAvailableJumpFuel read, -1 when it failed.
     int32_t warp_drive(UObject* ship, int32_t* getter = nullptr)
     {
         int32_t d = 0;
@@ -225,17 +225,16 @@ namespace
         if (getter) *getter = got ? d : -1;
         std::wstring w;
         UObject* it = item_c(FUEL_ITEM[1], w);
-        return static_cast<int32_t>(warp_drive_pick(got, d, alive(it) ? inv_total(ship, it) : -1));
+        return static_cast<int32_t>(warp_fuel_total_pick(got, d, alive(it) ? inv_total(ship, it) : -1));
     }
-
-    // WHAT: drive-tank validation per ship (warp_tank_validate). true once a Fleet warp left the getter lower than before. Logged once when it turns true.
-    std::map<int, bool> g_warp_tank_ok;
-    void warp_tank_note(int sid, long long before, long long after)
+    // WHAT: fuel on board for fuel index i, the one reader every fuel decision uses. Warp (i 1) = drive stock + cargo (warp_drive). H/D = cargo (inv_total). -1 = unreadable.
+    // S3 adds the reactor term for i 0 and 2.
+    int64_t ship_fuel_total(UObject* ship, int i)
     {
-        bool& v = g_warp_tank_ok[sid];
-        const bool was = v;
-        v = warp_tank_validate(v, before, after);
-        if (v && !was) log_line(STR("WARPTANK validated ship=") + std::to_wstring(sid) + STR(" getter ") + std::to_wstring(before) + STR(" -> ") + std::to_wstring(after));
+        if (i == 1) return warp_drive(ship);
+        std::wstring w;
+        UObject* it = item_c(FUEL_ITEM[i], w);
+        return alive(it) ? inv_total(ship, it) : -1;
     }
     // WHAT: 1 = the existing warp fuel read proves a warp drive, -1 = unknown. 0 is never returned (a missing drive and an empty one both read 0, see warp_has_drive_pick).
     int ship_has_warp_drive(UObject* ship) { return ship ? warp_has_drive_pick(warp_drive(ship)) : -1; }
@@ -251,10 +250,9 @@ namespace
         int veto = 0;
         if (!ss_empty(g_ss)) veto = ss_fuel_veto(g_ss, sid, ss_group_of(sid), ss_role_of(sid));
         int64_t hv[N_FUEL];
-        for (int i = 0; i < N_FUEL; ++i) { std::wstring w; UObject* it = item_c(FUEL_ITEM[i], w); hv[i] = alive(it) ? inv_total(ship, it) : -1; }
-        // warp refuel trigger: cargo, plus the drive tank only once validated (warp_tank_note); until then cargo only (as before)
-        long long wf = hv[1];
-        if (g_warp_tank_ok[sid]) { int32_t gt = -1; warp_drive(ship, &gt); wf = warp_trigger_fuel(true, hv[1], gt); }
+        for (int i = 0; i < N_FUEL; ++i) hv[i] = ship_fuel_total(ship, i);
+        // warp refuel trigger: fuel on board = drive stock + cargo (ship_fuel_total)
+        const long long wf = ship_fuel_total(ship, 1);
         static std::set<int> warp_skip_logged;
         // hydrogen + deuterium are one thruster group: low only when both are low (see fuel_group_low); warp keeps its own rule
         if (fuel_group_low(c, hv))
@@ -272,7 +270,7 @@ namespace
         else if (c.fuel[1].on && fuel_low(c.fuel[1], wf))
         {
             warp_skip_logged.erase(sid);
-            why = widen(FUEL_KEY[1]) + STR(" ") + i64w(hv[1]) + STR(" < ") + std::to_wstring(c.fuel[1].threshold);
+            why = widen(FUEL_KEY[1]) + STR(" ") + i64w(wf) + STR(" < ") + std::to_wstring(c.fuel[1].threshold);
             return "dock_refuel";
         }
         why = STR("fuel ok");
@@ -619,7 +617,7 @@ namespace
             std::vector<int> cands = (pk != g_dock_pick.end() && pk->second > 0) ? std::vector<int>{pk->second} : refuel_candidates(c, why);
             if (!cands.empty() && (pk == g_dock_pick.end() || pk->second <= 0)) {
                 int64_t hv[N_FUEL];
-                for (int i = 0; i < N_FUEL; ++i) { std::wstring fw; UObject* fit = item_c(FUEL_ITEM[i], fw); hv[i] = alive(fit) ? inv_total(ship, fit) : -1; }
+                for (int i = 0; i < N_FUEL; ++i) hv[i] = ship_fuel_total(ship, i);
                 int nveto = 0;
                 if (!ss_empty(g_ss)) nveto = ss_fuel_veto(g_ss, sid, ss_group_of(sid), ss_role_of(sid));
                 Config nc = c;   // need = settings only; tags never switch a fuel on
@@ -947,7 +945,7 @@ namespace
                     }
                     int64_t fsum = 0;   // thruster fuel: hydrogen/deuterium [0] + enriched [2]; warp fuel [1] is not thrust; only readable positive amounts count
                     bool fuel_known = true;   // inv_total: -1 = unreadable, 0 = item absent from a readable inventory
-                    for (int fi = 0; fi < N_FUEL; fi += 2) { std::wstring fw; UObject* fit = item_c(FUEL_ITEM[fi], fw); const int64_t ft = alive(fit) ? inv_total(ship, fit) : -1; if (ft < 0) fuel_known = false; else if (ft > 0) fsum += ft; }
+                    for (int fi = 0; fi < N_FUEL; fi += 2) { const int64_t ft = ship_fuel_total(ship, fi); if (ft < 0) fuel_known = false; else if (ft > 0) fsum += ft; }
                     if (j.retries >= 2 && j.manual < 2 && fuel_known && fsum == 0)   // zero thruster fuel only, and only when every fuel item was readable (fail closed); fuelled stuck ships keep the plain retry below
                     {
                         {   // dock never visited by a docked ship: learn its position from the Dock object (same reader net_tick uses); fails silently

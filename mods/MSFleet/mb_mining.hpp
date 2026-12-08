@@ -3624,9 +3624,7 @@ namespace
             int64_t sum = 0;
             for (int i : served)
             {
-                std::wstring w;
-                UObject* it = item_c(FUEL_ITEM[i], w);
-                const int64_t have = alive(it) ? inv_total(ship, it) : -1;
+                const int64_t have = ship_fuel_total(ship, i);
                 if (have > 0) sum += have;
                 if (have < c.fuel[i].amount) { done = false; left += widen(FUEL_KEY[i]) + STR(" ") + i64w(have) + STR("/") + std::to_wstring(c.fuel[i].amount) + STR(" "); }
             }
@@ -4036,7 +4034,7 @@ namespace
             if (!(refuel ? c.fuel[i].on : unl_ore(sid, i, c))) continue;
             std::wstring w;
             UObject* it = item_c(refuel ? FUEL_ITEM[i] : ORE_ITEM[i], w);
-            const int64_t have = alive(it) ? inv_total(ship, it) : -1;
+            const int64_t have = refuel ? ship_fuel_total(ship, i) : (alive(it) ? inv_total(ship, it) : -1);
             if (have < 0) return -1;
             if (refuel) { if (have < c.fuel[i].amount) left += c.fuel[i].amount - have; }
             else left += have;
@@ -4474,8 +4472,7 @@ namespace
                 for (int i = 0; i < N_FUEL && handled == "-"; ++i)
                 {
                     if (!hc.fuel[i].on) continue;
-                    std::wstring hw; UObject* hit = item_c(FUEL_ITEM[i], hw);
-                    const int64_t have = alive(hit) ? inv_total(ship, hit) : -1;
+                    const int64_t have = ship_fuel_total(ship, i);
                     if (have < hc.fuel[i].amount) handled = FUEL_KEY[i];
                 }
             }
@@ -4579,12 +4576,10 @@ namespace
                 const int sid = kv.first;
                 UObject* ship = find_by_id(STR("DMSPlayerShipObject"), sid);
                 if (!alive(ship)) continue;
-                std::wstring w;
-                UObject* fit = item_c(FUEL_ITEM[0], w);
-                const int hv = alive(fit) ? static_cast<int>(inv_total(ship, fit)) : -1;
-                UObject* dit = item_c(FUEL_ITEM[2], w); const int dv = alive(dit) ? static_cast<int>(inv_total(ship, dit)) : -1; const int tank = (hv < 0 && dv < 0) ? -1 : std::max(hv, 0) + std::max(dv, 0);
-                UObject* wit = item_c(FUEL_ITEM[1], w);   // warp items = ITEM_WarpFuel count
-                const int wf = alive(wit) ? static_cast<int>(inv_total(ship, wit)) : -1;
+                const int hv = static_cast<int>(ship_fuel_total(ship, 0));
+                const int dv = static_cast<int>(ship_fuel_total(ship, 2));
+                const int tank = (hv < 0 && dv < 0) ? -1 : std::max(hv, 0) + std::max(dv, 0);
+                const int wf = static_cast<int>(ship_fuel_total(ship, 1));   // warp fuel on board: drive stock + cargo
                 s += std::to_string(sid) + "|" + std::to_string(tank) + "|" + std::to_string(wf) + "\n";
             }
             if (s != last) { write_atomic(get_dll_dir() / "ShipFuel.txt", s); last = s; }
@@ -5050,9 +5045,7 @@ namespace
             {
                 for (int i = 0; i < N_FUEL && !has_ore; ++i)
                 {
-                    std::wstring fw;
-                    UObject* fit = item_c(FUEL_ITEM[i], fw);
-                    if (fl_fuel_needed(alive(fit) ? inv_total(ship, fit) : -1, c.fuel[i].amount, c.fuel[i].on)) has_ore = true;
+                    if (fl_fuel_needed(ship_fuel_total(ship, i), c.fuel[i].amount, c.fuel[i].on)) has_ore = true;
                 }
             }
             const HolderState st = net_holder_working(h) ? HS_WORKING : HS_PARKED;
