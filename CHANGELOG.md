@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Miner in a dangerous sector.** When every other sector is dangerous or excluded and the miner's own sector is dangerous, the miner now goes home to its dock instead of waiting in the dangerous sector. It does not go home when it is already flying or waiting home, or docked. A miner whose own sector is safe still waits as before.
+
 ## 0.10.1 (2026-12-08)
 
 - **Miner search.** A miner with no rock in its sector searches again: its skips are wiped every 60 s and the search retries every 60 s. No sector with the ore no longer halts a miner.
