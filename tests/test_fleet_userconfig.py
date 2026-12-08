@@ -93,6 +93,18 @@ do
   ck(rd(d .. "userConfig.json"):find('"_default"') ~= nil and m2.get("ui", "text_size_pct") == "130", "default scope = world, stored under _default")
 end
 
+-- ---- MSCore loaded with require("mscore") (module, not a global): the store finds its world, also when it loads after the store
+do
+  local d = D .. "reqworld/"; mkdir(d)
+  local m = new(d .. "userConfig.json", nil, { world = nil })
+  ck(m.key() == "_default", "module not loaded yet -> _default")
+  package.loaded["mscore"] = { world = fakeworld("alpha", true) }
+  ck(m.key() == "alpha", "module loaded later: key found without re-init")
+  local m2 = new(d .. "userConfig.json", nil, { world = nil })
+  ck(m2.key() == "alpha", "module already loaded at init: key found")
+  package.loaded["mscore"] = nil
+end
+
 -- ---- read-modify-write keeps other sections, also with a stale writer
 do
   local d = D .. "rmw/"; mkdir(d); cp(GOLD, d .. "userConfig.json")

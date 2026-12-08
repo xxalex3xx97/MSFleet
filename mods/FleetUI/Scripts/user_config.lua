@@ -77,7 +77,16 @@ local function reload()
 end
 
 -- ---------------------------------------------------------------- world key
+-- MSCore.world: the global MSCore when this Lua state has one, else the module FleetUI loaded with require("mscore") (fleet_win.lua keeps it as a module, not a global, so rawget(_G,"MSCore") alone is nil here and every save fell back to "_default")
+local function find_world()
+  local mc = rawget(_G, "MSCore")
+  if type(mc) == "table" and type(mc.world) == "table" and mc.world.key then return mc.world end
+  local pm = package and package.loaded and package.loaded["mscore"]
+  if type(pm) == "table" and type(pm.world) == "table" and pm.world.key then return pm.world end
+  return nil
+end
 local function world_state()   -- key, ready, gen
+  if not S.world and not S.explicit then S.world = find_world() end   -- the module may load after the store: look again until found
   local w = S.world
   if not (w and w.key) then return "_default", true, 0 end
   local ok, k, r = pcall(w.key)
@@ -93,8 +102,9 @@ end
 function M.init(opts)
   J = opts.json or dofile((rawget(_G, "SRC") or "") .. "ucjson.lua")
   local w = opts.world
-  if w == nil then local mc = rawget(_G, "MSCore"); w = type(mc) == "table" and type(mc.world) == "table" and mc.world or nil end
-  S = { path = opts.path, world = w, log = opts.log, stamp = opts.stamp, wait_import = opts.wait_import ~= false, cbs = {} }
+  local explicit = w ~= nil
+  if w == nil then w = find_world() end
+  S = { path = opts.path, world = w, explicit = explicit, log = opts.log, stamp = opts.stamp, wait_import = opts.wait_import ~= false, cbs = {} }
   reload()
   S.lk, S.lr, S.lg = world_state()
   return true
