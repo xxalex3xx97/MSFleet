@@ -379,6 +379,7 @@ if ($LASTEXITCODE -ne 0) {
     if ($LASTEXITCODE -eq 0) { Add-Row 'test_rows' 'PASS' $line } else { Add-Row 'test_rows' 'FAIL' $line }
 }
 Run-Py 'test_fleet_rows' 'tests\test_fleet_rows.py'
+Run-Py 'test_fleet_userconfig' 'tests\test_fleet_userconfig.py'
 
 # ---- summary ----
 Write-Host ""

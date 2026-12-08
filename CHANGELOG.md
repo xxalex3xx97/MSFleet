@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **userConfig.json Lua store (internal, not wired yet).** New `user_config.lua` + `ucjson.lua` in FleetUI: the Lua side of the single settings file (same format and rules as the C++ core: per-save override, read-modify-write, atomic write, corrupt-file `.bad` copy, read-only for newer versions). Nothing uses it yet and no setting changes.
+
 - **userConfig.json core (internal, not wired yet).** New pure C++ code for the single settings file `userConfig.json`: a JSON codec (`mb_json.hpp`) and the store (`mb_ucore.hpp`: load, per-save override resolve, read-modify-write, atomic write, schema version, corrupt-file `.bad` copy, `_new` rename, legacy-file importer, INI text builder). Nothing reads or writes the file yet and no setting changes; the engine and UI wiring follow in later slices. The default `FleetSettings.ini` text moved into one constant (same text, same behaviour).
 
 - **Miner in a dangerous sector.** When every other sector is dangerous or excluded and the miner's own sector is dangerous, the miner now goes home to its dock instead of waiting in the dangerous sector. It does not go home when it is already flying or waiting home, or docked. A miner whose own sector is safe still waits as before.
