@@ -42,7 +42,7 @@ def c_files():
 def c_requires():
     assert len(REQ) == 1, "want exactly one REQUIRES line, got %d" % len(REQ)
     assert "xxalex3xx97/ShipControl@" + kver("external/ShipControl/sc_version.hpp") in REQ[0].split(","), "ShipControl version: " + REQ[0]
-    assert "xxalex3xx97/MSCore@0.10.1" in REQ[0].split(","), "MSCore@0.10.1 missing: " + REQ[0]
+    assert "xxalex3xx97/MSCore@0.10.2" in REQ[0].split(","), "MSCore@0.10.2 missing: " + REQ[0]
 
 
 def c_no_junk():
