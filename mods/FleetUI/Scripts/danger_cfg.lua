@@ -55,7 +55,7 @@ function M.write(t)
   local uc, cur = UC(), M.read()
   for _, k in ipairs(M.KEYS) do
     local v = t[k] == nil and M.DEF[k] or t[k]
-    if v ~= cur[k] and not uc.set("danger", k, v, "world") then return false end
+    if v ~= cur[k] and not uc.set("danger", k, v, "world") then print("[FleetUI] danger write refused: uc.set danger." .. k .. "=" .. tostring(v) .. " (store not ready / read-only / write failed)\n"); return false end
   end
   return true
 end
