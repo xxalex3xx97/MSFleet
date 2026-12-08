@@ -1,7 +1,7 @@
 # Build the manager-format Fleet release (zip + manifest.txt) by calling scripts\release-mod.ps1.
 # Usage: .\scripts\package.ps1 [-OutDir dist\release] [-Dll <MSFleet.dll>] [-ListOnly]
 # WHAT: packs MSFleet (DLL + empty enabled.txt) and FleetUI (enabled.txt, Lua Scripts, pakchunk103 pak/ucas/utoc) as Mods/... and Paks/... zip paths.
-#       Version = kVersion in mods\MSFleet\mb_version.hpp; requires = ShipControl@<kVersion of external\ShipControl\sc_version.hpp> + MSCore@0.10.1.
+#       Version = kVersion in mods\MSFleet\mb_version.hpp; requires = ShipControl@<kVersion of external\ShipControl\sc_version.hpp> + MSCore@0.10.2.
 #       mscore.mod and manifest.txt are written by release-mod.ps1.
 # -ListOnly: skip every source/DLL/pak check, print the planned zip paths ("FILE <path>") and the requires line ("REQUIRES <list>"), exit 0.
 # DEPENDS ON: the built MSFleet.dll (build.ps1 -Mod MSFleet; default path needs env MS_UE4SS_ROOT = RE-UE4SS v4 tree or pass -Dll),
@@ -23,7 +23,7 @@ function Read-Ver($path) {
 }
 $Version = Read-Ver (Join-Path $root 'mods\MSFleet\mb_version.hpp')
 $sc = Read-Ver (Join-Path $root 'external\ShipControl\sc_version.hpp')   # same source as build.ps1
-$requires = @("xxalex3xx97/ShipControl@$sc", 'xxalex3xx97/MSCore@0.10.1')
+$requires = @("xxalex3xx97/ShipControl@$sc", 'xxalex3xx97/MSCore@0.10.2')
 $exts = 'pak', 'ucas', 'utoc'
 $scripts = @(Get-ChildItem -LiteralPath (Join-Path $root 'mods\FleetUI\Scripts') -File | Sort-Object Name)
 

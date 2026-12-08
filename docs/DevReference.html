@@ -60,7 +60,7 @@ a{color:var(--ac)}
 <tr><td>Mod loader</td><td>RE-UE4SS (experimental/zDEV, built at <code>cdbc0b66</code>), C++ mod <code>MiningBenchMod</code> + Lua mod <code>SandboxMenu</code></td></tr>
 <tr><td>Asset tooling</td><td>retoc (IoStore &harr; legacy, master build), FModel, UAssetGUI, UE 5.7.4 project <code>ue\MiningUnitUI</code> for the mod's UMG window</td></tr>
 <tr><td>RE tooling</td><td>Ghidra 12.2 + JDK 25 (portable, <code>&lt;ghidra dir&gt;</code>), custom headless scripts <code>&lt;ghidra work dir&gt;\scripts\Lean.java</code> (full auto-analysis OOMs at 28 GB, so import with <code>-noanalysis</code>)</td></tr>
-<tr><td>Mod version</td><td>0.10.1 (<code>mb_version.hpp</code>), source branch <code>main</code> (protected). ShipControl 0.7.1, see <a href="#shipcontrol">ShipControl</a></td></tr>
+<tr><td>Mod version</td><td>0.10.2 (<code>mb_version.hpp</code>), source branch <code>main</code> (protected). ShipControl 0.7.1, see <a href="#shipcontrol">ShipControl</a></td></tr>
 </table>
 
 <h3 id="arch-diagram">Big picture</h3>
@@ -417,7 +417,7 @@ ship tick: if JumpAnimProgress &gt; 0: JumpAnimProgress++; UpdateJumpChargeProgr
 <!-- ============ MOD ============ -->
 <h2 id="mod">MiningBenchMod (C++ UE4SS mod)</h2>
 <p>Engine package is Fleet (module <code>mine</code> = the former MiningBenchMod mining loop). Data files and <code>MiningBench.ini</code> live in <code>Mods/MSFleet/dlls</code> (Fleet shares no file with any other mod). The standalone mining mod is detected by module path only (<code>mb_is_standalone_path</code>); while it is online the Mine role is refused. ShipControl owner is <code>fleet</code> (API 5 owner-scoped exports).</p>
-<p><b>Needs ShipControl 0.7.1 and MSCore 0.10.1 (API 34, rock registry, exact rock counts via <code>MSCore_rockreg_count</code>).</b> Every ship move, the speed guard and the bubble ladder run in ShipControl. Without it, Start and Collect refuse (see <a href="#sc-policy">ShipControl fail-closed policy</a>). The mining side keeps the mining facts: docks, jobs, cargo and the beam hold.</p>
+<p><b>Needs ShipControl 0.7.1 and MSCore 0.10.2 (API 35, world key; API 34, rock registry, exact rock counts via <code>MSCore_rockreg_count</code>).</b> Every ship move, the speed guard and the bubble ladder run in ShipControl. Without it, Start and Collect refuse (see <a href="#sc-policy">ShipControl fail-closed policy</a>). The mining side keeps the mining facts: docks, jobs, cargo and the beam hold.</p>
 <p>Header-only split, one responsibility per file, each starting with a banner (WHAT / WHY / DEPENDS ON / USED BY / GAME FACTS). No game SDK headers: every field and function is found by reflection name. Include order (dependency order, <code>dllmain.cpp</code>): <code>mb_version, mb_common, mb_wd_logic, mb_pattern, mb_compat, mb_config, mb_ue, mb_mscore, mb_math, mb_docks, mb_docktags, mb_ships, mb_weapons, mb_orders, mb_filters, mb_cmdstate, mb_rocks, mb_registry, mb_shipctl, mb_steer, mb_net, mb_dockjob, mb_pin, mb_warp, mb_warpreal, mb_belt, mb_mining, mb_bubble, mb_chunkhold, mb_devcmd, mb_testcmd, mb_watchdog, mb_compat_run</code>; <code>dllmain.cpp</code> is only the entry point and the tick glue.</p>
 
 <h3 id="files">Source map</h3>

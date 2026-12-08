@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.2 (2026-12-08)
 
 - **Fixed: FleetUI saved your per-save settings under `_default` instead of the loaded save, so the engine never saw them (not tested in the game yet).** FleetUI loads MSCore with `require`, not as a global, so the store never found the world key and fell back to `_default` for good (live: the Danger OFF flip was written under `worlds._default`). The store now also looks at the loaded MSCore module and keeps looking until it appears. Values already stored under `_default` are not moved automatically.
 
