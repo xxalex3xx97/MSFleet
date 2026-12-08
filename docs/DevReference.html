@@ -983,6 +983,36 @@ scripts\cook.ps1 [-Versioned] ; scripts\pack_fleet.ps1   -> pakchunk103-FleetUI_
 <p><b>Release order and contents</b>: released 2026-11-20 in this order: MSCore 0.8.13, then ShipControl 0.3.0, then MiningBenchMod 0.3.0 (the mining release went out at 02:55, after ShipControl at 02:30). MSCore: the native DLL plus the new manager exe (it reads <code>requires=</code>, <code>needs:</code> rows, <code>--update</code>). ShipControl: <code>Mods/ShipControl/dlls/main.dll</code>, <code>mscore.mod</code>, empty <code>enabled.txt</code>. MiningBenchMod: <code>Mods/MiningBenchMod/dlls/main.dll</code> and <code>mscore.mod</code> with <code>requires=xxalex3xx97/ShipControl@0.3.0</code> and <code>min_mscore_native</code> (set with <code>release-mod.ps1 -Requires ... -MinNative 0.8.13</code>; the script default is 0.5.0). <code>build.ps1 -Install</code> writes <code>mscore.mod</code> with <code>requires=xxalex3xx97/ShipControl@&lt;version&gt;</code>, the version read from <code>external\ShipControl\sc_version.hpp</code> (0.3.1 on this checkout); <code>build.ps1</code> refuses a submodule that is not at the <code>deps.lock</code> pin.</p>
 <p>Check the game is not running with <code>tasklist</code> (MainSequence / UnrealEditor) before installing. Workflow of the repo: <code>main</code> is protected, never push to it: feature branch, pull request, CI (<code>ci</code> check) green, then merge. No attribution trailers.</p>
 
+<!-- ============ USERCONFIG ============ -->
+<h2 id="userconfig">userConfig.json (store core)</h2>
+<p><b>Status:</b> pure core only (<code>mods\MSFleet\mb_json.hpp</code>, <code>mb_ucore.hpp</code>, std only, tested by <code>tests\test_userconfig.cpp</code>). Not wired into the engine or the Lua UI yet, so no running mod reads or writes the file. Game behaviour of the planned wiring is <span class="badge u">UNVERIFIED</span>.</p>
+<h3 id="uc-schema">Schema (version 1)</h3>
+<pre>
+{
+  "global":   { "&lt;section&gt;": &lt;value&gt;, ... },
+  "imported": { "at": "yyyymmdd-hhmmss", "files": N },
+  "version":  1,
+  "worlds":   { "&lt;save key&gt;": { "&lt;section&gt;": &lt;value&gt;, ... } }
+}
+</pre>
+<ul>
+<li><b>Effective value</b> = the save's own section, else the global section, else the code default. A section that is present but empty in a save is a real override (for example an empty rows list).</li>
+<li><b>Section kinds</b>: <code>K</code> keyed text values (<code>ini</code>, <code>danger</code>, <code>ui</code>; a save overrides single keys), <code>R</code> rows = JSON array (<code>tags</code>, <code>poolPins</code>, <code>shipsExtra</code>), <code>T</code> text blob parsed by the existing parser (<code>roles</code>, <code>roleGroups</code>, <code>escort</code>, <code>attack</code>, <code>defend</code>, <code>clean</code>, <code>haulGroups</code>, <code>haulRoute</code>, <code>haulRoute_&lt;rid&gt;</code>, <code>roleTags</code>, <code>names</code>), <code>N</code> nested document (<code>ships</code> = FleetShips.json, <code>iniShips</code> = the <code>[ship.&lt;id&gt;]</code> sections). For R, T and N a save's section replaces the global one as a whole.</li>
+<li><b>File text</b>: UTF-8, keys sorted, 2-space indent, trailing newline (canonical; fixture <code>tests\data\userConfig.golden.json</code>).</li>
+<li><b>Out of the file</b>: <code>PoolAssign.json</code>, <code>PoolStats.json</code> (engine-learned), <code>config.json</code> and dev markers, exports, status, caches, logs, probes. <code>MiningBubble.txt</code> and <code>MiningCompat.txt</code> are only written, never read back as input: out.</li>
+</ul>
+<h3 id="uc-api">Store API (namespace <code>mbuc</code>)</h3>
+<table>
+<tr><th>Function</th><th>What it does</th></tr>
+<tr><td><code>uc_load(path, stamp)</code> / <code>uc_reload</code></td><td>reads the file. Missing or blank = empty. Corrupt (syntax or wrong shape) = copy to <code>userConfig.&lt;yyyymmdd-hhmmss&gt;.bad</code> (an existing .bad is never overwritten; <code>.1</code>, <code>.2</code> ... is added) and use an empty config. <code>version</code> &gt; 1 = read-only (logged once, every write refused).</td></tr>
+<tr><td><code>uc_get(st, world, section, key, def)</code>, <code>uc_text</code>, <code>uc_sec</code></td><td>resolve a K value, a T text, or the whole section (world "" = global only).</td></tr>
+<tr><td><code>uc_set</code>, <code>uc_set_section</code>, <code>uc_clear</code></td><td>write one K key, a whole section, or remove a key/section. Every write re-reads the file first (so the C++ and Lua writers do not undo each other), writes to <code>.tmp</code>, renames, and re-reads to verify. A K section left empty and a save left without sections are dropped.</td></tr>
+<tr><td><code>uc_rename_new(st, stamp, newKey)</code></td><td>first save of a new game: <code>worlds._new</code> becomes <code>worlds.&lt;newKey&gt;</code>. If the new key already has an entry, <code>_new</code> replaces it and a log line is added.</td></tr>
+<tr><td><code>uc_ini_text(st, world)</code></td><td>text for the unchanged FleetSettings.ini parser: default text (<code>mbuc::DEFAULT_INI</code>), then global <code>ini</code> keys, then the save's keys, then <code>[ship.&lt;id&gt;]</code> sections. Empty store = the default text exactly. INI comments are not kept on import.</td></tr>
+<tr><td><code>uc_import_plan(dir)</code>, <code>uc_import_run(plan, st, backupDir, stamp)</code></td><td>legacy importer. 1 read and parse every legacy file; 2 add the sections to <code>global</code> (existing global sections win), write, verify; 3 copy every legacy file (also <code>.bak</code>/<code>.tmp</code> leftovers and <code>MiningBench.ini</code>) to <code>backupDir</code> and verify the bytes; 4 delete the originals; 5 set <code>imported</code>. Any failure before step 4 keeps all originals (retry next start). <code>MiningBench.ini</code> is the INI source only when <code>FleetSettings.ini</code> is absent; it is backed up and deleted either way. Does nothing when <code>imported</code> is set.</td></tr>
+</table>
+<p>Store log lines (corrupt file, newer version, replaced world, import result) are collected in <code>Store::log</code> for the caller to print. <span class="badge u">UNVERIFIED</span>: the assumption that C++ and Lua write the file from the same game thread.</p>
+
 <!-- ============ GOTCHAS ============ -->
 <h2 id="gotchas">Gotchas &amp; hard rules</h2>
 <div class="note bad">

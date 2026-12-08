@@ -9,6 +9,8 @@
 #include <sstream>
 #include <vector>
 
+#include "mb_ucore.hpp"   // mbuc::DEFAULT_INI (the default FleetSettings.ini text)
+
 namespace
 {
 
@@ -204,57 +206,7 @@ namespace
             if (first && !std::filesystem::exists(path))
             {
                 std::ofstream o(path);
-                o << "# MiningBench.ini - set your own values. Lines starting with # are comments.\n"
-                     "# enabled: 1 = mod active, 0 = off\n"
-                     "enabled=1\n"
-                     "# resource: item name (object name or display name) or numeric item id to mine\n"
-                     "resource=\n"
-                     "# amount: ore amount to mine on this row (ore gained); 0 = unlimited (mine until cargo full)\n"
-                     "amount=0\n"
-                     "# dock_id: numeric dock ID (see docks.txt / Mining tab) OR the dock's in-game name (case-insensitive exact match first, then contains; must match exactly one dock)\n"
-                     "dock_id=0\n"
-                     "# dock_name_filter: optional. If non-empty, the dock whose in-game name equals (else contains) this text is used and dock_id is ignored\n"
-                     "dock_name_filter=\n"
-                     "# range_raw: raw PNum Value passed to MiningBeacon::SetRange once per dock (scale unknown, see 'Range raw' log lines). 0 = leave unchanged\n"
-                     "range_raw=0\n"
-                     "# max_radius: legacy, ignored (kept so old INIs parse)\n"
-                     "max_radius=50km\n"
-                     "# radius: mining radius, e.g. 5km, 2500m or plain meters; replaces range_raw when set. UNCALIBRATED scale\n"
-                     "radius=\n"
-                     "# per-ship overrides: add sections [ship.<id>] at the END of the file with keys enabled, repeat, resource, amount, items, dock_id, dock_name_filter, radius, idle_seconds; missing key = global value\n"
-                     "# items: per-ship ordered queue ITEM_Cobalt:500,ITEM_Graphite:500; replaces resource/amount\n"
-                     "# idle_seconds: mining loop idle limit: go home after this many idle seconds (no rock in range / no ore gained); refuel stall halt after wait_seconds. 0 = off\n"
-                     "idle_seconds=0\n"
-                     "# log_interval_seconds: how often the ship scan / discovery runs\n"
-                     "log_interval_seconds=10\n"
-                     "# order_retry_seconds: min seconds between order attempts per ship\n"
-                     "order_retry_seconds=30\n"
-                     "# max_attempts: max order attempts per ship per game session\n"
-                     "max_attempts=3\n"
-                     "# repeat: 1 = after unloading undock and mine again, 0 = stop and wait (per-ship key allowed). Not acted on yet in M3a\n"
-                     "repeat=0\n"
-                     "# record: no effect since 0.0.1 (recorder removed)\n"
-                     "record=0\n"
-                     "# record_interval_seconds: seconds between recorder lines (global only)\n"
-                     "record_interval_seconds=2\n"
-                     "# flee_on_target: 1 = a ship targeted by a hostile (2 samples in a row) or in combat flees to a dock like after a hull hit (global only)\n"
-                     "flee_on_target=1\n"
-                     "# path_clearance_m: clear-path check, metres kept from a rock beyond its block radius (0-100, global only)\n"
-                     "path_clearance_m=4\n"
-                     "# bubble_clearance_m: bubble reflex, metres beyond ship radius + rock block radius (0-100, global only)\n"
-                     "bubble_clearance_m=6\n"
-                     "# flee_target_range_km: a hostile targeter farther than this many km does not trigger the flee (1-100, global only)\n"
-                     "flee_target_range_km=5\n"
-                     "# flee_resume: 1 = a pool miner that fled and docked resumes mining once its hull is back to 80% and it was calm, 0 = stays stopped (global only)\n"
-                     "flee_resume=1\n"
-                     "# flee_resume_calm_s: seconds without a hostile sign before the flee resume (1-3600, global only)\n"
-                     "flee_resume_calm_s=120\n"
-                     "# low_power_return: 1 = a ship in low power for 10 s while flying or mining goes to dock to refuel like fuel low, 0 = off (global only)\n"
-                     "low_power_return=1\n"
-                     "# reactor_auto_input: 1 = reactors of active mining ships get bAutoInputFuel on (at task start and every 60 s), 0 = off (global only)\n"
-                     "reactor_auto_input=1\n"
-                     "# refuel_dock_id: numeric dock id OR in-game dock name of the refuel dock (empty = none; per-ship key allowed)\n"
-                     "refuel_dock_id=\n";
+                o << mbuc::DEFAULT_INI;
                 Output::send<LogLevel::Normal>(STR("[Fleet] created default {}\n"), path.wstring());
             }
             // kv: global keys as text. skv: per-ship sections keyed by ship ID..
