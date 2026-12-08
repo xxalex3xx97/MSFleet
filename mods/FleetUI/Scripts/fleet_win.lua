@@ -58,9 +58,9 @@ local S = { root = nil, w = nil, p = nil, frame = nil, gen = 0, map = nil, miss 
 -- Kill switch: PERSIST = false here, or "window_persist=0" in Mods/MSFleet/dlls/MiningBench.ini = old destroy-on-close. Any persist error switches it off for the session.
 local PERSIST, PERSIST_OFF = true, false
 do
-  local okf, f = pcall(io.open, SRC .. "../../MSFleet/dlls/FleetSettings.ini", "r")
-  if okf and f then
-    local okr, txt = pcall(f.read, f, "a"); pcall(f.close, f)
+  local okf, txt = pcall(function() local U = dofile(SRC .. "uc_store.lua"); return U.get().ini_text(U.DEFAULT_INI) end)   -- settings text from userConfig.json (read once at load)
+  if okf then
+    local okr = true
     if okr and type(txt) == "string" and ("\n" .. txt:gsub("\r", "") .. "\n"):find("\n%s*window_persist%s*=%s*0%s*\n") then PERSIST = false; L("window_persist=0: window persistence off") end
   end
 end

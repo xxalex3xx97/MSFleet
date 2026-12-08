@@ -69,7 +69,25 @@ local function state_lines(name, cols)
   return out
 end
 
+-- CONFIG CHOKE POINT (userConfig.json): uc_store.lua maps a legacy config file name (FleetRoles.txt, FleetHaulRoute_3.txt ...) to its section.
+-- read_cfg_text(name) / write_cfg_text(name, text) are the only way Lua reads/writes those names (rdlines, atomic_write and the raw readers below go through them): no legacy file is touched.
+local UCS = dofile(SRC .. "uc_store.lua")
+local read_cfg_text, write_cfg_text = UCS.read_text, UCS.write_text
+fleet.read_cfg_text, fleet.write_cfg_text, fleet.cfg_section = read_cfg_text, write_cfg_text, UCS.section_of
+
 local function rdlines(name, dir)
+  if not dir and UCS.section_of(name) then   -- config name: pipe rows of the section text (same shape as RJ.read_lines)
+    local rows = {}
+    for line in (read_cfg_text(name) .. "\n"):gmatch("([^\n]*)\n") do
+      line = line:gsub("\r$", "")
+      if line ~= "" then
+        local r = {}
+        for f in (line .. "|"):gmatch("([^|]*)|") do r[#r + 1] = f end
+        rows[#rows + 1] = r
+      end
+    end
+    return rows
+  end
   return RJ.read_lines((dir or DATA) .. name)
 end
 
@@ -365,17 +383,8 @@ end
 function fleet.pins_load()
   local out = {}
   pcall(function()
-    local J = dofile(SRC .. "rows_json.lua")
-    local rows = J.load_state(DATA, "FleetPoolPins", function(text)
-      local o = {}
-      for line in (text .. "\n"):gmatch("([^\n]*)\n") do
-        local f = {}
-        for p in ((line:gsub("\r$", "")) .. "|"):gmatch("([^|]*)|") do f[#f + 1] = p end
-        if f[1] and f[1] ~= "" and f[2] and f[2] ~= "" then o[#o + 1] = { sid = pins_sid(f[1]), ore = f[2], once = f[3] == "1", seq = tonumber(f[4] or "") or 0 } end
-      end
-      return o
-    end)
-    for _, r in ipairs(rows) do
+    local rows = UCS.get().section("poolPins")   -- R section: array of { sid, ore, once, seq } (the importer converts the legacy FleetPoolPins file)
+    for _, r in ipairs(type(rows) == "table" and rows or {}) do
       if (type(r.sid) == "number" or type(r.sid) == "string") and type(r.ore) == "string" and r.ore ~= "" then out[type(r.sid) == "number" and string.format("%d", r.sid) or r.sid] = { ore = r.ore, once = r.once == true, seq = tonumber(r.seq) or 0 } end
     end
   end)
@@ -474,6 +483,11 @@ end
 
 -- atomic text write into the DATA dir (tmp file then swap). Failure = STEP line, returns false
 local function atomic_write(name, text)
+  if UCS.section_of(name) then   -- config name: into the store (false = not ready / read-only / write failed)
+    local okc = write_cfg_text(name, text)
+    if not okc then print(TAG .. "STEP " .. name .. " save failed: userConfig.json not writable\n") end
+    return okc
+  end
   local ok, e = pcall(function()
     local path = DATA .. name
     local fh = assert(io.open(path .. ".tmp", "w"))
@@ -499,8 +513,7 @@ function fleet.pins_save(map)
     local p = map[sid] or map[tonumber(sid)]
     rows[#rows + 1] = { sid = pins_sid(sid), ore = p.ore, once = p.once == true, seq = p.seq or 0 }
   end
-  local J = dofile(SRC .. "rows_json.lua")
-  return pcall(J.write_file, DATA .. "FleetPoolPins.json", J.encode(rows))
+  return UCS.get().set_section("poolPins", UCS.json().array(rows), "world")
 end
 
 -- route file per convoy: rid nil/0 = FleetHaulRoute.txt (legacy), else FleetHaulRoute_<rid>.txt
@@ -515,11 +528,7 @@ function fleet.haul_route_load(rid)
   local steps, rep = {}, false
   pcall(function()
     local HR = dofile(SRC .. "haul_route.lua")
-    local fh = io.open(DATA .. haul_file(rid), "r")
-    if not fh then return end
-    local text = fh:read("*a") or ""
-    fh:close()
-    steps, rep = HR.load_text(text)
+    steps, rep = HR.load_text(read_cfg_text(haul_file(rid)))
   end)
   return steps, rep
 end
@@ -580,6 +589,7 @@ function fleet.live_names() return RJ.LIVE_NAMES end
 function fleet.live_cycle_names() return RJ.LIVE_CYCLE_NAMES end
 function fleet.state_names() return SELFTEST_STATE end
 function fleet.state_check(n)
+  if n == "FleetPoolPins" then local r = UCS.get().section("poolPins"); return true, type(r) == "table" and #r or 0 end   -- pins live in userConfig.json now
   local fh = io.open(DATA .. n .. ".json", "rb")
   if not fh then return true, 0 end
   local text = fh:read("*a") or ""
@@ -740,10 +750,7 @@ function fleet.escort_load_groups()
   local out = {}
   pcall(function()
     local EG = dofile(SRC .. "escort_groups.lua")
-    local fh = io.open(DATA .. "FleetEscort.txt", "r")
-    local text = ""
-    if fh then text = fh:read("*a") or ""; fh:close() end
-    out = EG.parse(text)
+    out = EG.parse(read_cfg_text("FleetEscort.txt"))
   end)
   return out
 end
@@ -759,10 +766,7 @@ end
 function fleet.rgroups_load()
   local out = {}
   pcall(function()
-    local fh = io.open(DATA .. "FleetRoleGroups.txt", "r")
-    local text = ""
-    if fh then text = fh:read("*a") or ""; fh:close() end
-    out = dofile(SRC .. "role_groups.lua").parse(text)
+    out = dofile(SRC .. "role_groups.lua").parse(read_cfg_text("FleetRoleGroups.txt"))
   end)
   return out
 end

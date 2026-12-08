@@ -38,7 +38,7 @@ return function(X)
         if v and model.state(doc, model.BYKEY[fk], sid) == "inherit" then model.apply(doc, fk, sid, v) end
       end
     end
-    if not SC.write(doc) then st.msg = "Could not write FleetShips.json"; X.hint(st.msg) end
+    if not SC.write(doc) then st.msg = "Could not write userConfig.json"; X.hint(st.msg) end
     st.painted = {}
     return true
   end
@@ -104,7 +104,7 @@ return function(X)
     UI.bind_button(f, "Btn_SsReset", function()
       local d = SC.read()
       for _, s in ipairs(st.sids) do model.reset(d, s) end
-      st.msg = SC.write(d) and "Overrides cleared" or "Could not write FleetShips.json"
+      st.msg = SC.write(d) and "Overrides cleared" or "Could not write userConfig.json"
       if st.msg ~= "Overrides cleared" then X.hint(st.msg) end
       st.painted = {}; paint()
     end)
@@ -113,13 +113,13 @@ return function(X)
       local d = SC.read()
       local n = model.copy_group(d, sid, X.ctxOf(sid).group)
       if n == 0 then setMsg("No overrides to copy"); return end
-      setMsg(SC.write(d) and ("Copied " .. n .. " settings to the group") or "Could not write FleetShips.json")
+      setMsg(SC.write(d) and ("Copied " .. n .. " settings to the group") or "Could not write userConfig.json")
     end)
     UI.bind_button(f, "Btn_SsResetGroup", function()
       local sid = one(); if not sid then return end
       local d = SC.read()
       model.reset(d, sid)
-      setMsg(SC.write(d) and "This ship now follows its group" or "Could not write FleetShips.json")
+      setMsg(SC.write(d) and "This ship now follows its group" or "Could not write userConfig.json")
     end)
     -- hover tips: once per widget (bind runs at creation); X.tip = fleet_ui tip(o, s), guarded
     for _, fd in ipairs(ROWF) do
@@ -360,7 +360,7 @@ return function(X)
             local d, changed = SC.read(), false
             for _, sid in ipairs(st.sids) do if model.set_apply(d, f.key, sid, o.id, c) then changed = true end end
             if changed then
-              if not SC.write(d) then st.msg = "Could not write FleetShips.json"; X.hint(st.msg) end
+              if not SC.write(d) then st.msg = "Could not write userConfig.json"; X.hint(st.msg) end
               n = n + 1
             end
             st.painted = {}

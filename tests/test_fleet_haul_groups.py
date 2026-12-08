@@ -6,6 +6,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ucwire
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCR = os.path.join(os.path.dirname(HERE), "mods", "FleetUI", "Scripts")
 
@@ -67,6 +70,7 @@ def main():
         for f in os.listdir(SCR):
             if f.endswith(".lua"):
                 shutil.copy(os.path.join(SCR, f), scr)
+        ucwire.seed(dlls)   # haul route / group config lives in userConfig.json
         for name, text in (("FleetShips.txt", FLEET_SHIPS), ("AttackState.txt", ATTACK_STATE), ("HaulState.txt", HAUL_STATE)):
             with open(os.path.join(dlls, name), "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(text)
@@ -81,9 +85,10 @@ def main():
             if got.get(k) != want:
                 fails.append("%s: got %r want %r" % (k, got.get(k), want))
 
-        def rd(name):
-            p = os.path.join(dlls, name)
-            return open(p, encoding="utf-8").read() if os.path.exists(p) else None
+        SEC = {"FleetHaulGroups.txt": "haulGroups", "FleetHaulRoute_2.txt": "haulRoute_2", "FleetHaulRoute.txt": "haulRoute", "FleetHaulRoute_0.txt": "haulRoute_0"}
+
+        def rd(name):   # the legacy name's section in the current save's override
+            return ucwire.doc(dlls).get("worlds", {}).get("_default", {}).get(SEC[name])
 
         if rd("FleetHaulGroups.txt") != "2|150|1|5,6\n0|200|0|7\n":
             fails.append("FleetHaulGroups.txt: %r" % rd("FleetHaulGroups.txt"))
@@ -91,8 +96,10 @@ def main():
             fails.append("FleetHaulRoute_2.txt not written")
         if rd("FleetHaulRoute.txt") is None:
             fails.append("FleetHaulRoute.txt (rid 0) not written")
-        if os.path.exists(os.path.join(dlls, "FleetHaulRoute_0.txt")):
+        if rd("FleetHaulRoute_0.txt") is not None:
             fails.append("rid 0 must use FleetHaulRoute.txt, not _0")
+        if ucwire.legacy(dlls) or any(n.startswith("FleetHaulRoute") for n in os.listdir(dlls)):
+            fails.append("legacy config files written: %r" % os.listdir(dlls))
     finally:
         shutil.rmtree(base, ignore_errors=True)
     print("FAIL" if fails else "PASS")

@@ -7,6 +7,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ucwire
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCR = os.path.join(os.path.dirname(HERE), "mods", "FleetUI", "Scripts")
 
@@ -41,7 +44,7 @@ local pl = fleet.pins_load()
 out("pins1", count(pl))
 out("pin3", pl["3"].ore .. "|" .. tostring(pl["3"].once) .. "|" .. pl["3"].seq)
 out("pin1", pl["1"].ore .. "|" .. tostring(pl["1"].once) .. "|" .. pl["1"].seq)
-local J = dofile(SRC .. "rows_json.lua"); local pj = io.open("@DLLS@FleetPoolPins.json", "rb"); local pr = J.decode(pj:read("a")); pj:close(); pr[#pr + 1] = { sid = 7, ore = "cobalt", once = true }; local pw = io.open("@DLLS@FleetPoolPins.json", "wb"); pw:write(J.encode(pr)); pw:close()   -- old 3-field row (seq 0) appended
+local US = dofile(SRC .. "uc_store.lua"); local UC = US.get(); local pr = {}; for _, r in ipairs(UC.section("poolPins")) do pr[#pr + 1] = r end; pr[#pr + 1] = { sid = 7, ore = "cobalt", once = true }; UC.set_section("poolPins", US.json().array(pr), "world")   -- old 3-field row (seq 0) appended, in the store
 local pl2 = fleet.pins_load()
 out("pins2", count(pl2))
 out("old7", pl2["7"].ore .. "|" .. tostring(pl2["7"].once) .. "|" .. pl2["7"].seq)
@@ -52,7 +55,7 @@ out("run1", ships[1].run)
 out("wait2", tostring(ships[2].wait))
 out("run2", tostring(ships[2].run))
 local MC = dofile(SRC .. "mine_cfg.lua")
-local mf = io.open(MC.INI, "wb"); mf:write("dock_mode=3\ndock_mode_nickel=4\n"); mf:close()
+local ucs = dofile(SRC .. "uc_store.lua").get(); ucs.set("ini", "dock_mode", "3", "world"); ucs.set("ini", "dock_mode_nickel", "4", "world")   -- settings live in userConfig.json
 out("dm_g", MC.get_dock_mode(MC.read(), nil))
 out("dm_n", MC.get_dock_mode(MC.read(), "nickel"))
 out("dm_t", MC.get_dock_mode(MC.read(), "titanium"))
@@ -112,6 +115,7 @@ def main():
         dlls = os.path.join(base, "MSFleet", "dlls")
         os.makedirs(scr)
         os.makedirs(dlls)
+        ucwire.seed(dlls)
         for f in os.listdir(SCR):
             if f.endswith(".lua"):
                 shutil.copy(os.path.join(SCR, f), scr)
@@ -129,10 +133,11 @@ def main():
         for k, want in WANT.items():
             if got.get(k) != want:
                 fails.append("%s: got %r want %r" % (k, got.get(k), want))
-        p = os.path.join(dlls, "FleetPoolPins.json")
-        rows = json.loads(open(p, encoding="utf-8").read()) if os.path.exists(p) else None
+        rows = ucwire.doc(dlls).get("worlds", {}).get("_default", {}).get("poolPins")   # pins are stored in userConfig.json (section poolPins, current save)
         if rows != PINS_ROWS:
-            fails.append("FleetPoolPins.json: %r want %r" % (rows, PINS_ROWS))
+            fails.append("userConfig.json poolPins: %r want %r" % (rows, PINS_ROWS))
+        if ucwire.legacy(dlls):
+            fails.append("legacy config files written: %r" % ucwire.legacy(dlls))
     finally:
         shutil.rmtree(base, ignore_errors=True)
     print("FAIL" if fails else "PASS")

@@ -24,7 +24,7 @@ return function(X)
       if v ~= nil and cg.mk[c[1]] ~= nil and v ~= cg.mk[c[1]] then
         local d = SC.read()
         SC.set(d, "global", nil, c[2], v)
-        if SC.write(d) then cg.mk[c[1]] = v; n = n + 1 else cg.mk[c[1]] = nil; X.hint("Could not write FleetShips.json") end
+        if SC.write(d) then cg.mk[c[1]] = v; n = n + 1 else cg.mk[c[1]] = nil; X.hint("Could not write userConfig.json") end
       end
     end
     if n > 0 and UI.ST and UI.ST.enabled_reset then UI.ST.enabled_reset() end   -- tags toggle takes effect at once (ship_tags T.enabled cache)

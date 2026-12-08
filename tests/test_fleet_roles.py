@@ -7,6 +7,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ucwire
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCR = os.path.join(os.path.dirname(HERE), "mods", "FleetUI", "Scripts")
 
@@ -87,9 +90,9 @@ def main():
         for f in os.listdir(SCR):
             if f.endswith(".lua"):
                 shutil.copy(os.path.join(SCR, f), scr)
-        for name, text in (("FleetRoles.txt", ROLES), ("FleetEscort.txt", ESCORT), ("StationAnchors.txt", STATIONS)):
-            with open(os.path.join(dlls, name), "w", encoding="utf-8", newline="\n") as fh:
-                fh.write(text)
+        ucwire.seed(dlls, {"roles": ROLES, "escort": ESCORT})   # roles/escort live in userConfig.json (sections roles, escort)
+        with open(os.path.join(dlls, "StationAnchors.txt"), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(STATIONS)
         drv = os.path.join(base, "drv.lua")
         with open(drv, "w", encoding="utf-8") as fh:
             fh.write(DRIVER.replace("@SRC@", scr.replace("\\", "/") + "/"))
@@ -100,11 +103,12 @@ def main():
         for k, want in WANT.items():
             if got.get(k) != want:
                 fails.append("%s: got %r want %r" % (k, got.get(k), want))
-        for name, want in (("FleetAttack.txt", ATTACK_ROW), ("FleetDefend.txt", DEFEND_ROW)):
-            p = os.path.join(dlls, name)
-            text = open(p, encoding="utf-8").read() if os.path.exists(p) else None
+        for sec, want in (("attack", ATTACK_ROW), ("defend", DEFEND_ROW)):   # written into the store, current save
+            text = ucwire.doc(dlls).get("worlds", {}).get("_default", {}).get(sec)
             if text != want:
-                fails.append("%s: %r want %r" % (name, text, want))
+                fails.append("section %s: %r want %r" % (sec, text, want))
+        if ucwire.legacy(dlls):
+            fails.append("legacy config files written: %r" % ucwire.legacy(dlls))
     finally:
         shutil.rmtree(base, ignore_errors=True)
     print("FAIL" if fails else "PASS")

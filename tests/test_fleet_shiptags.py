@@ -24,7 +24,14 @@ function LoopInGameThreadWithDelay() return 1 end
 function CancelDelayedAction() end
 local T = dofile(SRC .. "ship_tags.lua")
 T.DATA = TMP
-local function file() local f = io.open(TMP .. "FleetTags.json", "r"); if not f then return nil end; local s = f:read("a"); f:close(); return s end
+local US = dofile(SRC .. "uc_store.lua")   -- tags (rows) and roleTags (text) live in userConfig.json, current save
+US.init(TMP .. "userConfig.json", { wait_import = false })
+local function file()   -- section "tags" as compact JSON rows; nil = nothing stored
+  local rows = US.get().section("tags"); if rows == nil then return nil end
+  local o = {}
+  for _, r in ipairs(rows) do o[#o + 1] = string.format('{"id":%d,"ore":"%s"}', r.id, r.ore) end
+  return "[" .. table.concat(o, ",") .. "]"
+end
 '''
 
 BODY = r'''
@@ -55,8 +62,8 @@ local R; R = { pending = {}, confirm = function(id, nm) if R.pending[id] == nm t
   queue = function(k, id, nm) order[#order + 1] = "queue:" .. id .. "=" .. nm; q[id] = nm; R.pending[id] = nm; return true end }
 local realsave = T.save
 local realrsave = T.rsave
-T.rsave = function(...) local ok = realrsave(...); local f = io.open(TMP .. "FleetRoleTags.txt", "r"); local c = f and f:read("a") or ""; if f then f:close() end; order[#order + 1] = "rsave:" .. c:gsub("\n", ";"); return ok end
-local function rfile() local f = io.open(TMP .. "FleetRoleTags.txt", "r"); if not f then return nil end; local c = f:read("a"); f:close(); return c end
+T.rsave = function(...) local ok = realrsave(...); local c = US.get().section("roleTags") or ""; order[#order + 1] = "rsave:" .. c:gsub("\n", ";"); return ok end
+local function rfile() return US.get().section("roleTags") end
 T.save = function(...) local ok = realsave(...); order[#order + 1] = "save:" .. (file() or ""):gsub("\n", ";"); return ok end
 local ships = { { id = "7", name = "Bob", role = "Mine", assign = { ore = "Titanium" } } }
 eq(T.run(ships, R), 1, "run 1 queued")

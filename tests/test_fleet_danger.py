@@ -50,14 +50,23 @@ eq(s, "level=3\nminer=0\nhaul=1\nclean=0\nescort=1\n", "serialize order")
 local back = C.parse(s)
 eq(back.level, 3, "round trip level"); eq(back.miner, 0, "round trip miner"); eq(back.clean, 0, "round trip clean")
 
--- file read/write
-C.FILE = tmp .. "/FleetDanger.txt"
-eq(C.read().level, 2, "missing file -> defaults")
+-- store read/write (userConfig.json section danger, current save = world _default)
+local US = dofile(SRC .. "uc_store.lua")
+US.init(tmp .. "/userConfig.json", { wait_import = false })
+local function slurp(f) local h = io.open(f, "rb"); if not h then return nil end local d = h:read("a"); h:close(); return d end
+eq(C.read().level, 2, "empty store -> defaults")
+eq(C.write(C.DEF), true, "writing the defaults changes nothing")
+eq(slurp(tmp .. "/userConfig.json"), nil, "unchanged values write no file")
 eq(C.write({ level = 1, miner = 0, haul = 1, clean = 1, escort = 0 }), true, "write ok")
 local r = C.read()
 eq(r.level, 1, "read back level"); eq(r.miner, 0, "read back miner"); eq(r.escort, 0, "read back escort")
-C.FILE = tmp .. "/no_such_dir/FleetDanger.txt"
-eq(C.write(C.DEF), false, "write failure -> false")
+local f = slurp(tmp .. "/userConfig.json")
+eq(f ~= nil and f:find('"_default"', 1, true) ~= nil and f:find('"miner": "0"', 1, true) ~= nil, true, "toggle OFF stored in the current save's override (engine re-reads it)")
+eq(slurp(tmp .. "/FleetDanger.txt"), nil, "no legacy FleetDanger.txt written")
+US.init(tmp .. "/no_such_dir/userConfig.json", { wait_import = false })
+eq(C.write({ level = 1, miner = 0, haul = 1, clean = 1, escort = 0 }), false, "write failure -> false")
+US.init(tmp .. "/other.json", { wait_import = true })
+eq(C.write({ level = 1, miner = 0, haul = 1, clean = 1, escort = 0 }), false, "store not imported/ready -> write false (UI shows Could not write)")
 
 -- levels + colours
 eq(#C.levels, 3, "three selector levels"); eq(C.levels[2].id, 2, "level ids")

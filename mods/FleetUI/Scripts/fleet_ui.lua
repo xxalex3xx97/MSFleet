@@ -1670,7 +1670,7 @@ local function mineFlush()
       step("mine ini write failed")
       if m.fails >= 5 then
         m.pend = {}; m.fails = 0
-        S.msg = "Could not write FleetSettings.ini"; S.hint = true
+        S.msg = "Could not write userConfig.json"; S.hint = true
       end
       m.wAt = os.clock()
       return false
@@ -1773,7 +1773,7 @@ local function mineDefault()
     local raw = o and o.ini or MC.eff(f, sec, glob)
     if raw ~= "" then (f.gen and gen or vals)[f.k] = raw end
   end
-  S.msg = (MC.save_general(gen) and MC.save(vals, {}, {})) and "Saved as default" or "Could not write FleetSettings.ini"
+  S.msg = (MC.save_general(gen) and MC.save(vals, {}, {})) and "Saved as default" or "Could not write userConfig.json"
   S.hint = true
   K.mineDrop()
   M.repaint()
@@ -2602,8 +2602,21 @@ function M.applyWinWidth()
   if ok1 then S.winKey, S.winWo, S.winVo = key, bw, vb end
 end
 -- Text size: pref text_size_pct (FleetUiPrefs.txt next to FleetSettings.ini, Lua-written: FleetSettings.ini keys belong to the C++ config) -> pak ScaleBox Sc_TextSize.SetUserSpecifiedScale(pct/100)
-local PREF = MC.DATA .. "FleetUiPrefs.txt"
-pcall(function() local fh = io.open(PREF, "r"); if fh then LU.setPct(LU.parsePref("\n" .. (fh:read("*a") or ""))); fh:close() end end)
+-- Stored in userConfig.json section ui (key text_size_pct), GLOBAL scope (not per save). K.loadPct also runs on a store change (the importer may finish after this load).
+K.UCS = dofile(SRC .. "uc_store.lua")
+function K.loadPct()
+  local v = K.UCS.get().get("ui", "text_size_pct", nil)
+  if v then LU.setPct(LU.parsePref("\ntext_size_pct=" .. v .. "\n")) end
+end
+pcall(K.loadPct)
+-- ONE store instance for all FleetUI modules (uc_store.lua: path beside config.json, MSCore.world key when present). Any store change (C++ write, import, save switch): reset every cache that holds config, repaint.
+K.UCS.get().on_change(function()
+  pcall(function() if UI.ST then UI.ST.loaded = false end end)   -- ship_tags: tags + role tags
+  pcall(function() if UI.SN then UI.SN.loaded = false end end)   -- ship_numbers
+  K.iniBaseC = nil; S.painted = {}; S.sig = nil; S.mnCache = nil; S.rgGroups = nil; S.escGroups = nil; S.mnPins = nil   -- per-open loads (groups, escort groups, pins) reload on next paint
+  pcall(K.loadPct); pcall(M.applyTextSize, true)
+  pcall(M.repaint)
+end)
 function M.applyTextSize(force)
   pcall(function()   -- own windows: scale + value text
     if api.subScale then api.subScale(LU.pct() / 100) end
@@ -2618,7 +2631,7 @@ function M.applyTextSize(force)
 end
 function M.stepTextSize(dir)
   LU.setPct(LU.stepPct(LU.pct(), dir))
-  pcall(function() local fh = io.open(PREF, "w"); if fh then fh:write(LU.fmtPref(LU.pct())); fh:close() end end)
+  pcall(function() K.UCS.get().set("ui", "text_size_pct", LU.pct(), "global") end)
   S.sig = nil; S.painted = {}; S.mnCache = nil   -- row limits changed: force every row/text to repaint (painted = {} also clears painted.mineRows; mnCache = miners tab data cache)
   M.applyTextSize()
   M.applyWinWidth()   -- Sz_WinVirt = W/S x H/S: the window itself keeps its size
@@ -2956,6 +2969,7 @@ function M.tick()
   if not tc then tc = { sn = nil, at = -1e9 }; M.tickCache = tc end
   if os.clock() - tc.at >= 1 then tc.sn = shipsNow(); tc.at = os.clock() end
   local function snNow() return tc.sn end
+  if os.clock() - (K.ucAt or -1e9) >= 2 then K.ucAt = os.clock(); pcall(K.UCS.get().poll) end   -- userConfig.json: pick up C++ writes, world key changes (fires the cache resets above)
   pcall(UI.ST.tick, snNow, UI.R)   -- own 1 s throttle (T.PERIOD), runs with the window closed too
   pcall(function() UI.SN = UI.SN or dofile(SRC .. "ship_numbers.lua"); UI.SN.tick(snNow, UI.R) end)   -- duplicate names -> 'Name 1/2/3' (own 1 s throttle)
   if not S.page then return end

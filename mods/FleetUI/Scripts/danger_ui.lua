@@ -1,5 +1,5 @@
 -- 'Avoid dangerous sectors' checkbox (Chk_DgAvoid_<Role>) + shared 'Avoid at' selector (Sel_DgLevel_<Role>) on the Miners, Hauler, Cleaner and Escort tabs.
--- <Role> = Miner|Haul|Clean|Escort. The level is ONE value (FleetDanger.txt key level): every tab shows it on repaint. Each checkbox = its own flag (danger_cfg.lua).
+-- <Role> = Miner|Haul|Clean|Escort. The level is ONE value (userConfig.json danger.level): every tab shows it on repaint. Each checkbox = its own flag (danger_cfg.lua).
 -- Built by fleet_ui.lua M.bind: UI.DGU = dofile(SRC .. "danger_ui.lua")(X). Names: add_role_pages.py dg_rows().
 return function(X)
   local UI = X.UI
@@ -11,7 +11,7 @@ return function(X)
 
   local function save(cfg)
     if DG.write(cfg) then return true end
-    S.msg = "Could not write FleetDanger.txt"; S.hint = true
+    S.msg = "Could not write userConfig.json"; S.hint = true
     return false
   end
 

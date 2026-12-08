@@ -146,16 +146,19 @@ function M.new(deps)
   env.apply_role = function(ids, r) return deps.M.selftest_api.applyRole(ids, r) end
   env.ship_row = function() return row_of(C.sid) end
   env.data_file = function(n) return DATA .. n end
-  env.read_file = read
-  env.read_path = read
+  -- userConfig.json: a legacy config file name under DATA reads/writes its store section (fleet.read_cfg_text / write_cfg_text), never the old file
+  local function cfg_name(p) local n = type(p) == 'string' and p:sub(1, #DATA) == DATA and p:sub(#DATA + 1) or nil; return n and fleet.cfg_section and fleet.cfg_section(n) and n or nil end
+  local function rd(p) local n = cfg_name(p); if n then return fleet.read_cfg_text(n) end; return read(p) end
+  env.read_file = rd
+  env.read_path = rd
   local function remember(p)   -- first write of a path in a run: keep the original for Restore now
     if C.snap_on and not C.orig[p] then
-      local old = read(p)
+      local old = rd(p)
       C.orig[p] = { old = old }   -- original bytes (nil = file absent), diffed byte for byte at VERIFY
       write(DATA .. SNAP, "F|" .. p .. "|" .. (old and hex(old) or "-") .. "\n", "ab")
     end
   end
-  env.write_file = function(p, t) remember(p); return write(p, t) end
+  env.write_file = function(p, t) remember(p); local n = cfg_name(p); if n then return fleet.write_cfg_text(n, t or "") end; return write(p, t) end
   C.remember = remember
   env.doing = function() local r = env.ship_row(); return r and r.status_text end
   env.piloted = function() return fleet.piloted() == tonumber(C.sid) end

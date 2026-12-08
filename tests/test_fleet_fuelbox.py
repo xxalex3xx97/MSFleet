@@ -40,8 +40,9 @@ local function eq(a, b, name)
   else print("ok " .. name) end
 end
 MC = dofile(SC .. "mine_cfg.lua")
-MC.INI = INI
-UI = dofile(SC .. "ui_core.lua")
+US = dofile(SC .. "uc_store.lua")   -- settings live in userConfig.json (INI arg = its path)
+US.init(INI, { wait_import = false })
+UI =dofile(SC .. "ui_core.lua")
 HELD = false   -- true = the 0.6 s read hold after a tab change (fleet_win.lua holdReads)
 api = { ok = function(o) return type(o) == "table" and o.ok == true end, reading = function() return not HELD end,
         holdReads = function() end, itemIconOn = function() return true end }
@@ -75,7 +76,10 @@ local function click(b) local c = box(b); c.st = not c.st end
 local function ini(k, sec) return MC.get(MC.read(), sec)[k] end
 local function session(sel, extra)
   local fh = io.open(PRISTINE, "rb"); local s = fh:read("*a"); fh:close()
-  fh = io.open(INI, "wb"); fh:write(s .. (extra or "")); fh:close()
+  os.remove(INI)   -- INI = the userConfig.json of this run: start from an empty store, then store pristine + extra as the settings text
+  US.init(INI, { wait_import = false })
+  local lines, eol = MC.split_text(s .. (extra or ""))
+  assert(MC.write(lines, eol), "seed store")
   S = { painted = {}, mine = { ov = {}, pend = {}, store = {}, wAt = -1e9, fails = 0 } }   -- wAt far past: the 1 s write gate is open
   SEL = sel or {}
   W = {}
@@ -222,7 +226,7 @@ def main():
         drv = os.path.join(td, "drv.lua")
         with open(drv, "w", encoding="utf-8") as fh:
             fh.write(DRIVER)
-        work = os.path.join(td, "FleetSettings.ini")
+        work = os.path.join(td, "userConfig.json")
         p = subprocess.run([lua, drv, SC + os.sep, work, pristine, fpath],
                            capture_output=True, text=True, timeout=60)
     out = (p.stdout + p.stderr).splitlines()
