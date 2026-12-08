@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fixed: FleetUI saved your per-save settings under `_default` instead of the loaded save, so the engine never saw them (not tested in the game yet).** FleetUI loads MSCore with `require`, not as a global, so the store never found the world key and fell back to `_default` for good (live: the Danger OFF flip was written under `worlds._default`). The store now also looks at the loaded MSCore module and keeps looking until it appears. Values already stored under `_default` are not moved automatically.
+
 - **Fixed: the empty-box self-heal no longer rewrites an empty value onto an empty box (not tested in the game yet).** The live log named the box: `Edt_RlMRadius` is empty by default, and the heal "restored" that empty text on every poll, closing the read gate each time. The heal now skips boxes whose previous value is empty, so the Miners checkboxes (Danger "Avoid dangerous sectors", fuel boxes) are read again.
 
 - **Fixed: the Miners page never read its checkboxes (Danger "Avoid dangerous sectors", fuel boxes) while a mining edit box read empty (not tested in the game yet).** The self-heal that puts the previous value back into an empty edit box ran on every poll, and each rewrite closes the window read gate for 0.6 s, so the gate never opened and no checkbox change was seen. The rewrite now runs at most once per 2 s per box and logs `edit box reads empty, restoring <name>` the first time, so the box that reads empty is named in the log.
