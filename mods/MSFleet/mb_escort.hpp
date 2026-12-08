@@ -379,24 +379,15 @@ namespace
         return STR("ok");
     }
 
-    // WHAT: reads FleetEscort.txt every ESC_FILE_S. Changed text: re-parses the groups, rebuilds g_esc_want, drops ships no longer listed.
+    // WHAT: reads the store section "escort" every ESC_FILE_S. Changed text: re-parses the groups, rebuilds g_esc_want, drops ships no longer listed.
     void esc_sync_file(double dt)
     {
         g_esc_file_acc += dt;
         if (g_esc_file_acc < ESC_FILE_S) return;
         g_esc_file_acc = 0.0;
+        if (!uc_ready()) return;   // id-keyed data: wait until the save's key is known
         std::string text;
-        try
-        {
-            std::ifstream f(get_dll_dir() / "FleetEscort.txt", std::ios::binary);
-            if (f) text.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
-        }
-        catch (...) {}
-        {   // a one-read empty file (writer swap gap) keeps the last text; Lua writer = tmp + rename, 1 s read period
-            static std::string last_file; static int miss = 0;
-            if (text.empty() && !last_file.empty()) { if (fl_keep_after_miss(++miss)) text = last_file; }
-            else { miss = 0; last_file = text; }
-        }
+        try { text = uc_section_text("escort"); } catch (...) {}
         {   // haul convoys (mb_haulrun.hpp) appended; fl_esc_parse skips an id already seen, so a user FleetEscort.txt line wins
             const std::string cv = hl_convoy_text();
             if (!cv.empty()) text += ((text.empty() || text.back() == '\n') ? "" : "\n") + cv;

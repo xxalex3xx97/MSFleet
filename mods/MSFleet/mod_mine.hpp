@@ -46,47 +46,36 @@ namespace
         try { write_atomic(get_dll_dir() / "FleetStatus.txt", std::string("mine_blocked=") + (blocked ? "1" : "0") + "\n"); } catch (...) {}
     }
 
-    // WHAT: player pins (FleetPoolPins.txt, written by the FleetUI Lua): "sid|orekey|once" per line. Re-read only when the file mtime changes; missing file = no pins; bad lines skipped.
-    // WHY: pl_plan honours them (mb_pool); same file/mtime pattern as fleet_tags_refresh (mb_fleettags).
+    // WHAT: player pins = store section "poolPins" of userConfig.json (rows, written by the FleetUI Lua). Re-read only when the text changes; absent = no pins; bad rows skipped.
+    // WHY: pl_plan honours them (mb_pool); same pattern as fleet_tags_refresh (mb_fleettags).
     std::map<int, PlPin> g_pool_pins;   // ship id -> pin
     void pool_pins_refresh()
     {
         try
         {
-            static std::filesystem::file_time_type last{};
-            static bool seen = false;
-            const auto p = state_src(get_dll_dir(), "FleetPoolPins");
-            std::error_code ec;
-            const auto mt = std::filesystem::last_write_time(p, ec);
-            if (ec) { if (seen) { g_pool_pins.clear(); seen = false; } g_pin_primed = true; return; }   // no file = nothing loaded: later pins are new
-            if (seen && mt == last) return;
-            seen = true; last = mt;
+            if (!uc_ready()) return;   // id-keyed data: wait until the save's key is known
+            const std::string js = uc_section_json("poolPins");
+            if (!uc_changed("poolPins", js)) return;
+            if (js.empty()) { g_pool_pins.clear(); g_pin_primed = true; return; }   // no section = nothing loaded: later pins are new
             Rows rows;
-            state_load(get_dll_dir(), "FleetPoolPins", rows, [](const std::string& t) { std::map<int,PlPin> m; pl_pins_parse(t, m); return pl_pins_rows(m); });
+            if (!rows_decode(js, rows)) rows.clear();
             pl_pins_from_rows(rows, g_pool_pins);
             if (!g_pin_primed) { for (const auto& kv : g_pool_pins) g_pin_seq[kv.first] = kv.second.seq; g_pin_primed = true; }   // first read after game load: pins already there are recorded, not switched
         }
         catch (...) {}
     }
 
-    // WHAT: FleetShips.json (written by the FleetUI Lua) -> g_ss. Re-read only when the mtime changes; missing file = empty doc; >1 MiB or bad = empty doc (all inherit). Never throws.
+    // WHAT: store section "ships" (the per-ship settings document, written by the FleetUI Lua) -> g_ss. Re-read only when its text changes; absent = empty doc; >1 MiB or bad = empty doc (all inherit). Never throws.
     void ss_refresh()
     {
         try
         {
-            static std::filesystem::file_time_type last{};
-            static bool seen = false;
-            const auto p = get_dll_dir() / "FleetShips.json";
-            std::error_code ec;
-            const auto mt = std::filesystem::last_write_time(p, ec);
-            if (ec) { if (seen) { g_ss = SsDoc(); ++g_ss_gen; seen = false; } return; }
-            if (seen && mt == last) return;
-            seen = true; last = mt;
-            const auto sz = std::filesystem::file_size(p, ec);
-            std::string txt;
-            bool ok = !ec && sz <= 1048576;
-            if (ok) { std::ifstream f(p, std::ios::binary); std::stringstream ss; ss << f.rdbuf(); txt = ss.str(); ok = ss_parse(txt, g_ss); }
+            if (!uc_ready()) return;   // id-keyed data: wait until the save's key is known
+            const std::string js = uc_section_json("ships");
+            if (!uc_changed("ships", js)) return;
             ++g_ss_gen;
+            if (js.empty()) { g_ss = SsDoc(); return; }
+            const bool ok = js.size() <= 1048576 && ss_parse(js, g_ss);
             if (!ok) { g_ss = SsDoc(); log_line(STR("SHIPCFG corrupt: all ships inherit")); }
             else log_line(STR("SHIPCFG loaded ships=") + std::to_wstring(g_ss.ship.size()));
         }
@@ -301,6 +290,23 @@ namespace
         return false;
     }
 
+    // WHAT: reset callbacks run by uc_poll on every key / gen / ready change of the world: every reader drops what it cached and re-reads the new save's layer.
+    //       (uc_changed tags are forgotten by uc_poll itself, so ini, tags, pins and ships reload on their next call.)
+    void uc_register_resets()
+    {
+        uc_on_change([] {
+            g_ss = SsDoc(); ++g_ss_gen;                  // per-ship document (ss_refresh re-reads it)
+            g_pool_pins.clear(); g_pin_primed = false;    // pins: the next read records seq only
+            ships_extra_load();
+            g_atk_text.clear(); g_def_text.clear(); g_atk_ss_gen = 0xFFFFFFFFu; g_atk_file_acc = 1e9;   // attack / defend lines re-read at once
+            g_esc_text = "\x01"; g_esc_file_acc = 1e9;   // escort text differs from any real text: groups rebuilt at the next read
+            g_hl_acc = 1e9;                               // haul groups + routes re-read at once
+            for (auto& kv : g_hl_routes) kv.second.text = "\x01";
+            g_ini_mtime = {};                             // settings: check_config compares the ini text (forgotten by uc_poll)
+            danger_cfg_read();
+        });
+    }
+
     // WHAT: ctor body statements after the ModName setup.
     void mine_init()
     {
@@ -310,11 +316,20 @@ namespace
         ms_load(ms_err);   // logs MSCORE loaded / load failed once; each call site retries if it failed
         sc_load();         // logs SHIPCTL loaded / load failed once; Start retries (throttled)
         mb_wd::start(get_dll_dir().wstring());   // freeze watchdog thread (INI watchdog=0 idles it)
+        mbuc::g_uc_legacy_rows = [](const std::string& sec, const std::string& txt, std::string& out) {   // same parsers state_load used for the legacy .txt
+            Rows rows;
+            if (sec == "tags") rows = fleet_tags_legacy_rows(txt);
+            else if (sec == "poolPins") { std::map<int,PlPin> m; pl_pins_parse(txt, m); rows = pl_pins_rows(m); }
+            else return false;
+            out = rows_encode(rows); return true; };
+        uc_import_at_init();   // legacy config files -> userConfig.json, backed up to the backup folder, then removed (once)
+        uc_register_resets();
     }
 
     // WHAT: on_unreal_init body before hook registration.
     void mine_unreal_init()
     {
+        uc_poll();   // world key first: the settings and id-keyed data below read this save's layer
         reload_config(true);
         ships_extra_load();
         cmd_init();

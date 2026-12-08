@@ -250,25 +250,22 @@ namespace
         atk_log(sid, STR("restart: mission reset"));
     }
 
+    // WHAT: text of a store section (userConfig.json: this save's override else global; "" = absent). name = section: attack, defend, haulGroups, haulRoute, haulRoute_<rid>.
     std::string atk_read(const char* name)
     {
-        std::string text;
-        try
-        {
-            std::ifstream f(get_dll_dir() / name, std::ios::binary);
-            if (f) text.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
-        }
+        try { return uc_section_text(name); }
         catch (...) {}
-        return text;
+        return std::string();
     }
 
-    // WHAT: reads FleetAttack.txt / FleetDefend.txt every ESC_FILE_S; re-parses on text change only; drops ships no longer listed.
+    // WHAT: reads the store sections attack / defend every ESC_FILE_S; re-parses on text change only; drops ships no longer listed.
     void atk_sync_file(double dt)
     {
         g_atk_file_acc += dt;
         if (g_atk_file_acc < ESC_FILE_S) return;
         g_atk_file_acc = 0.0;
-        std::string a = atk_read("FleetAttack.txt"), d = atk_read("FleetDefend.txt");
+        if (!uc_ready()) return;   // id-keyed data: wait until the save's key is known
+        std::string a = atk_read("attack"), d = atk_read("defend");
         static int ma = 0, md = 0;   // one-read empty file (writer swap gap) keeps the last text
         if (a.empty() && !g_atk_text.empty()) { if (fl_keep_after_miss(++ma)) a = g_atk_text; } else ma = 0;
         if (d.empty() && !g_def_text.empty()) { if (fl_keep_after_miss(++md)) d = g_def_text; } else md = 0;

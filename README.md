@@ -36,7 +36,7 @@ The MSCore manager installs all of these for you.
 1. Press **F5**. The Fleet tab lists all your ships with role, what they are doing now, hull, cargo, Log and Details.
 2. Open the **Miners** tab. Under "Add to miners - free ships" click **+ Add** on a ship.
 3. Tag your docks (see below), then click **Start all** in the bottom bar.
-4. On game or save load every ship starts once by itself (`auto_start_on_load=1` in `FleetSettings.ini`; `0` turns it off).
+4. On game or save load every ship starts once by itself (`auto_start_on_load=1` in the `ini` section of `userConfig.json`; `0` turns it off).
 5. **Log** next to a ship opens its log. **EMERGENCY STOP**, **Recall to me**, **Stop all** and **Start all** are in the bottom bar.
 
 
@@ -69,7 +69,7 @@ Ore tags: `[NICKEL]`, `[TITANIUM]`, `[WATERICE]` and the other ores listed on th
 ## Troubleshooting
 
 - The log is `Binaries\Win64\ue4ss\UE4SS.log`. The Log button next to each ship shows what it is doing and why it stopped.
-- To switch the mod off without removing it, set `kill_switch=1` in `Binaries\Win64\ue4ss\Mods\MSFleet\dlls\FleetSettings.ini` (`0` turns it back on).
+- To switch the mod off without removing it, set `kill_switch=1` in the `ini` section of `Binaries\Win64\ue4ss\Mods\MSFleet\userConfig.json` (`0` turns it back on).
 - A miner that cannot find rocks writes `SEARCH` lines to `UE4SS.log`: one per sector it checks, with `reg=` (rocks in the rock registry) and `loaded=` (rocks loaded around the ship, current sector only). `DISAGREE` marks a mismatch between the two.
 - Only for bug reports: set `"debug_probes": true` in `Binaries\Win64\ue4ss\Mods\MSFleet\config.json` to turn on extra logging; set it back to `false` afterwards.
 - Compatibility report after a game update: search `COMPAT` in `UE4SS.log`, or open `MiningCompat.txt` in the mod's `logs` folder.
@@ -97,3 +97,5 @@ PolyForm Noncommercial 1.0.0, see `LICENSE`. No commercial use. It covers our ow
 ## Status
 
 Beta. This mod may become unmaintained: if a game update breaks it, pull requests are welcome.
+
+- All your choices now live in `Mods\MSFleet\userConfig.json` (beside `config.json`), with optional per-save overrides. The old files (`FleetSettings.ini`, `FleetDanger.txt`, `FleetShips.json`, ...) are imported once at the first start, copied to `Mods\MSFleet\backup\<date>\` and removed. The Fleet window is switched over in a later update. New documented keys are no longer appended to your settings: the file only holds what you set, defaults come from the code. If `userConfig.json` cannot be read (locked) or is corrupt and its `.bad` copy fails, nothing is written until it can be read.
