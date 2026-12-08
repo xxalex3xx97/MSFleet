@@ -1846,6 +1846,10 @@ namespace
     // WHY: a sector that was left once is not exhausted when it has ore; without this the belt warps away from it again.
     inline bool fl_belt_tried_reset(bool cur_in_tried, bool ore_in_sector) { return cur_in_tried && ore_in_sector; }
 
+    // WHAT: belt_target result -3 (only dangerous sectors left) while the ship's own sector cur is dangerous: the miner goes home instead of waiting there.
+    // WHY: a miner waited inside a dangerous sector with no allowed target. cur 0 = unknown sector -> false (plain wait).
+    inline bool fl_danger_go_home(int tg, int cur, bool own_dangerous) { return tg == -3 && cur > 0 && own_dangerous; }
+
     // WHAT: SEEK idle go-home: no rock in range for idle_s seconds (idle_s 0 = off). idle_nr_t is the no-rock time that claims never reset.
     // WHY: a ship waiting on a claimed rock has its belt counter held at 0 but must still go home on the idle limit.
     inline bool fl_idle_home(bool no_rock, double idle_nr_t, double idle_s) { return no_rock && idle_s > 0.0 && idle_nr_t >= idle_s; }

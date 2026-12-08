@@ -1248,6 +1248,17 @@ namespace
         trip_begin(ship, sid, m, why);
     }
 
+    // WHAT: belt result -3 with the ship's own sector dangerous: go home instead of waiting there. true = go_home started.
+    // WHY: no allowed target and the ship sits in a dangerous sector. Not when already flying/waiting home or docked (no re-trip every tick).
+    bool danger_go_home(UObject* ship, int sid, MineSt& m, int tg, int cur)
+    {
+        const int own = cur > 0 ? cur : cur_sector_id(ship);
+        if (!fl_danger_go_home(tg, own, danger_avoid(0, own, sid))) return false;
+        if (m.st == MS_TRIP || m.st == MS_HOLD || m.st == MS_DLWAIT || ship_docked(ship)) return false;
+        go_home(ship, sid, m, STR("avoiding danger"));
+        return true;
+    }
+
     // WHAT: start MS_COLLECT: laser off, tractor on, ship holds still while floating ore is pulled in. kind: col_next (0 seek next rock, 1 go home).
     // WHY: ore dropped by the laser must be pulled in before the loop leaves the rock or docks, else it is lost.
     void begin_collect(UObject* ship, int sid, MineSt& m, int kind, const std::wstring& text)
@@ -1301,6 +1312,7 @@ namespace
         std::wstring nm, why;
         const int tg = belt_target(ship, c.belt, item, m.tried, cur, nm, why, sid);
         if (tg == -2) { mine_stop_work(ship, sid); search_wipe(sid, m, item, mine_radius_m(c)); m.st = MS_OFF; m.chk_t = MINE_ROCK_CHECK_S - NR_RETRY_PAUSE_S; mset(sid, m, why); return -1; }
+        if (tg == -3 && danger_go_home(ship, sid, m, tg, cur)) return -1;   // own sector dangerous: go home
         if (tg == -3) { m.st = MS_OFF; m.chk_t = 0.0; mset(sid, m, why); return -1; }   // danger: wait here, retry on the next check
         if (tg < 0) return 0;
         if (tg == 0) { mine_stop_work(ship, sid); m.st = MS_HALT; m.err = true; mset(sid, m, STR("ERROR: ") + why, STR("ERROR: ") + why); return -1; }
@@ -1836,6 +1848,7 @@ namespace
             std::wstring nm, why2;
             const int t = belt_target(ship, c.belt, item, m.tried, cur, nm, why2, sid);
             if (t == -2) { search_wipe(sid, m, item, rad); m.st = MS_OFF; m.chk_t = MINE_ROCK_CHECK_S - NR_RETRY_PAUSE_S; mset(sid, m, why2); return; }
+            if (t == -3 && danger_go_home(ship, sid, m, t, cur)) return;   // own sector dangerous: go home
             if (t == -3) { m.st = MS_OFF; m.chk_t = 0.0; mset(sid, m, why2); return; }   // danger: wait, retry on the next check
             if (t == 0) { m.st = MS_HALT; m.err = true; mset(sid, m, STR("ERROR: ") + why2, STR("ERROR: ") + why2); return; }
             if (t > 0 && t != cur) m.warp_to = t;

@@ -2804,6 +2804,12 @@ static void t_belt_idle_tried()
     CHECK(fl_belt_tried_reset(true, true));
     CHECK(!fl_belt_tried_reset(true, false));
     CHECK(!fl_belt_tried_reset(false, true));
+    // danger go-home: -3 + own sector dangerous -> true; -3 + own safe or unknown -> false; other targets -> false
+    CHECK(fl_danger_go_home(-3, 5, true));
+    CHECK(!fl_danger_go_home(-3, 5, false));
+    CHECK(!fl_danger_go_home(-3, 0, true));
+    CHECK(!fl_danger_go_home(-2, 5, true));
+    CHECK(!fl_danger_go_home(7, 5, true));
     // idle go-home: no rock + idle_nr_t at the limit; limit 0 = off
     CHECK(fl_idle_home(true, 300.0, 300.0));
     CHECK(!fl_idle_home(true, 299.0, 300.0));
