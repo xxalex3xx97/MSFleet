@@ -1135,7 +1135,7 @@ def check_mine_cfg():  # S4: mine_cfg.lua (INI, dock lists), Mine card bindings
     keys_ok = all(('key = "%s"' % k) in mc for k in ("unload_docks_titanium", "unload_docks_nickel", "unload_docks_cobalt", "unload_docks_iridium",
                   "unload_docks_waterice", "unload_docks_silica", "unload_docks_graphite", "unload_docks_misc", "parking_docks", "refuel_docks"))
     if not keys_ok: pr.append("dock INI keys")
-    if "FleetSettings.ini" not in mc: pr.append("ini name")
+    if 'uc_store.lua' not in mc or "ini_text(" not in mc: pr.append("settings text must come from the userConfig.json store (uc_store.lua, ini_text)")
     report("s4_mine_bindings", pr)
 
 
@@ -1215,9 +1215,13 @@ def check_mine_fix():  # S4 fixes: empty-apply guard, atomic INI write, no range
     ok, ops = m_atomic_write(fs, "t.ini", "new")   # no target yet: no .bak, plain rename
     if not ok or fs.get("t.ini") != "new" or "t.ini.bak" in fs: pr.append("first write without a target")
     w = lua_body(mc, "function M.write(")
-    for pat in ('M.INI .. ".tmp"', 'M.INI .. ".bak"', "os.remove(M.INI)", "os.rename(tmp, M.INI)", "STEP FleetSettings.ini rename failed", "put(M.INI, old)", "slurp(tmp) ~= s"):
+    # the atomic tmp/bak/rename replace is now the store's job (user_config.lua mutate/write_atomic, tests/test_fleet_userconfig.py); M.write only maps the lines into it and must fail closed
+    for pat in ('UC.set("ini"', 'UC.set_section("iniShips"', "return false", "return true"):
         if pat not in w: pr.append("M.write lacks " + pat)
-    if 'io.open(M.INI, "wb")' in w: pr.append("M.write opens the target directly")
+    if "io.open" in w: pr.append("M.write opens a file directly")
+    ua = read(os.path.join(SCR, "user_config.lua"))
+    for pat in ('p .. ".tmp"', "os.remove(p)", "os.rename(tmp, p)", "read_file(S.path) ~= data"):
+        if pat not in ua: pr.append("user_config.lua lacks " + pat)
     if "never a partial" in mc: pr.append("misleading comment still there")
     if 'if ok then return true end\n  return false, "write failed"' not in mc.replace("\r\n", "\n"): pr.append("add_dock must return true on success")
     if "for _ = 1, 3 do" not in mc: pr.append("retry loop gone")
@@ -1251,7 +1255,7 @@ def check_mine_fix():  # S4 fixes: empty-apply guard, atomic INI write, no range
     if st != "retry" or fails != 4 or not pend: pr.append("4 failures keep retrying")
     calls, fails, st = m_flush(pend, {}, fails, lambda i, w: False)
     if st != "gave up" or pend or fails != 0: pr.append("5th failure must give up")
-    if "m.fails >= 5" not in fl or "Could not write FleetSettings.ini" not in fl or "m.wAt = os.clock()" not in fl: pr.append("source: give up / wAt on failure")
+    if "m.fails >= 5" not in fl or "Could not write userConfig.json" not in fl or "m.wAt = os.clock()" not in fl: pr.append("source: give up / wAt on failure")
     if "((m.fails or 0) > 0 and 3 or 1)" not in ui: pr.append("source: 3 s backoff")
     report("s4fix_write_backoff", pr)
 
@@ -2479,10 +2483,13 @@ io.open = function(n, m)
   end
   return nil
 end
-os.rename = function(a, b) files[base(b)] = files[base(a)]; files[base(a)] = nil; return true end
-os.remove = function(a) files[base(a)] = nil; return true end
+-- role setup is stored in userConfig.json (sections attack / defend): a temp store, read back through the choke point (no legacy file is written)
+local US = dofile(dir .. "uc_store.lua")
+local UP = (os.getenv("TEMP") or ".") .. "/ucrf_" .. os.time() .. ".json"
+os.remove(UP)
+US.init(UP, { wait_import = false })
 local FS = dofile(dir .. "fleet_stubs.lua")
-local function dump(tag, n) print(tag .. " " .. ((files[n] or "nil"):gsub(NL, ";"))) end
+local function dump(tag, n) print(tag .. " " .. (US.read_text(n):gsub(NL, ";"))) end
 FS.attack_set({ "7" }, { fight = true, flee = 0 })
 FS.attack_set({ "7", "9" }, { search = "hold", searchKm = 40 })
 FS.defend_set({ "7" }, { anchor = "ship:3", R = 20 })
@@ -2490,6 +2497,7 @@ FS.defend_set({ "7" }, { ["return"] = true })
 dump("A", "FleetAttack.txt"); dump("D", "FleetDefend.txt")
 FS.atk_clear({ "7" })
 dump("A2", "FleetAttack.txt"); dump("D2", "FleetDefend.txt")
+os.remove(UP)
 """
 
 

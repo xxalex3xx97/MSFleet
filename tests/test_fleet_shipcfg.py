@@ -79,42 +79,42 @@ eq(S.encode({ global = { a = {} }, role = {}, group = {}, ship = {} }), nil, "ta
 eq(S.encode({ global = { a = "t\tn\nr\r" }, role = {}, group = {}, ship = {} }):find('"a":"t\\tn\\nr\\r"', 1, true) ~= nil, true, "\\n\\t\\r escaped")
 
 -- storage
-S.FILE = TMP .. "/FleetShips.json"
+local US = dofile(SRC .. "uc_store.lua")   -- storage = userConfig.json section "ships"
+local USER = TMP .. "/userConfig.json"
+US.init(USER, { wait_import = false, stamp = function() return "T" end })
 local r, st = S.read()
 eq(st, "missing", "missing status"); eq(S.get(r, "global", nil, "x"), nil, "missing -> empty doc")
 S.set(r, "ship", 7, "fuel.h2.below", 55)
 eq(S.write(r), true, "write ok")
 local r2, st2 = S.read()
 eq(st2, "ok", "read ok"); eq(S.get(r2, "ship", 7, "fuel.h2.below"), 55, "read back")
-eq(slurp(S.FILE .. ".tmp"), nil, "tmp removed"); eq(slurp(S.FILE .. ".bak"), nil, "bak removed")
+eq(slurp(USER .. ".tmp"), nil, "tmp removed"); eq(slurp(FleetShipsLegacy or (TMP .. "/FleetShips.json")), nil, "no legacy FleetShips.json written")
 S.set(r2, "ship", 7, "fuel.h2.below", 66)
 eq(S.write(r2), true, "overwrite ok")
 eq(S.get(S.read(), "ship", 7, "fuel.h2.below"), 66, "overwrite read back")
 
--- .bak recovery (crash between remove and rename)
-local good = slurp(S.FILE)
-os.remove(S.FILE); put(S.FILE .. ".bak", good)
-local rb, sb = S.read()
-eq(sb, "ok", "missing main + good bak -> ok"); eq(S.get(rb, "ship", 7, "fuel.h2.below"), 66, "bak value")
-put(S.FILE, "garbage")
-local rc, sc = S.read()
-eq(sc, "ok", "corrupt main + good bak -> ok")
-os.remove(S.FILE .. ".bak")
+-- corrupt userConfig.json: the store keeps a copy (userConfig.<stamp>.bad), the doc is empty, a later write works
+put(USER, "garbage")
+US.init(USER, { wait_import = false, stamp = function() return "T" end })
 local rd, sd = S.read()
-eq(sd, "corrupt", "corrupt status"); eq(S.get(rd, "ship", 7, "fuel.h2.below"), nil, "corrupt -> empty doc")
+eq(sd, "missing", "corrupt store file -> empty doc"); eq(S.get(rd, "ship", 7, "fuel.h2.below"), nil, "corrupt -> empty doc")
+eq(slurp(TMP .. "/userConfig.T.bad"), "garbage", "corrupt copy kept (data not lost)")
 S.set(rd, "ship", 8, "move.allow_warp", false)
 eq(S.write(rd), true, "write after corrupt")
-eq(slurp(S.FILE .. ".corrupt"), "garbage", "corrupt copy kept")
 eq(S.get(S.read(), "ship", 8, "move.allow_warp"), false, "new content read")
 
--- oversize file -> corrupt
-put(S.FILE, string.rep(" ", S.MAXBYTES + 1) .. "{}")
-local _, so = S.read(); eq(so, "corrupt", "oversize file corrupt")
+-- a ships section that fails the strict decode -> corrupt status, empty doc (everything inherits)
+US.get().set_section("ships", { global = { a = { 1 } } }, "world")
+local rbad, sbad = S.read(); eq(sbad, "corrupt", "section with a table value is corrupt"); eq(S.get(rbad, "ship", 8, "move.allow_warp"), nil, "bad section -> empty doc")
 
--- write failure
-S.FILE = TMP .. "/no_such_dir/FleetShips.json"
+-- oversize doc refused
+local big = S.empty(); S.set(big, "global", nil, "x", string.rep("a", S.MAXBYTES + 1))
+eq(S.write(big), false, "oversize doc refused")
+
+-- write failure (store file unwritable)
+US.init(TMP .. "/no_such_dir/userConfig.json", { wait_import = false })
 eq(S.write(S.empty()), false, "write failure -> false")
-S.FILE = TMP .. "/FleetShips.json"
+US.init(USER, { wait_import = false, stamp = function() return "T" end })
 
 -- helpers
 local h = S.empty()

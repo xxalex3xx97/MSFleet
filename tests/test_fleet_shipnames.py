@@ -28,7 +28,10 @@ local fails, n = 0, 0
 local function eq(a, b, name) n = n + 1; if a ~= b then fails = fails + 1; print("FAIL " .. name .. ": got [" .. tostring(a) .. "] want [" .. tostring(b) .. "]") end end
 local N = dofile(SRC .. "ship_numbers.lua")
 N.DATA = TMP
-local function file() local f = io.open(TMP .. "FleetNames.txt", "r"); if not f then return nil end; local s = f:read("a"); f:close(); return s end
+local US = dofile(SRC .. "uc_store.lua")   -- names live in userConfig.json section "names" (current save)
+local USER = TMP .. "userConfig.json"
+US.init(USER, { wait_import = false })
+local function file() local s = US.get().section("names"); return s end   -- nil = nothing stored
 '''
 
 BODY = r'''
@@ -48,7 +51,7 @@ local function ships(list)
   for _, p in ipairs(list) do t[#t + 1] = { id = p[1], name = p[2] } end
   return t
 end
-local function reset(name) R.q = {}; R.pending = {}; N.map = {}; N.loaded = true; N.at = -1e9; os.remove(TMP .. "FleetNames.txt") end
+local function reset(name) R.q = {}; R.pending = {}; N.map = {}; N.loaded = true; N.at = -1e9; os.remove(USER); US.init(USER, { wait_import = false }) end
 
 -- three Prospectors -> 1/2/3
 reset()
@@ -57,7 +60,7 @@ eq(n3, 3, "three queued")
 eq(R.q["7"], "Prospector 1", "first gets 1")
 eq(R.q["8"], "Prospector 2", "second gets 2")
 eq(R.q["9"], "Prospector 3", "third gets 3")
-eq(file(), "7|1|Prospector\n8|2|Prospector\n9|3|Prospector\n", "FleetNames.txt written")
+eq(file(), "7|1|Prospector\n8|2|Prospector\n9|3|Prospector\n", "names section written")
 -- once numbered, nothing more
 eq(N.run(ships({ { "7", "Prospector 1" }, { "8", "Prospector 2" }, { "9", "Prospector 3" } }), R), 0, "numbered: no rename")
 
@@ -105,7 +108,7 @@ reset()
 eq(N.run(ships({ { "40", "Solo" }, { "41", "41" }, { "42", "" } }), R), 0, "unique + unreadable: no rename")
 
 -- corrupt file = empty map
-local cf = io.open(TMP .. "FleetNames.txt", "w"); cf:write("garbage\n5|x\n"); cf:close()
+US.get().set_section("names", "garbage\n5|x\n", "world")
 N.loaded = false; N.load()
 eq(next(N.map), nil, "corrupt file: empty map")
 

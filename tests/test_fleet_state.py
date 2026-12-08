@@ -124,6 +124,10 @@ def run_pins():
         for f in os.listdir(SRC):
             if f.endswith(".lua"):
                 shutil.copy(os.path.join(SRC, f), scr)
+        # pins now come from userConfig.json (section poolPins, rows as the C++ importer writes them); the legacy-file import is C++ only (test_userconfig.cpp)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import ucwire
+        ucwire.seed(dlls, {"poolPins": [{"sid": "abc", "ore": "cobalt", "once": True, "seq": 3}, {"sid": "007", "ore": "x", "once": False}, {"sid": 7, "ore": "nickel"}]})
         with open(os.path.join(dlls, "FleetPoolPins.txt"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write(PINS_LEGACY)
         drv = os.path.join(base, "drv.lua")
@@ -133,8 +137,10 @@ def run_pins():
         out = [l for l in r.stdout.splitlines() if l.startswith("pins=")]
         if r.returncode or out != [PINS_WANT]:
             fails.append("legacy pins: rc=%s got %r want %r %s" % (r.returncode, out, PINS_WANT, r.stderr.strip()))
-        if not os.path.exists(os.path.join(dlls, "FleetPoolPins.json")):
-            fails.append("legacy pins: json not written")
+        if os.path.exists(os.path.join(dlls, "FleetPoolPins.json")):
+            fails.append("legacy pins: Lua must not write FleetPoolPins.json")
+        if open(os.path.join(dlls, "FleetPoolPins.txt"), encoding="utf-8", newline="").read() != PINS_LEGACY:
+            fails.append("legacy pins: Lua must not touch the legacy FleetPoolPins.txt")
     finally:
         shutil.rmtree(base, ignore_errors=True)
     for f in fails:

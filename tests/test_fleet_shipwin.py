@@ -327,7 +327,9 @@ local function slurp(p) local f = io.open(p, "rb"); if not f then return "" end 
 FText = function(s) return { ToString = function() return s end } end
 
 local SC = dofile(SRC .. "shipcfg.lua")
-SC.FILE = TMP .. "/FleetShips.json"
+local US = dofile(SRC .. "uc_store.lua")   -- per-ship settings live in userConfig.json section "ships"
+local USER = TMP .. "/userConfig.json"
+US.init(USER, { wait_import = false })
 local C = dofile(SRC .. "ui_core.lua")
 local TREE = {}
 local function mk(name)
@@ -485,10 +487,10 @@ W.hide(); GS = {}
 
 -- failed write: message, file unchanged, repaint from file
 setsel(11); openw()
-local goodFile = SC.FILE; SC.FILE = TMP .. "/nodir/FleetShips.json"; hints = {}
+US.init(TMP .. "/nodir/userConfig.json", { wait_import = false }); hints = {}
 click("Sel_SsMoveAllowWarp")
-eq(hints[1], "Could not write FleetShips.json", "write failure message"); eq(T("Txt_SelSsMoveAllowWarp").text, "Inherit: On", "write failure: repaint from file")
-SC.FILE = goodFile; W.hide()
+eq(hints[1], "Could not write userConfig.json", "write failure message"); eq(T("Txt_SelSsMoveAllowWarp").text, "Inherit: On", "write failure: repaint from file")
+US.init(USER, { wait_import = false }); W.hide()
 
 -- page size: menu hubs compact (380 x 420), field pages fixed wide (900 x 640)
 setsel(11); openw()

@@ -28,7 +28,10 @@ local function slurp(p) local f = io.open(p, "rb"); if not f then return "" end 
 FText = function(s) return { ToString = function() return s end } end
 
 local SC = dofile(SRC .. "shipcfg.lua")
-SC.FILE = TMP .. "/FleetShips.json"; local goodFile = SC.FILE
+local US = dofile(SRC .. "uc_store.lua")   -- per-ship settings live in userConfig.json section "ships"
+local USER = TMP .. "/userConfig.json"
+local function fresh(p) US.init(p or USER, { wait_import = false }) end
+fresh()
 local C = dofile(SRC .. "ui_core.lua")
 local TREE = {}
 local function mk(name)
@@ -63,11 +66,11 @@ local function fileDoc() return (SC.read()) end
 local function put(d) assert(SC.write(d)) end
 
 -- cog autostart boxes (Pnl_Settings): global gen.autostart_load / gen.autostart_role, absent = checked
-os.remove(SC.FILE); os.remove(SC.FILE .. ".bak")
+os.remove(USER); fresh()
 local AL, AR = T("Chk_SsAutoLoad"), T("Chk_SsAutoRole")
 AL.checked, AR.checked = false, false
 D.cog(); eq(AL.checked, true, "cog: no file -> load checked"); eq(AR.checked, true, "cog: no file -> role checked")
-D.cogPoll(); eq(slurp(SC.FILE), "", "cog: untouched boxes write nothing")
+D.cogPoll(); eq(slurp(USER), "", "cog: untouched boxes write nothing")
 AL.checked = false; eq(D.cogPoll(), 1, "cog: one write")
 eq(SC.get(fileDoc(), "global", nil, "gen.autostart_load"), false, "cog: uncheck load writes false"); eq(SC.get(fileDoc(), "global", nil, "gen.autostart_role"), nil, "cog: role key stays absent")
 eq(AL.checked, false, "cog: load stays unchecked")
@@ -79,20 +82,20 @@ AL.checked, AR.checked = false, true; D.cog()
 eq(AR.checked, false, "cog: file role=false unchecks role box"); eq(AL.checked, true, "cog: file load=true checks load box")
 -- tags box: gen.tags_in_names, absent = checked
 D.cogClose()
-os.remove(SC.FILE); os.remove(SC.FILE .. ".bak")
+os.remove(USER); fresh()
 local TG = T("Chk_SsTags"); TG.checked = false
 D.cog(); eq(TG.checked, true, "cog: no file -> tags checked")
-D.cogPoll(); eq(slurp(SC.FILE), "", "cog: untouched tags box writes nothing")
+D.cogPoll(); eq(slurp(USER), "", "cog: untouched tags box writes nothing")
 TG.checked = false; D.cogPoll()
 eq(SC.get(fileDoc(), "global", nil, "gen.tags_in_names"), false, "cog: uncheck tags writes false")
 TG.checked = true; D.cogPoll(); eq(SC.get(fileDoc(), "global", nil, "gen.tags_in_names"), true, "cog: re-check tags writes true")
 D.cogClose()
 put(dg); AL.checked = true; D.cog()
 -- write failure clears the marker: box resets to the file value
-SC.FILE = TMP .. "/nodir/FleetShips.json"; hints = {}
+fresh(TMP .. "/nodir/userConfig.json"); hints = {}
 AL.checked = false; D.cogPoll()
-eq(hints[1], "Could not write FleetShips.json", "cog: write failure message"); eq(AL.checked, true, "cog: failed write -> box back to file value")
-SC.FILE = goodFile; D.cogClose()
+eq(hints[1], "Could not write userConfig.json", "cog: write failure message"); eq(AL.checked, true, "cog: failed write -> box back to file value")
+fresh(); D.cogClose()
 -- marker only set when the widget was found
 local lateC = TREE.Chk_SsAutoLoad; TREE.Chk_SsAutoLoad = nil
 D.cog(); TREE.Chk_SsAutoLoad = lateC; lateC.checked = false; D.cogPoll()
