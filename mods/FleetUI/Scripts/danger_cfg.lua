@@ -60,6 +60,36 @@ function M.write(t)
   return true
 end
 
+-- Per-ship override of the danger flag: combat.dg_avoid on the SHIP layer of the "ships" doc (set in the ship window; beats the flags above in the engine, precedence unchanged).
+-- Shown per role page: only ship-layer values count; group/role/global layers are not counted and never cleared. A ship counts on the page of its role (roles = FleetRoles id->role;
+-- no role entry = Miner; escort-file ships without a role entry count as Miner too). Ships no longer owned still count until cleared.
+local OWN_KEY = "combat.dg_avoid"
+local function SC() return dofile(SRC .. "shipcfg.lua") end
+local function role_match(role, r) if role == "Miner" then return r == nil or r == "" or r == "Mine" end return r == role end
+
+-- sorted ship ids (strings) with an own dg_avoid on this role's page
+function M.own_ids(role, roles)
+  local sc, out = SC(), {}
+  local doc = sc.read()
+  for id, L in pairs(doc.ship) do
+    if type(L[OWN_KEY]) == "boolean" and role_match(role, (roles or {})[tostring(id)]) then out[#out + 1] = tostring(id) end
+  end
+  table.sort(out)
+  return out
+end
+
+function M.own_text(n) return n == 1 and "1 ship has its own setting" or (n .. " ships have their own setting") end
+
+-- Clear press: removes combat.dg_avoid from those ships' own layer only (other keys kept), written to the current save's override. true = ok (also when nothing to clear), false = write failed
+function M.clear_own(role, roles)
+  local sc = SC()
+  local ids = M.own_ids(role, roles)
+  if #ids == 0 then return true end
+  local doc = sc.read()
+  for _, id in ipairs(ids) do sc.set(doc, "ship", id, OWN_KEY, nil) end
+  return sc.write(doc)
+end
+
 local function trim(s) return ((s or ""):match("^%s*(.-)%s*$")) end
 
 -- engine writes the level as text (None/Low/Medium/High, unscanned '?'); numeric still accepted

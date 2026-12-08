@@ -174,7 +174,8 @@ return function(X)
 
   local function paintRow(find, f)
     local n = model.names(f)
-    UI.text(find(n.lbl), f.label)
+    local ownDg = f.key == "combat.dg_avoid" and (model.state_all(doc0, f, st.sids) or "inherit") ~= "inherit"   -- own setting beats the Danger tab toggle: mark it
+    UI.text(find(n.lbl), ownDg and (f.label .. " (own setting)") or f.label)
     if f.type == "num" then
       local own = model.state_all(doc0, f, st.sids) or ""   -- nil when no ship is selected
       local shown = model.mixed(doc0, f, ctxs()) or ""

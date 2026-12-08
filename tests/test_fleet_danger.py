@@ -116,6 +116,64 @@ eq(#C.rows(nil), 0, "nil rows -> empty")
 local f = io.open(SRC .. "fleet_stubs.lua", "rb"); local src = f:read("*a"); f:close()
 eq(src:find("function fleet.sector_danger()", 1, true) ~= nil, true, "stubs define fleet.sector_danger")
 eq(src:find('"SectorDanger.txt"', 1, true) ~= nil, true, "stubs read SectorDanger.txt")
+-- per-ship override line (S4b): count / clear per role page, ship layer of combat.dg_avoid only
+US.init(tmp .. "/own.json", { wait_import = false })
+local SC = dofile(SRC .. "shipcfg.lua")
+local od = SC.empty()
+for _, id in ipairs({ "1", "2", "6" }) do SC.set(od, "ship", id, "combat.dg_avoid", id == "1") end   -- Haul x3
+SC.set(od, "ship", "1", "fuel.x", 5)                                                                 -- other key must survive
+SC.set(od, "ship", "3", "combat.dg_avoid", true)                                                     -- Clean x1
+SC.set(od, "ship", "4", "fuel.x", 7)                                                                 -- no dg_avoid: never counted
+SC.set(od, "ship", "5", "combat.dg_avoid", false)                                                    -- no role entry = Miner
+SC.set(od, "global", nil, "combat.dg_avoid", false); SC.set(od, "group", "g", "combat.dg_avoid", true); SC.set(od, "role", "Haul", "combat.dg_avoid", true)
+eq(SC.write(od), true, "seed ships doc")
+local roles = { ["1"] = "Haul", ["2"] = "Haul", ["6"] = "Haul", ["3"] = "Clean", ["4"] = "Haul" }
+eq(#C.own_ids("Haul", roles), 3, "Haul page: 3 ships")
+eq(#C.own_ids("Clean", roles), 1, "Clean page: 1 ship")
+eq(#C.own_ids("Escort", roles), 0, "Escort page: 0 ships")
+eq(#C.own_ids("Miner", roles), 1, "Miner page: ship without role entry")
+eq(#C.own_ids("Haul", nil), 0, "roles unavailable: Haul count 0 (ships count on Miner only)")
+eq(C.own_text(1), "1 ship has its own setting", "text singular")
+eq(C.own_text(3), "3 ships have their own setting", "text plural")
+local before = slurp(tmp .. "/own.json")
+C.own_ids("Haul", roles); eq(slurp(tmp .. "/own.json"), before, "counting writes nothing")
+-- UI: line + Clear hidden at 0, shown at N, clear only on press
+local S0 = { painted = {} }
+local vis, txt, clicks, repaints = {}, {}, {}, 0
+local UIs = { check_field = function() end, sel_field = function() end, text = function(o, s) txt[o] = s end,
+  bind_button = function(find, name, fn) if find(name) ~= nil then clicks[name] = fn end end }
+local DU = dofile(SRC .. "danger_ui.lua")({ UI = UIs, SRC = SRC, getS = function() return S0 end, M = { repaint = function() repaints = repaints + 1 end },
+  roles = function() return roles end, setVis = function(o, v) vis[o] = v end })
+local function find(nm) if nm:find("DgOwn", 1, true) and nm:find("Escort", 1, true) then return nil end return nm end   -- Escort: old WBP without the new widgets
+DU.paint(find, "Haul")
+eq(vis["Txt_DgOwn_Haul"], 0, "Haul line visible"); eq(vis["Btn_DgOwnClear_Haul"], 0, "Haul Clear visible")
+eq(txt["Txt_DgOwn_Haul"], "3 ships have their own setting", "Haul line text")
+eq(#C.own_ids("Haul", roles), 3, "painting does not clear")
+DU.paint(find, "Escort")
+eq(vis["Txt_DgOwn_Escort"], nil, "old WBP: absent widgets skipped, no error")
+local real = US.get().set_section
+US.get().set_section = function() return false end
+clicks["Btn_DgOwnClear_Haul"]()
+eq(S0.msg, "Could not write userConfig.json", "write failure shows the existing hint"); eq(S0.hint, true, "hint flag")
+eq(#C.own_ids("Haul", roles), 3, "failed write keeps the overrides")
+US.get().set_section = real
+clicks["Btn_DgOwnClear_Haul"]()
+eq(#C.own_ids("Haul", roles), 0, "Clear press removes the Haul ships' overrides")
+eq(#C.own_ids("Clean", roles), 1, "other role untouched")
+local od2 = SC.read()
+eq(SC.get(od2, "ship", "1", "fuel.x"), 5, "other keys of the ship kept")
+eq(SC.get(od2, "ship", "4", "fuel.x"), 7, "unrelated ship kept")
+eq(SC.get(od2, "global", nil, "combat.dg_avoid"), false, "global layer untouched")
+eq(SC.get(od2, "group", "g", "combat.dg_avoid"), true, "group layer untouched")
+eq(SC.get(od2, "role", "Haul", "combat.dg_avoid"), true, "role layer untouched")
+eq(SC.get(od2, "ship", "5", "combat.dg_avoid"), false, "Miner ship value untouched by Haul clear")
+local of = slurp(tmp .. "/own.json")
+eq(of ~= nil and of:find('"_default"', 1, true) ~= nil, true, "clear written to the current save's (world) override")
+eq(C.read().miner, 1, "danger flags readers unchanged")
+DU.paint(find, "Haul")
+eq(vis["Btn_DgOwnClear_Haul"], 1, "line + Clear hidden after clear (N==0)")
+local sw = io.open(SRC .. "ship_win.lua", "rb"); local swsrc = sw:read("*a"); sw:close()
+eq(swsrc:find('f.label .. " (own setting)"', 1, true) ~= nil and swsrc:find('f.key == "combat.dg_avoid"', 1, true) ~= nil, true, "ship window marks combat.dg_avoid label '(own setting)'")
 print("info danger checks " .. n .. ", failed " .. fails)
 '''
 
