@@ -30,7 +30,7 @@ namespace
 
     void hl_log(int rid, const std::string& s) { log_line(STR("PROBE HAUL rid=") + std::to_wstring(rid) + STR(" ") + widen(s)); }
     bool hl_alive(int sid) { return alive(find_by_id(STR("DMSPlayerShipObject"), sid)); }
-    std::string hl_route_name(int rid) { return rid == 0 ? std::string("FleetHaulRoute.txt") : "FleetHaulRoute_" + std::to_string(rid) + ".txt"; }
+    std::string hl_route_name(int rid) { return rid == 0 ? std::string("haulRoute") : "haulRoute_" + std::to_string(rid); }   // store section of a convoy's route
 
     // WHAT: emergency stop of a leader: its route stops too (escort pause). Called from act_stop.
     void hl_pause(int sid)
@@ -45,8 +45,9 @@ namespace
         g_hl_acc += dt;
         if (g_hl_acc < 2.0) return;
         g_hl_acc = 0.0;
+        if (!uc_ready()) return;   // id-keyed data: wait until the save's key is known
         std::vector<HlGroup> gs;
-        hl_parse_groups(atk_read("FleetHaulGroups.txt"), gs);
+        hl_parse_groups(atk_read("haulGroups"), gs);
         std::set<int> live;
         for (const HlGroup& g : gs) live.insert(g.rid);
         for (auto it = g_hlr.begin(); it != g_hlr.end();) { if (!live.count(it->first)) it = g_hlr.erase(it); else ++it; }

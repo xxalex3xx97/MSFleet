@@ -257,10 +257,13 @@ int main()
         Store s3 = uc_load(d2.parent_path() / "userConfig.json", ST);
         CHECK(uc_import_run(uc_import_plan(d2), s3, tmp / "imp2" / "bk", ST));
         CHECK(uc_get(s3, "", "ini", "enabled", "x") == "0" && !fs::exists(d2 / "MiningBench.ini") && fs::exists(tmp / "imp2" / "bk" / "MiningBench.ini"));
-        // nothing to import: no file created
+        // nothing to import: file created with the "imported" marker only (files 0); a later legacy file is not imported
         fs::path d3 = tmp / "imp3" / "dlls"; fs::create_directories(d3);
         Store s4 = uc_load(d3.parent_path() / "userConfig.json", ST);
-        CHECK(uc_import_run(uc_import_plan(d3), s4, tmp / "imp3" / "bk", ST) && !fs::exists(d3.parent_path() / "userConfig.json"));
+        CHECK(uc_import_run(uc_import_plan(d3), s4, tmp / "imp3" / "bk", ST) && fs::exists(d3.parent_path() / "userConfig.json"));
+        CHECK(s4.root.get("imported") && s4.root.get("imported")->get("files")->s == "0" && s4.root.get("global")->o.empty() && !fs::exists(tmp / "imp3" / "bk"));
+        wr(d3 / "FleetDanger.txt", "miner=1\n");
+        CHECK(uc_import_run(uc_import_plan(d3), s4, tmp / "imp3" / "bk", ST) && fs::exists(d3 / "FleetDanger.txt") && s4.root.get("global")->o.empty());
     }
 
     // ---- INI text trick: default text through the old parser == default text + empty store

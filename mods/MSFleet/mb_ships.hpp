@@ -103,11 +103,11 @@ int sys_id(UObject* o);   // mb_warp.hpp (defined later)
     std::map<int, int> g_laser_bad;
     std::set<int> g_laser_listed;
 
-    // ids enabled for mining (ship_enable), persisted in MiningShipsExtra.txt
+    // ids enabled for mining (ship_enable), persisted in the store section "shipsExtra" of userConfig.json (per save)
     std::set<int> g_ships_extra;
     std::set<int> g_clean_only;   // tractor-only ships (cleaners): kept in g_mine_ids for the sweep, never in the ore pool or a mining start (set by scan_and_log)
-    void ships_extra_save(){ try{ Rows rows; for (int id : g_ships_extra) rows.push_back(RowObj{ {"id", rv_num(id)} }); state_write(state_file(get_dll_dir(), "MiningShipsExtra", ".json"), rows_encode(rows)); }catch(...){ log_line(STR("MiningShipsExtra.json write failed")); } }
-    void ships_extra_load(){ try{ Rows rows; state_load(get_dll_dir(), "MiningShipsExtra", rows, [](const std::string& t) { Rows o; for (int id : fl_parse_ids(t)) o.push_back(RowObj{ {"id", rv_num(id)} }); return o; }); g_ships_extra.clear(); for (const RowObj& r : rows) { double id = 0; if (rv_num_get(r, "id", id)) g_ships_extra.insert(static_cast<int>(id)); } }catch(...){} }
+    void ships_extra_save(){ try{ Rows rows; for (int id : g_ships_extra) rows.push_back(RowObj{ {"id", rv_num(id)} }); if (!uc_set_section_json("shipsExtra", rows_encode(rows))) log_line(STR("userConfig shipsExtra write failed")); }catch(...){ log_line(STR("userConfig shipsExtra write failed")); } }
+    void ships_extra_load(){ try{ Rows rows; const std::string js = uc_section_json("shipsExtra"); if (!js.empty() && !rows_decode(js, rows)) rows.clear(); g_ships_extra.clear(); for (const RowObj& r : rows) { double id = 0; if (rv_num_get(r, "id", id)) g_ships_extra.insert(static_cast<int>(id)); } }catch(...){} }
 
     // WHAT: Health read of one ship under SEH (ctx for seh_run). ok = the property was read.
     struct HpCtx { UObject* ship; int32_t hp; bool ok; };

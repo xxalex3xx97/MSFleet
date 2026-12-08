@@ -377,16 +377,18 @@ namespace mbuc
         return k;
     }
 
-    // WHAT: plan steps 1-5. Nothing to import or already "imported" -> true, no change.
+    // WHAT: plan steps 1-5. Already "imported" -> true, no change. Nothing to import -> only the "imported" marker (files 0) is written.
     //   1 read + parse every source (any failure: abort, originals kept)   2 add sections to GLOBAL (existing global sections win), write + re-read verify
     //   3 copy every legacy file (incl. .bak/.tmp, MiningBench.ini) to backup_dir + verify bytes   4 delete originals   5 set "imported" {"at","files"}.
     // Any failure before step 4 keeps all originals; a retry on the next start is safe (idempotent).
     inline bool uc_import_run(const ImpPlan& plan, Store& st, const fs::path& backup_dir, const std::string& stamp)
     {
-        if (plan.items.empty()) return true;
         uc_reload(st, stamp);
         if (st.readonly) return false;
         if (st.root.get("imported")) return true;
+        // nothing to import: still write the marker (user 2026-12-08), so later stray legacy files are never imported over newer settings
+        if (plan.items.empty())
+            return uc_mutate(st, stamp, [&](J& r) { J m = J::obj(); m.o["at"] = J::str(stamp); m.o["files"] = J::num(0); r.o["imported"] = m; return true; });
         auto fail = [&](const std::string& why) { st.log.push_back("userConfig import aborted, originals kept: " + why); return false; };
         // 1 read
         std::vector<std::string> bytes(plan.items.size());

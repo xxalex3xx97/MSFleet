@@ -1,5 +1,5 @@
 // FILE: mods/MSFleet/mb_fleettags.hpp
-// WHAT: g_fleet_tag = ore tags Fleet itself wrote into ship names. FleetTags.json (next to the dll, written by the FleetUI Lua), rows {id, ore}; legacy FleetTags.txt "<ship id>|<orekey>" imported once; re-read only when the file mtime changes; bad lines skipped.
+// WHAT: g_fleet_tag = ore tags Fleet itself wrote into ship names. the store section "tags" of userConfig.json (written by the FleetUI Lua), rows {id, ore}; re-read only when its text changes (uc_changed); bad rows skipped.
 // WHY: lets fleet_assign_tick tell a Fleet-written tag from one the user typed (fleet_tag_user_owned in mb_logic).
 // DEPENDS ON: mb_common (get_dll_dir), mb_logic (ORE_KEY, N_ORE, tag_norm).
 // USED BY: mod_mine.hpp (fleet_assign_tick).
@@ -16,33 +16,12 @@ namespace
     {
         try
         {
-            static std::filesystem::file_time_type last{};
-            static bool seen = false;
-            const auto p = state_src(get_dll_dir(), "FleetTags");
-            std::error_code ec;
-            const auto mt = std::filesystem::last_write_time(p, ec);
-            static int miss = 0;
-            if (ec) { if (seen && !fl_keep_after_miss(++miss)) { g_fleet_tag.clear(); seen = false; } return; }
-            miss = 0;
-            if (seen && mt == last) return;
-            seen = true; last = mt;
+            if (!uc_ready()) return;   // id-keyed data: wait until the save's key is known
+            const std::string js = uc_section_json("tags");   // store section "tags" (rows {id, ore}); "" = absent
+            if (!uc_changed("tags", js)) return;
             g_fleet_tag.clear();
             Rows rows;
-            state_load(get_dll_dir(), "FleetTags", rows, [](const std::string& t) {
-                Rows o;
-                std::istringstream in(t);
-                std::string line;
-                while (std::getline(in, line))
-                {
-                    const size_t b = line.find('|');
-                    if (b == std::string::npos || b == 0) continue;
-                    const std::string ids = line.substr(0, b);
-                    if (ids.find_first_not_of("0123456789") != std::string::npos) continue;
-                    std::string key = line.substr(b + 1);
-                    while (!key.empty() && (key.back() == '\r' || key.back() == ' ')) key.pop_back();
-                    o.push_back(RowObj{ {"id", rv_num(std::atoi(ids.c_str()))}, {"ore", rv_str(key)} });
-                }
-                return o; });
+            if (!js.empty() && !rows_decode(js, rows)) rows.clear();
             for (const RowObj& r : rows)
             {
                 double id = 0;
