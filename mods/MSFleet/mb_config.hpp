@@ -575,6 +575,9 @@ namespace
     void check_config()
     {
         uc_poll();
+        static unsigned s_gen = 0xFFFFFFFFu;   // build the ini text only when the store changed (uc_gen bumps on every re-read, write and key change)
+        if (uc_gen() == s_gen) return;
+        s_gen = uc_gen();
         if (uc_changed("ini", uc_ini_text())) reload_config(false);
     }
 }

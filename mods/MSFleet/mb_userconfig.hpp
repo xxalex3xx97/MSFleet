@@ -110,10 +110,18 @@ namespace
 
     // ---------------------------------------------------------------- setters (read-modify-write inside mbuc; false = not ready / refused / failed)
     // global=true writes the global layer (migrations); else the current world's override.
+    // World-scoped writes are refused when MSCore's key / gen / ready no longer match the cache (a save switched since the last uc_poll): never write into the wrong save. No uc_poll here.
+    void uc_read_key(std::string& key, int& gen, bool& ready);   // defined below
+    bool uc_key_fresh()
+    {
+        std::string k; int g = 0; bool r = true;
+        uc_read_key(k, g, r);
+        return k == g_uc.key && g == g_uc.mgen && r == g_uc.ready;
+    }
     bool uc_set_str(const std::string& sec, const std::string& key, const std::string& val, bool global = false)
     {
         uc_init();
-        if (!global && !g_uc.ready) return false;
+        if (!global && (!g_uc.ready || !uc_key_fresh())) return false;
         const bool ok = mbuc::uc_set(g_uc.st, mbuc::uc_stamp(), global ? std::string() : g_uc.key, sec, key, val);
         uc_drain(); if (ok) { uc_note_mtime(); ++g_uc.gen; }
         return ok;
@@ -127,7 +135,7 @@ namespace
     bool uc_clear_key(const std::string& sec, const std::string& key, bool global = false)
     {
         uc_init();
-        if (!global && !g_uc.ready) return false;
+        if (!global && (!g_uc.ready || !uc_key_fresh())) return false;
         const bool ok = mbuc::uc_clear(g_uc.st, mbuc::uc_stamp(), global ? std::string() : g_uc.key, sec, key.c_str());
         uc_drain(); if (ok) { uc_note_mtime(); ++g_uc.gen; }
         return ok;
@@ -136,7 +144,7 @@ namespace
     bool uc_set_section_json(const std::string& sec, const std::string& json_text)
     {
         uc_init();
-        if (!g_uc.ready) return false;
+        if (!g_uc.ready || !uc_key_fresh()) return false;
         mbj::J v; std::string err;
         if (!mbj::parse(json_text, v, &err)) return false;
         const bool ok = mbuc::uc_set_section(g_uc.st, mbuc::uc_stamp(), g_uc.key, sec, v);
@@ -146,7 +154,7 @@ namespace
     bool uc_set_section_text(const std::string& sec, const std::string& text)
     {
         uc_init();
-        if (!g_uc.ready) return false;
+        if (!g_uc.ready || !uc_key_fresh()) return false;
         const bool ok = mbuc::uc_set_section(g_uc.st, mbuc::uc_stamp(), g_uc.key, sec, mbj::J::str(text));
         uc_drain(); if (ok) { uc_note_mtime(); ++g_uc.gen; }
         return ok;

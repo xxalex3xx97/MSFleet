@@ -188,6 +188,37 @@ int main()
         CHECK(has(s, "replaced") && s.root.get("worlds")->get("_new") == nullptr);
     }
 
+    // ---- exists but unreadable (a directory sits in place of the file): last root kept, every write refused, file untouched
+    {
+        fs::path d = tmp / "unr"; fs::create_directories(d);
+        fs::path uc = d / "userConfig.json";
+        wr(uc, "{\"version\":1,\"global\":{\"danger\":{\"miner\":\"1\"}},\"worlds\":{}}");
+        Store s = uc_load(uc, ST);
+        CHECK(uc_get(s, "", "danger", "miner", "x") == "1" && !s.unreadable);
+        fs::remove(uc); fs::create_directories(uc);
+        uc_reload(s, ST);
+        CHECK(s.unreadable && uc_get(s, "", "danger", "miner", "x") == "1" && has(s, "cannot be read"));   // old root kept, logged
+        CHECK(!uc_set(s, ST, "", "danger", "miner", "0") && fs::is_directory(uc) && has(s, "write refused"));
+        ImpPlan p; p.dir = d; p.items.push_back({uc, "x", T});
+        s.log.clear();
+        CHECK(!uc_import_run(p, s, d / "bk", ST) && has(s, "blocked by userConfig.json"));   // abort line names the blocker
+        fs::remove(uc);
+        CHECK(uc_set(s, ST, "", "danger", "miner", "0") && !s.unreadable && uc_get(s, "", "danger", "miner", "x") == "0");   // readable again: writes work
+    }
+    // ---- corrupt file and the .bad copy fails: no write, the corrupt file stays as it is
+    {
+        fs::path d = tmp / "badfail"; fs::create_directories(d);
+        fs::path uc = d / "userConfig.json";
+        wr(uc, "{not json");
+        g_uc_copy_bad = [](const fs::path&, const fs::path&) { return false; };
+        Store s = uc_load(uc, ST);
+        CHECK(s.unreadable && has(s, ".bad copy failed") && s.root.get("global")->o.empty());
+        CHECK(!uc_set(s, ST, "", "danger", "miner", "0") && rd(uc) == "{not json");
+        g_uc_copy_bad = nullptr;
+        Store s2 = uc_load(uc, ST);   // copy works: .bad written, empty config, writes allowed
+        CHECK(!s2.unreadable && count_ext(d, ".bad") == 1 && uc_set(s2, ST, "", "danger", "miner", "0"));
+    }
+
     // ---- importer
     {
         fs::path d = tmp / "imp" / "dlls"; fs::create_directories(d);
