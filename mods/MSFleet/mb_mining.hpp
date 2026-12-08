@@ -504,6 +504,21 @@ namespace
         return true;
     }
 
+    // WHAT: loaded rock actors of the ore within rad_m of the ship (the reads of belt_probe, no PROBE line). -1 = unreadable. Feeds the SEARCH evidence line of the current sector.
+    int loaded_rocks(UObject* ship, UObject* item, double rad_m)
+    {
+        ActFrame f;
+        if (!item || !act_frame(ship, f)) return -1;
+        int n = 0;
+        for (UObject* a : g_rock_actors)
+        {
+            auto it = g_rock_item.find(a);
+            if (it == g_rock_item.end() || it->second != item || !actor_ok(a)) continue;
+            ActAim r;
+            if (act_aim(f, a, r) && (rad_m <= 0.0 || r.dist_m <= rad_m)) ++n;
+        }
+        return n;
+    }
     // WHAT: PROBE belt_leave: why a sector is or is not left. Counts the loaded rocks of the ore by what leaves them out. Only when probes are on (walks every loaded rock).
     void belt_probe(int sid, const MineSt& m, UObject* item, double rad_m, const std::wstring& where)
     {
@@ -1247,6 +1262,35 @@ namespace
         mset(sid, m, STR("collecting leftover ore"), STR("Collecting leftover ore"));
     }
 
+    // WHAT: no rock found for a long time: clears every per-ship search blacklist/skip so the next check starts clean. NOT cleared: g_hazard_rocks (hull damage), other ships' claims/zones (live).
+    // WHY: a ship never idles on "nothing in range"; whatever hid the rocks is forgotten and the search starts again.
+    void search_wipe(int sid, MineSt& m, UObject* item, double rad)
+    {
+        belt_search_log_reset();
+        belt_probe(sid, m, item, rad, STR("wipe"));   // probes on only: counts what hid the rocks
+        const auto ps = g_path_skip.find(sid);
+        log_line(STR("SEARCH wipe ship=") + std::to_wstring(sid) + STR(" tried=") + std::to_wstring(m.tried.size()) + STR(" noy=") + std::to_wstring(m.noy_skip.size()) +
+                 STR(" path=") + std::to_wstring(ps != g_path_skip.end() ? ps->second.size() : 0) + STR(" depleted=") + std::to_wstring(g_depleted_rocks.size()) +
+                 STR(" polls=") + std::to_wstring(m.idle_polls));
+        m.tried.clear(); m.noy_skip.clear(); m.noy_visits.clear(); m.noy_run = 0; m.lost_n = 0; m.skip_retry_ms = 0; m.strike_n = 0; m.empty_t = 0.0; m.rng_t = 0.0;
+        path_skip_clear(sid); save_rock_picks().erase(sid);
+        g_depleted_rocks.clear();   // own line: drop it if the user says depleted rocks stay
+    }
+
+    // WHAT: docked miner, no rock for belt_empty_s: mark this sector tried, pick the next one, set m.warp_to (caller undocks, after_undock warps). false = no sector now: wait NR_RETRY_PAUSE_S.
+    // WHY: a docked ship never left a sector with no rock; the belt was only asked while undocked.
+    bool docked_hop(UObject* ship, int sid, MineSt& m, const Config& c, UObject* item)
+    {
+        const int c0 = cur_sector_id(ship);
+        if (c0 > 0) m.tried.insert(c0);
+        int cur = 0;
+        std::wstring nm, why;
+        const int t = belt_target(ship, c.belt, item, m.tried, cur, nm, why, sid);
+        if (t > 0 && t != cur) { m.warp_to = t; log_line(STR("SEARCH docked hop ship=") + std::to_wstring(sid) + STR(" from=") + std::to_wstring(cur) + STR(" to=") + std::to_wstring(t)); return true; }
+        m.empty_t = -NR_RETRY_PAUSE_S;   // no sector now (none left / danger / fuel / warp off); tried is wiped by search_wipe
+        return false;
+    }
+
     // 0 = nothing to do (belt off / already in target sector / unreadable), 1 = warp started (MS_WARP), -1 = HALT set
     // mark_cur: the current sector has no rock left, so it is skipped when choosing the next one
     int belt_go(UObject* ship, int sid, MineSt& m, const Config& c, UObject* item, bool mark_cur)
@@ -1256,7 +1300,7 @@ namespace
         int cur = 0;
         std::wstring nm, why;
         const int tg = belt_target(ship, c.belt, item, m.tried, cur, nm, why, sid);
-        if (tg == -2) { m.fin = true; m.noore = true; go_home(ship, sid, m, why); return -1; }
+        if (tg == -2) { mine_stop_work(ship, sid); search_wipe(sid, m, item, mine_radius_m(c)); m.st = MS_OFF; m.chk_t = MINE_ROCK_CHECK_S - NR_RETRY_PAUSE_S; mset(sid, m, why); return -1; }
         if (tg == -3) { m.st = MS_OFF; m.chk_t = 0.0; mset(sid, m, why); return -1; }   // danger: wait here, retry on the next check
         if (tg < 0) return 0;
         if (tg == 0) { mine_stop_work(ship, sid); m.st = MS_HALT; m.err = true; mset(sid, m, STR("ERROR: ") + why, STR("ERROR: ") + why); return -1; }
@@ -1778,8 +1822,7 @@ namespace
         const bool blocks_leave = rock_free && !rock_exists_ignoring_soft(sid, m.anchor, item, rad, &m.noy_skip, true);
         if (!in_range && !m.noy_skip.empty() && all_rocks_skipped(rock_any, rock_free))
         {
-            // every rock in range is no-yield: no belt = HALT (not an error); with a belt this sector counts as empty, the belt picks the next one
-            if (noy_all_halt(c.belt)) { if (park_try(ship, sid, m, STR("no rocks"))) return; m.st = MS_HALT; mset(sid, m, STR("rocks give no ore")); return; }
+            // every rock in range is no-yield: this sector counts as empty, the belt picks the next one
             const int c0 = cur_sector_id(ship);
             if (c0 > 0) m.tried.insert(c0);
         }
@@ -1792,7 +1835,7 @@ namespace
             int cur = 0;
             std::wstring nm, why2;
             const int t = belt_target(ship, c.belt, item, m.tried, cur, nm, why2, sid);
-            if (t == -2) { m.fin = true; m.noore = true; go_home(ship, sid, m, why2); return; }
+            if (t == -2) { search_wipe(sid, m, item, rad); m.st = MS_OFF; m.chk_t = MINE_ROCK_CHECK_S - NR_RETRY_PAUSE_S; mset(sid, m, why2); return; }
             if (t == -3) { m.st = MS_OFF; m.chk_t = 0.0; mset(sid, m, why2); return; }   // danger: wait, retry on the next check
             if (t == 0) { m.st = MS_HALT; m.err = true; mset(sid, m, STR("ERROR: ") + why2, STR("ERROR: ") + why2); return; }
             if (t > 0 && t != cur) m.warp_to = t;
@@ -1809,13 +1852,16 @@ namespace
             // belt, ship not docked: no rock in range for MINE_BELT_EMPTY_S and none of the ore at all (unlimited) -> next sector (same as SEEK)
             // WHY: the HUD list is the PLAYER's scan list and can miss whole ores (silica rocks seen on the HUD were not in it); a docked ship or belt off never asked for the world scan.
             rock_fallback_request();
-            if (!belt_off(c.belt) && !docked)
+            // belt: no rock for belt_empty_s -> next sector. Undocked: warp now. Docked: choose the sector, then fall through to the undock below (warp_to set).
+            const bool leave = !belt_off(c.belt) && belt_leave_ready(sid, m, blocks_leave, m.empty_t);
+            const int hop = nr_hop_mode(!belt_off(c.belt), docked, leave);
+            if (hop == 1 && belt_go(ship, sid, m, c, item, true) != 0) return;
+            if (hop == 2) docked_hop(ship, sid, m, c, item);
+            if (m.warp_to == 0)
             {
-                if (belt_leave_ready(sid, m, blocks_leave, m.empty_t) && belt_go(ship, sid, m, c, item, true) != 0) return;
+                if (nr_wipe_due(++m.idle_polls)) search_wipe(sid, m, item, rad);   // never idle: wipe every skip and search again
+                m.st = MS_OFF; m.chk_t = 0.0; mset(sid, m, STR("nothing in range")); belt_probe(sid, m, item, rad, STR("check")); return;   // Update 15: do not undock
             }
-            // belt off: this many empty checks in a row = HALT (IDLE_POLL_MAX)
-            if (belt_off(c.belt) && idle_poll_halt(++m.idle_polls)) { if (park_try(ship, sid, m, STR("no rocks"))) return; m.st = MS_HALT; mset(sid, m, STR("no rock in range")); return; }
-            m.st = MS_OFF; m.chk_t = 0.0; mset(sid, m, STR("nothing in range")); belt_probe(sid, m, item, rad, STR("check")); return;   // Update 15: do not undock
         }
         m.empty_t = 0.0;
         cancel_dock_job(ship, sid);
@@ -2179,7 +2225,6 @@ namespace
             if (!rock && all_rocks_skipped(rock_any, rock_free))
             {
                 m.abandon = nullptr; m.abandon_id = 0; m.col_rock = 0; g_sel_rocks.erase(sid);
-                if (noy_all_halt(c.belt)) { mine_stop_work(ship, sid); if (park_try(ship, sid, m, STR("no rocks"))) return; m.st = MS_HALT; mset(sid, m, STR("rocks give no ore")); return; }
                 if (belt_go(ship, sid, m, c, item, true) != 0) return;   // warp started, or HALT / go home (no sector left)
             }
             // approach_rock picks the nearest rock by itself (no skip lists): pin the rock rock_in_range chose (it honours the no-yield and hazard skips)
@@ -2189,6 +2234,7 @@ namespace
             m.no_rock = !rock;
             if (!rock)
             {
+                if (nr_wipe_due(++m.idle_polls)) search_wipe(sid, m, item, rad);   // never idle: wipe every skip and search again
                 const bool home = home_on(sid);
                 const bool loading = home && home_load_start(sid, ship, m, item);
                 if (loading) mset(sid, m, STR("loading base sector"), STR("Loading base sector"));
@@ -3578,11 +3624,18 @@ namespace
             int64_t sum = 0;
             for (int i : served)
             {
-                std::wstring w;
-                UObject* it = item_c(FUEL_ITEM[i], w);
-                const int64_t have = alive(it) ? inv_total(ship, it) : -1;
+                const int64_t have = ship_fuel_total(ship, i);
                 if (have > 0) sum += have;
                 if (have < c.fuel[i].amount) { done = false; left += widen(FUEL_KEY[i]) + STR(" ") + i64w(have) + STR("/") + std::to_wstring(c.fuel[i].amount) + STR(" "); }
+            }
+            // refuel filter follows the served fuels and their amounts (a changed amount re-applies; pf_start is a no-op when the rows match)
+            static std::map<int, std::vector<std::pair<std::string, int>>> s_last_fl;   // sid -> rows last handed to pf_start from here
+            if (pf_state(sid) == 2)
+            {
+                std::vector<std::pair<std::string, int>> fl;
+                for (int i : served) fl.push_back({ FUEL_ITEM[i], c.fuel[i].amount });
+                auto& last = s_last_fl[sid];
+                if (last != fl) { last = fl; std::wstring fe; pf_start(sid, fl, fe); }
             }
             // stall: fuel cargo not growing for idle_seconds after wait_seconds -> HALT (idle_seconds 0 = off)
             if (sum > m.hold_last) m.hold_idle = 0.0; else m.hold_idle += MINE_HOLD_CHECK_S;
@@ -3981,7 +4034,7 @@ namespace
             if (!(refuel ? c.fuel[i].on : unl_ore(sid, i, c))) continue;
             std::wstring w;
             UObject* it = item_c(refuel ? FUEL_ITEM[i] : ORE_ITEM[i], w);
-            const int64_t have = alive(it) ? inv_total(ship, it) : -1;
+            const int64_t have = refuel ? ship_fuel_total(ship, i) : (alive(it) ? inv_total(ship, it) : -1);
             if (have < 0) return -1;
             if (refuel) { if (have < c.fuel[i].amount) left += c.fuel[i].amount - have; }
             else left += have;
@@ -4419,8 +4472,7 @@ namespace
                 for (int i = 0; i < N_FUEL && handled == "-"; ++i)
                 {
                     if (!hc.fuel[i].on) continue;
-                    std::wstring hw; UObject* hit = item_c(FUEL_ITEM[i], hw);
-                    const int64_t have = alive(hit) ? inv_total(ship, hit) : -1;
+                    const int64_t have = ship_fuel_total(ship, i);
                     if (have < hc.fuel[i].amount) handled = FUEL_KEY[i];
                 }
             }
@@ -4524,12 +4576,10 @@ namespace
                 const int sid = kv.first;
                 UObject* ship = find_by_id(STR("DMSPlayerShipObject"), sid);
                 if (!alive(ship)) continue;
-                std::wstring w;
-                UObject* fit = item_c(FUEL_ITEM[0], w);
-                const int hv = alive(fit) ? static_cast<int>(inv_total(ship, fit)) : -1;
-                UObject* dit = item_c(FUEL_ITEM[2], w); const int dv = alive(dit) ? static_cast<int>(inv_total(ship, dit)) : -1; const int tank = (hv < 0 && dv < 0) ? -1 : std::max(hv, 0) + std::max(dv, 0);
-                UObject* wit = item_c(FUEL_ITEM[1], w);   // warp items = ITEM_WarpFuel count
-                const int wf = alive(wit) ? static_cast<int>(inv_total(ship, wit)) : -1;
+                const int hv = static_cast<int>(ship_fuel_total(ship, 0));
+                const int dv = static_cast<int>(ship_fuel_total(ship, 2));
+                const int tank = (hv < 0 && dv < 0) ? -1 : std::max(hv, 0) + std::max(dv, 0);
+                const int wf = static_cast<int>(ship_fuel_total(ship, 1));   // warp fuel on board: drive stock + cargo
                 s += std::to_string(sid) + "|" + std::to_string(tank) + "|" + std::to_string(wf) + "\n";
             }
             if (s != last) { write_atomic(get_dll_dir() / "ShipFuel.txt", s); last = s; }
@@ -4995,9 +5045,7 @@ namespace
             {
                 for (int i = 0; i < N_FUEL && !has_ore; ++i)
                 {
-                    std::wstring fw;
-                    UObject* fit = item_c(FUEL_ITEM[i], fw);
-                    if (fl_fuel_needed(alive(fit) ? inv_total(ship, fit) : -1, c.fuel[i].amount, c.fuel[i].on)) has_ore = true;
+                    if (fl_fuel_needed(ship_fuel_total(ship, i), c.fuel[i].amount, c.fuel[i].on)) has_ore = true;
                 }
             }
             const HolderState st = net_holder_working(h) ? HS_WORKING : HS_PARKED;

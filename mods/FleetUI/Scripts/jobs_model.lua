@@ -42,7 +42,11 @@ function J.status_text(raw, target_key, role, assign, x)
     if det:find("no allowed ore", 1, true) then return "Idle: no allowed ore" end
     if det:find("pool rate", 1, true) then return "Idle: no rate/Auto" end
     if det:find("parked", 1, true) then return "Parked" end
-    if det:find("no sector has the ore", 1, true) or det:find("no ore", 1, true) then return "Idle: no ore" end
+    if det:find("no sector has the ore", 1, true) then
+      local lst = tostring(x.detail or ""):match("%((rocks:[^)]*)%)")
+      return "Idle: no ore" .. (lst and (" (" .. lst .. ")") or "")
+    end
+    if det:find("no ore", 1, true) then return "Idle: no ore" end
     return w("Idle")
   end
   if base == "mining" then

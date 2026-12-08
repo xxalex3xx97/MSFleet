@@ -559,8 +559,19 @@ end
 -- Sectors state (engine, json rows; legacy Sectors.txt imported once): see sectors.lua. {} on any failure
 function fleet.sectors()
   local out = {}
-  pcall(function() out = dofile(SRC .. "sectors.lua").parse(state_lines("Sectors", { "id", "name", "ores", "ids", "at" })) end)
+  pcall(function() out = dofile(SRC .. "sectors.lua").parse(state_lines("Sectors", { "id", "name", "ores", "ids", "at", "rocks" })) end)
   return out
+end
+
+-- ore item key of a mining ship (MiningStatusX col 9), nil when unknown or "-"
+function fleet.mine_ore(id)
+  local ore
+  pcall(function()
+    for _, r in ipairs(rdlines("MiningStatusX.txt")) do
+      if r[1] == tostring(id) then if r[9] and r[9] ~= "-" and r[9] ~= "" then ore = r[9] end break end
+    end
+  end)
+  return ore
 end
 
 -- self-test hooks (S5a2): LIVE names (memory only); state JSON on disk (missing file = absent, not a failure)

@@ -21,7 +21,10 @@ function M.parse(rows)
       for n in (r[5] or ""):gmatch("[^,]+") do at[#at + 1] = tonumber(n) end
       local ok = #at == 4
       for i = 1, 4 do if at[i] == nil then ok = false end end
-      out[#out + 1] = { id = id, name = name, ores = ores, at = ok and at or nil }
+      -- rocks (col 6, optional): "ITEM_X=12,ITEM_Y=64+" (64+ = capped fallback count, exact otherwise); rk_known = field present and not "-" (the C++ side writes "-" while the rock registry is not usable)
+      local rocks, rcap = {}, {}
+      for k, n, p in (r[6] or ""):gmatch("([^,=]+)=(%d+)(%+?)") do rocks[k] = tonumber(n); rcap[k] = p == "+" end
+      out[#out + 1] = { id = id, name = name, ores = ores, at = ok and at or nil, rocks = rocks, rcap = rcap, rk_known = r[6] ~= nil and r[6] ~= "-" }
     end
   end
   table.sort(out, function(a, b)
@@ -73,7 +76,27 @@ function M.options(secs, me, specials, ctx)
       o.cols[5] = n == 0 and "" or n == 1 and ("1 station: " .. sts[1])
         or n == 2 and ("2 stations: " .. sts[1] .. ", " .. sts[2])
         or (n .. " stations: " .. sts[1] .. ", " .. sts[2] .. " +" .. (n - 2))
-      o.ores = ctx.ores and s.ores or nil
+      if ctx.ores then
+        -- ore strip: o.ores = item keys, o.orenum = count text per icon ("17,208", "64+", "?" when the rock registry is not usable), o.orehl = 1 when the first icon is the ship's ore (ctx.ore), o.none = usable registry and no rocks
+        local keys, nums = {}, {}
+        local function add(k, t) if #keys < 9 then keys[#keys + 1] = k; nums[#nums + 1] = t end end
+        local function fmt(n) local t = tostring(n); local c; repeat t, c = t:gsub("^(%d+)(%d%d%d)", "%1,%2") until c == 0 return t end
+        if ctx.ore and s.rk_known then
+          add(ctx.ore, fmt(s.rocks[ctx.ore] or 0) .. (s.rcap[ctx.ore] and "+" or ""))
+        elseif ctx.ore then
+          for _, k in ipairs(s.ores) do if k == ctx.ore then add(k, "?") end end
+        end
+        if s.rk_known then
+          local parts = {}
+          for k, n in pairs(s.rocks) do if n > 0 and k ~= ctx.ore then parts[#parts + 1] = { k, n } end end
+          table.sort(parts, function(a, b) if a[2] ~= b[2] then return a[2] > b[2] end return a[1] < b[1] end)
+          for _, p in ipairs(parts) do add(p[1], fmt(p[2]) .. (s.rcap[p[1]] and "+" or "")) end
+        else
+          for _, k in ipairs(s.ores) do if k ~= ctx.ore then add(k, "?") end end
+        end
+        o.ores, o.orenum, o.orehl = keys, nums, (ctx.ore and keys[1] == ctx.ore) and 1 or nil
+        o.none = s.rk_known and #keys == 0
+      end
     else
       o.ores = s.ores
     end

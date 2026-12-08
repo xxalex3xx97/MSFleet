@@ -1758,6 +1758,28 @@ local me = { 6, -5, 395, 0 }
 print(S.km({ 6, -5, 395, 0 }, me) .. "|" .. S.km({ 6, 85, 400, 0 }, me) .. "|" .. S.km({ 7, -5, 395, 0 }, me))
 """
 
+# 2026-12-08 Sector Selector ore strip: 6th field "ITEM_X=12,ITEM_Y=64+" (64+ = capped fallback), no field = registry unusable ("?" per static ore).
+# Output per row: id:key=count,... |highlight (1 = first icon is the ship's ore) |none (usable registry, no rocks)
+SEC_ROCKS_DRIVER = r"""local S = dofile(arg[1] .. "sectors.lua")
+local rows = { { "12", "Zeta Belt", "Iron, Ice", "ITEM_Iron, ITEM_Ice", "1,10,20,30", "ITEM_Iron=12,ITEM_Ice=64+" },
+  { "20", "Gamma", "Iron", "ITEM_Iron", "1,10,20,30", "" }, { "21", "Delta", "Iron", "ITEM_Iron", "1,10,20,30", "ITEM_Iron=1" },
+  { "22", "Epsilon", "Iron", "ITEM_Iron", "1,10,20,30" }, { "30", "Big", "Iron", "ITEM_Iron", "1,10,20,30", "ITEM_Iron=17208,ITEM_Ice=999" } }
+local secs = S.parse(rows)
+local out = {}
+for _, ctx in ipairs({ { ores = true, ore = "ITEM_Iron" }, { ores = true, ore = "ITEM_Ice" }, { ores = true } }) do
+  for _, o in ipairs(S.options(secs, nil, {}, ctx)) do
+    local t = {}
+    for k, key in ipairs(o.ores) do t[#t + 1] = key .. "=" .. o.orenum[k] end
+    out[#out + 1] = o.id .. ":" .. table.concat(t, ",") .. "|" .. tostring(o.orehl) .. "|" .. tostring(o.none) .. "|" .. o.cols[5]
+  end
+  out[#out + 1] = "--"
+end
+print(table.concat(out, "\n"))
+"""
+SEC_ROCKS_WANT = ["30:ITEM_Iron=17,208,ITEM_Ice=999|1|false|", "21:ITEM_Iron=1|1|false|", "22:ITEM_Iron=?|1|false|", "20:ITEM_Iron=0|1|false|", "12:ITEM_Iron=12,ITEM_Ice=64+|1|false|", "--",
+                  "30:ITEM_Ice=999,ITEM_Iron=17,208|1|false|", "21:ITEM_Ice=0,ITEM_Iron=1|1|false|", "22:ITEM_Iron=?|nil|false|", "20:ITEM_Ice=0|1|false|", "12:ITEM_Ice=64+,ITEM_Iron=12|1|false|", "--",
+                  "30:ITEM_Iron=17,208,ITEM_Ice=999|nil|false|", "21:ITEM_Iron=1|nil|false|", "22:ITEM_Iron=?|nil|false|", "20:|nil|true|", "12:ITEM_Ice=64+,ITEM_Iron=12|nil|false|", "--"]
+
 
 def check_r4_sectors():
     pr = []
@@ -1777,6 +1799,8 @@ def check_r4_sectors():
     got, err = run_lua(SEC_LUA_DRIVER, os.path.join(SCR, ""))
     if got is None: print("info r4: lua.exe not found, sectors.lua run skipped")
     elif got != want: pr.append("sectors.lua vs model: %r != %r (%s)" % (got, want, err))
+    got_r, err_r = run_lua(SEC_ROCKS_DRIVER, os.path.join(SCR, ""))
+    if got_r is not None and got_r != SEC_ROCKS_WANT: pr.append("sectors rock counts: %r (%s)" % (got_r, err_r))
     for pat in ("M.MINE_SPECIALS", "M.ATTACK_SPECIALS", "2.048", "function M.label", "function M.options"):
         if pat not in src: pr.append("sectors.lua lacks " + pat)
     if re.search(r"\b(FText|StaticFindObject|RegisterHook|FindAllOf|io\.open)\b", src): pr.append("sectors.lua must stay pure")
@@ -2045,14 +2069,14 @@ def check_r4_sector_modal():
     for m in re.finditer(r'setVis\(w\("(Opt_Sec_|Bdr_SecCur_)" \.\. i\), ([^\n]*)\)', w):
         if m.group(1) == "Bdr_SecCur_" and m.group(2).strip().endswith("0"): pr.append("Bdr_SecCur_ set to vis 0")
     if "Sz_ModalIcon" in w or "Sz_SecOre" in w or "Sz_ModalIcon" in ui or "Sz_SecOre" in ui: pr.append("Lua touches the fixed icon boxes")
-    for pat in ("Btn_SecOutside", "Btn_SecClose", "Edt_SecSearch", "Row_SecOres_", "Img_SecOre_", "Txt_SecName_", "Txt_SecId_", "Txt_SecDist_", "Txt_SecEmpty", "sectorSelect = sectorSelect",
+    for pat in ("Btn_SecOutside", "Btn_SecClose", "Edt_SecSearch", "Row_SecOres_", "Row_SecOres2_", "Img_SecOre_", "Txt_SecOre_", "Txt_SecNone_", "Txt_SecName_", "Txt_SecId_", "Txt_SecDist_", "Txt_SecEmpty", "sectorSelect = sectorSelect",
                 "if m.iconWait then", "m.iconT0 = m.iconT0 or os.clock()", "if S.smodal then S.smodal = nil", "if S.modal then S.modal = nil"):
         if pat not in w: pr.append("fleet_win.lua lacks " + pat)
     sp = lua_body(w, "local function sectorPick(i)")
     if not sp or sp.index("sectorClose()") > sp.index("m.onPick(o.id, o)"): pr.append("sector pick must close before onPick")
     if "if spec.open then spec.open(); return end" not in core: pr.append("sel_field: spec.open missing")
     if ui.count("openSectors(SEC.") != 3 or "SEC.ATTACK_SPECIALS" not in ui or "SEC.MINE_SPECIALS" not in ui or "SEC.WARP_SPECIALS" not in ui: pr.append("openSectors must serve Attack, Mine and Warp (L3e)")
-    for pat in ('local SEC = dofile(SRC .. "sectors.lua")', "api.sectorSelect{ options = SEC.options(secs(), me, specials, { danger = FS.sector_danger(), stations = FS.stations(), ores = opt and opt.ores })", "local function meChunk()", "local at = FS.ship_chunk(S.cur or selIds()[1])",
+    for pat in ('local SEC = dofile(SRC .. "sectors.lua")', "api.sectorSelect{ options = SEC.options(secs(), me, specials, { danger = FS.sector_danger(), stations = FS.stations(), ores = opt and opt.ores, ore = opt and opt.ore })", "local function meChunk()", "local at = FS.ship_chunk(S.cur or selIds()[1])",
                 "No sector data yet. The Mining engine writes it once the game has loaded.", 'SEC.label(v or "whole", secs())'):
         if pat not in ui: pr.append("fleet_ui.lua lacks " + pat)
     if "SEARCH_OPTS" in ui: pr.append("SEARCH_OPTS still in fleet_ui.lua")
@@ -2078,7 +2102,7 @@ def check_r4_warp():
     if '(K.MF[w].sc == "global" and global or ship)[K.MF[w].k] = o.ini' not in mf: pr.append("mineFlush writes K.MF[w].k generically (belt_sector)")
     pm, paint = lua_body(ui, "local function pollMineFields("), lua_body(ui, "local function paintMine(")
     if 'f.kind ~= "sel"' not in pm or 'if f.kind == "sel" then' not in paint: pr.append("pollMine / paintMine must skip the select-kind Belt (no Edt_RlMBelt box)")
-    if 'UI.sel_field(pr, "Sel_RlMBelt"' not in paint or "open = function() openSectors(SEC.MINE_SPECIALS, mineBelt(), mineSetBelt, { ores = true }) end" not in paint: pr.append("Sel_RlMBelt hookup")
+    if 'UI.sel_field(pr, "Sel_RlMBelt"' not in paint or "open = function() openSectors(SEC.MINE_SPECIALS, mineBelt(), mineSetBelt, { ores = true, ore = FS.mine_ore(selIds()[1]) }) end" not in paint: pr.append("Sel_RlMBelt hookup")
     if "m.ov.Belt = { disp = id, ini = id }" not in ui or "m.pend.Belt = ids" not in ui: pr.append("mineSetBelt")
     names = ui.split("M.NAMES")[1].split("\n}")[0]
     if '"Sel_RlMBelt"' not in names: pr.append("Sel_RlMBelt not in M.NAMES")
@@ -2940,7 +2964,7 @@ def check_sector_selector():  # 2026-11-30: one generic sector selector for all 
     if "api.modalSelect" in ot or "Defend which station" in gt: pr.append("group_tabs Defend must not use api.modalSelect")
     if 'X.openSectors(specials, cur, onPick, { ref = ref })' not in ot or '"station:" .. st.id' not in ot or '"none"' not in ot: pr.append("Defend must use openSectors with none + station:<id> specials")
     if "X.openSectors(SEC.ATTACK_SPECIALS, g.target, onPick, { ref = ref })" not in ot or "X.openSectors(SEC.CLEAN_SPECIALS, g.target, onPick, { ref = ref })" not in ot: pr.append("Attack/Clean must pass ref")
-    if ui.count("ores = true") != 1 or "openSectors(SEC.MINE_SPECIALS, mineBelt(), mineSetBelt, { ores = true })" not in ui: pr.append("ores=true must be passed only by the miner belt")
+    if ui.count("ores = true") != 1 or "openSectors(SEC.MINE_SPECIALS, mineBelt(), mineSetBelt, { ores = true, ore = FS.mine_ore(selIds()[1]) })" not in ui: pr.append("ores=true must be passed only by the miner belt")
     for line in ui.splitlines():
         if ("openSectors(SEC.ATTACK_SPECIALS" in line or "openSectors(SEC.WARP_SPECIALS" in line) and "ores" in line: pr.append("attack/warp openSectors must not pass ores")
     if "FS.sector_danger()" not in ui or "FS.stations()" not in ui: pr.append("openSectors must read danger + stations on each open")

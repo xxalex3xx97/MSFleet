@@ -115,9 +115,7 @@ namespace
         for (int i = 0; i < N_FUEL; ++i)
         {
             if (!c.fuel[i].on) continue;
-            std::wstring w;
-            UObject* it = item_c(FUEL_ITEM[i], w);
-            const int64_t have = alive(it) ? inv_total(ship, it) : -1;
+            const int64_t have = ship_fuel_total(ship, i);
             if (!fl_fuel_needed(have, c.fuel[i].amount, c.fuel[i].on)) continue;
             if (any) txt += STR(", ");
             txt += widen(FUEL_KEY[i]) + STR(" ") + i64w(have) + STR("/") + std::to_wstring(c.fuel[i].amount);
@@ -135,9 +133,8 @@ namespace
         for (int i = 0; i < N_FUEL; ++i)
         {
             if (!c.fuel[i].on) continue;
-            std::wstring w;
-            UObject* it = item_c(FUEL_ITEM[i], w);
-            if (alive(it)) { const int64_t v = inv_total(ship, it); if (v > 0) t += v; }
+            const int64_t v = ship_fuel_total(ship, i);
+            if (v > 0) t += v;
         }
         return t;
     }

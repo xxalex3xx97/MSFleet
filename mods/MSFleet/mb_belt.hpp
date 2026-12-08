@@ -115,14 +115,15 @@ namespace
         return s ? s->id : 0;
     }
 
-    // WHAT: round-trip fuel check for a belt sector. Same system: need = 2 * ceil(dist_km / 50) warp fuel items (1 item = 50 km); have = GetAvailableJumpFuel = items in the WarpDrive inventory (max 100). Other system: 2 * GetJumpCost <= drive.
+    // WHAT: round-trip fuel check for a belt sector. Same system: need = 2 * ceil(dist_km / 50) warp fuel items (1 item = 50 km); have = warp fuel on board = drive stock (GetAvailableJumpFuel, max 100) + warp fuel in cargo (warp_drive). Other system: 2 * GetJumpCost <= have.
     bool belt_fuel_ok(UObject* ship, const SecInfo& s, std::wstring& why)
     {
         int32_t cost = 0, drive = 0;
         std::wstring err;
         if (!ship_warp_allowed(obj_id(ship), ship)) { why = STR("warp not allowed for this ship"); return false; }
         if (!jump_cost(ship, s.sys, s.ch, cost, err)) { why = err; return false; }
-        drive = warp_drive(ship);
+        int32_t getter = -1;
+        drive = warp_drive(ship, &getter);
         if (drive < 0) { why = STR("GetAvailableJumpFuel unreadable"); return false; }
         int sys = 0;
         int64_t ch[3] = {0, 0, 0};
@@ -132,12 +133,52 @@ namespace
         long long need = 0;
         if (same) { km = dist * 2.048; need = warp_fuel_need(dist); }
         const bool ok = warp_fuel_ok(same, dist, cost, drive);
+        std::wstring cw;
+        UObject* wi = item_c(FUEL_ITEM[1], cw);
+        const int64_t cargo = alive(wi) ? inv_total(ship, wi) : -1;
         log_line(STR("FUELCHK sector=") + std::to_wstring(s.id) + STR(" rule=") + (same ? STR("km") : STR("jumpcost")) +
                  STR(" dist_km=") + std::to_wstring(static_cast<long long>(km)) + STR(" need=") + std::to_wstring(need) +
                  STR(" drive=") + std::to_wstring(drive) + STR(" jump_cost=") + std::to_wstring(cost) +
-                 STR(" round_trip_ok=") + (ok ? STR("yes") : STR("no")));
+                 STR(" round_trip_ok=") + (ok ? STR("yes") : STR("no")) + STR(" tank=") + std::to_wstring(getter) + STR(" cargo=") + i64w(cargo));
         if (!ok) why = STR("not enough warp fuel for round trip");
         return ok;
+    }
+
+    // WHAT: exact count of live registry rocks of ore item within rad_m of p (m) in system sys. -1 = registry not usable (not seeded / module off): caller uses the static list.
+    //       nearest_m gets the nearest rock distance (m) or -1. capped = the count is the nearest_n fallback (max 64), not MSCore_rockreg_count.
+    // WHY: the belt needs live rocks and the Miners tab shows the count. MSCore_rockreg_count (API 34) is exact; without it only nearest_n (64) is there.
+    int reg_ore_count(int sys, UObject* item, const double p[3], double rad_m, long long& nearest_m, bool& capped)
+    {
+        nearest_m = -1;
+        capped = false;
+        if (!reg_ok()) return -1;
+        const RegState st = reg_state();
+        if (!st.world_ok || st.world_wait || st.seeding) return -1;
+        const double rad = rad_m > 0.0 ? rad_m : MINE_BELT_NEAR_M;
+        const bool exact = g_ms.rockreg_count != nullptr;
+        std::vector<std::pair<double, RegRock>> rows;
+        if (!reg_nearest_n(sys, item, p, nullptr, rad, exact ? 1 : 64, rows)) return -1;
+        if (!rows.empty()) nearest_m = static_cast<long long>(rows[0].first);
+        if (!exact) { capped = rows.size() >= 64; return static_cast<int>(rows.size()); }
+        const int n = g_ms.rockreg_count(sys, static_cast<void*>(item), p, rad);
+        return reg_res_ok(n) ? n : -1;
+    }
+    int loaded_rocks(UObject* ship, UObject* item, double rad_m);   // defined in mb_mining.hpp (same TU)
+    // WHAT: SEARCH text last logged per ore|sector. Written on change only; search_wipe clears it so every search pass logs again.
+    std::map<std::wstring, std::wstring> g_belt_search_last;
+    void belt_search_log_reset() { g_belt_search_last.clear(); }
+    // WHAT: one SEARCH line for a candidate sector: registry count, loaded count (current sector only, else -), nearest rock, verdict.
+    // WHY: the log shows what was searched and what was found (user 2026-12-08); DISAGREE marks registry vs loaded rocks mismatch.
+    void belt_search_log(UObject* ship, UObject* item, const SecInfo& s, int rn, bool capped, long long near_m, bool ok, int cur, double rad)
+    {
+        const int loaded = s.id == cur ? loaded_rocks(ship, item, rad) : -1;
+        const std::wstring ore = ore_label(item);
+        const std::wstring verdict = ok ? STR("candidate") : rn >= 0 ? STR("skip (no live rocks)") : STR("skip (no ore in sector list)");
+        const std::wstring txt = search_line(ore, s.id, s.name, rn, loaded, near_m, verdict, capped);
+        std::wstring& last = g_belt_search_last[ore + STR("|") + std::to_wstring(s.id)];
+        if (last == txt) return;
+        last = txt;
+        log_line(txt);
     }
 
     // WHAT: the sector a ship should warp to for ore item (nullptr = any ore). Returns the sector id (>0).
@@ -162,9 +203,20 @@ namespace
         struct Cand { const SecInfo* s; double d; };
         std::vector<Cand> cands;
         int dg_skipped = 0;   // candidates skipped only because of danger (the ship's own sector is never skipped: it is not forced out)
+        const double rad = sid > 0 ? mine_radius_m(eff_cfg(sid)) : MINE_BELT_NEAR_M;
+        std::vector<SecCount> evid;   // registry rock counts of the candidate sectors (no_ore_text)
         for (const SecInfo& s : secs)
         {
-            if (s.sys != sys || tried.count(s.id) || (item && !sec_has_ore(s, item))) continue;
+            if (s.sys != sys || tried.count(s.id)) continue;
+            // candidate = a live registry rock of the ore (static ore list when the registry is not usable)
+            long long near_m = -1;
+            bool capped = false;
+            const double cp[3] = { s.ch[0] * 2048.0, s.ch[1] * 2048.0, s.ch[2] * 2048.0 };   // sector centre, same frame as the registry
+            const int rn = item ? reg_ore_count(sys, item, cp, rad, near_m, capped) : -1;
+            const bool ok = !item || belt_cand_ok(sec_has_ore(s, item), rn >= 0, rn);
+            if (item && rn >= 0) evid.push_back({ s.id, s.name, rn, capped });
+            if (item) belt_search_log(ship, item, s, rn, capped, near_m, ok, cur, rad);
+            if (!ok) continue;
             if (s.id != cur && danger_avoid(0, s.id, sid)) { ++dg_skipped; continue; }
             cands.push_back({&s, belt_score(s.id, want, cur, csq(s.ch, ch))});
         }
@@ -197,7 +249,7 @@ namespace
         {
             if (fuel_blocked) { why = fuel_why; return 0; }
             if (dg_skipped > 0) { why = STR("avoiding danger"); return -3; }
-            why = STR("no sector has ") + (item ? ore_label(item) : std::wstring(STR("the ore"))) + STR(" left to mine");
+            why = evid.empty() ? STR("no sector has ") + (item ? ore_label(item) : std::wstring(STR("the ore"))) + STR(" left to mine") : no_ore_text(evid, 4, static_cast<int>(NR_RETRY_PAUSE_S));
             return -2;
         }
         tname = best->name;
@@ -228,7 +280,24 @@ namespace
                 ids += u8(o->GetName());
             }
             const std::string where = std::to_string(e.sys) + "," + std::to_string(e.ch[0]) + "," + std::to_string(e.ch[1]) + "," + std::to_string(e.ch[2]);
-            srows.push_back(RowObj{ { "id", rv_str(std::to_string(e.id)) }, { "name", rv_str(u8(nm)) }, { "ores", rv_str(u8(ores)) }, { "ids", rv_str(ids) }, { "at", rv_str(where) } });
+            std::string rocks;   // 6th field: ore item=count of live registry rocks within the global mine radius of the sector centre ("+" = nearest_n fallback cap 64), ores with count > 0 only; "-" = registry not usable
+            {
+                const double R = mine_radius_m(g_cfg);
+                const double cp[3] = { e.ch[0] * 2048.0, e.ch[1] * 2048.0, e.ch[2] * 2048.0 };
+                bool usable = false;
+                for (int i = 0; i < N_ORE; ++i)
+                {
+                    std::wstring w;
+                    UObject* it = item_c(ORE_ITEM[i], w);
+                    long long nm = -1;
+                    bool capped = false;
+                    const int n = alive(it) ? reg_ore_count(e.sys, it, cp, R, nm, capped) : -1;
+                    if (n >= 0) usable = true;
+                    if (n > 0) rocks += (rocks.empty() ? "" : ",") + std::string(ORE_ITEM[i]) + "=" + std::to_string(n) + (capped ? "+" : "");
+                }
+                if (!usable) rocks = "-";
+            }
+            srows.push_back(RowObj{ { "id", rv_str(std::to_string(e.id)) }, { "name", rv_str(u8(nm)) }, { "ores", rv_str(u8(ores)) }, { "ids", rv_str(ids) }, { "at", rv_str(where) }, { "rocks", rv_str(rocks) } });
         }
         const std::string s = rows_encode(srows);
         static std::string last = "\x01";
