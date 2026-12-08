@@ -82,6 +82,9 @@ namespace mbuc
 
     enum Kind { K, R, T, N };
 
+    // WHAT: legacy .txt -> JSON rows text for an R section ("tags", "poolPins"). Set by the engine (mod_mine.hpp) to the same parsers state_load used; empty = .txt not convertible (import aborts, originals kept).
+    inline std::function<bool(const std::string& sec, const std::string& txt, std::string& rows_json)> g_uc_legacy_rows;
+
     // WHAT: section registry = the plan Inventory. name -> kind. "haulRoute_<rid>" is T too (one per convoy).
     inline bool uc_kind(const std::string& sec, Kind& k)
     {
@@ -140,6 +143,7 @@ namespace mbuc
         fs::path path;                  // userConfig.json
         J root;                         // always a well-formed {"version","global","worlds"} object
         bool readonly = false;          // file version > 1: reads work, every write is refused
+        bool unreadable = false;        // file exists but cannot be read (locked) or its corrupt copy (.bad) failed: root keeps the last good value, every write is refused
         bool ver_logged = false;
         std::vector<std::string> log;   // caller drains (one line each, no engine types)
     };
@@ -153,11 +157,27 @@ namespace mbuc
 
     // WHAT: (re)reads st.path into st.root. Missing/blank file = empty. Unparseable or wrong shape = copy to userConfig.<stamp>.bad (never overwrites an
     //       existing .bad: a counter suffix is added) and treat as empty. version > 1 = readonly (logged once).
+    // Test seam: replaces the .bad copy step (src, dst -> ok). Empty = fs::copy_file.
+    inline std::function<bool(const fs::path&, const fs::path&)> g_uc_copy_bad;
+
     inline void uc_reload(Store& st, const std::string& stamp)
     {
-        st.root = uc_empty_root(); st.readonly = false;
+        const bool was_unreadable = st.unreadable;
+        st.readonly = false; st.unreadable = false;
         std::string txt;
-        if (!uc_read(st.path, txt)) return;
+        if (!uc_read(st.path, txt))
+        {
+            std::error_code ec;
+            if (fs::exists(st.path, ec))
+            {   // exists but unreadable (locked / permission / not a file): keep the last good root, never write over it
+                st.unreadable = true;
+                if (!was_unreadable) st.log.push_back("userConfig.json exists but cannot be read (locked?): changes are not saved until it can be read");
+                return;
+            }
+            st.root = uc_empty_root();   // missing file = empty
+            return;
+        }
+        st.root = uc_empty_root();
         if (txt.find_first_not_of(" \t\r\n") == std::string::npos) return;
         J v; std::string err;
         bool ok = mbj::parse(txt, v, &err) && v.is_obj();
@@ -167,8 +187,15 @@ namespace mbuc
         {
             fs::path bad = st.path.parent_path() / ("userConfig." + stamp + ".bad");
             bad = uc_unique(bad);
-            std::error_code ec; fs::copy_file(st.path, bad, fs::copy_options::none, ec);
-            st.log.push_back("userConfig.json corrupt (" + err + "), copied to " + bad.filename().string() + ", using empty config");
+            std::error_code ec; bool copied;
+            if (g_uc_copy_bad) copied = g_uc_copy_bad(st.path, bad);
+            else { fs::copy_file(st.path, bad, fs::copy_options::none, ec); copied = !ec && fs::exists(bad, ec); }
+            if (copied) st.log.push_back("userConfig.json corrupt (" + err + "), copied to " + bad.filename().string() + ", using empty config");
+            else
+            {   // no backup of the corrupt file: never overwrite it
+                st.unreadable = true;
+                if (!was_unreadable) st.log.push_back("userConfig.json corrupt (" + err + ") and the .bad copy failed: using empty config, changes are not saved");
+            }
             return;
         }
         long long ver = 1;
@@ -219,6 +246,7 @@ namespace mbuc
     {
         uc_reload(st, stamp);
         if (st.readonly) return false;
+        if (st.unreadable) { st.log.push_back("userConfig.json write refused: file is unreadable or its .bad copy failed"); return false; }
         J r = st.root;
         if (!fn(r)) return false;
         const std::string data = mbj::dump(r);
@@ -317,6 +345,14 @@ namespace mbuc
             for (const char* ext : {".bak", ".tmp"}) if (fs::is_regular_file(dir / (name + ext), ec)) p.items.push_back({dir / (name + ext), "", k});
         };
         for (const F& f : FILES) add(f.file, f.sec, f.k);
+        // legacy rows as .txt (FleetTags.txt, FleetPoolPins.txt): imported only when the .json is absent (state_load rule: json wins); else backup only
+        for (const char* nm : {"FleetTags", "FleetPoolPins"})
+        {
+            const std::string t = std::string(nm) + ".txt";
+            if (!fs::is_regular_file(dir / t, ec)) continue;
+            const bool haveJson = fs::is_regular_file(dir / (std::string(nm) + ".json"), ec);
+            p.items.push_back({dir / t, haveJson ? "" : (std::string(nm) == "FleetTags" ? "tags" : "poolPins"), R});
+        }
         // MiningBench.ini: source of "ini" only when FleetSettings.ini is absent (today's migration); always backed up and deleted (user 2026-12-08)
         const bool haveFleetIni = fs::is_regular_file(dir / "FleetSettings.ini", ec);
         add("MiningBench.ini", haveFleetIni ? "" : "ini", K);
@@ -377,16 +413,19 @@ namespace mbuc
         return k;
     }
 
-    // WHAT: plan steps 1-5. Nothing to import or already "imported" -> true, no change.
+    // WHAT: plan steps 1-5. Already "imported" -> true, no change. Nothing to import -> only the "imported" marker (files 0) is written.
     //   1 read + parse every source (any failure: abort, originals kept)   2 add sections to GLOBAL (existing global sections win), write + re-read verify
     //   3 copy every legacy file (incl. .bak/.tmp, MiningBench.ini) to backup_dir + verify bytes   4 delete originals   5 set "imported" {"at","files"}.
     // Any failure before step 4 keeps all originals; a retry on the next start is safe (idempotent).
     inline bool uc_import_run(const ImpPlan& plan, Store& st, const fs::path& backup_dir, const std::string& stamp)
     {
-        if (plan.items.empty()) return true;
         uc_reload(st, stamp);
         if (st.readonly) return false;
+        if (st.unreadable) { st.log.push_back("userConfig import aborted, originals kept: blocked by " + st.path.filename().string() + " (unreadable or its .bad copy failed)"); return false; }
         if (st.root.get("imported")) return true;
+        // nothing to import: still write the marker (user 2026-12-08), so later stray legacy files are never imported over newer settings
+        if (plan.items.empty())
+            return uc_mutate(st, stamp, [&](J& r) { J m = J::obj(); m.o["at"] = J::str(stamp); m.o["files"] = J::num(0); r.o["imported"] = m; return true; });
         auto fail = [&](const std::string& why) { st.log.push_back("userConfig import aborted, originals kept: " + why); return false; };
         // 1 read
         std::vector<std::string> bytes(plan.items.size());
@@ -407,7 +446,13 @@ namespace mbuc
             else
             {
                 J v; std::string err;
-                if (!mbj::parse(bytes[i], v, &err)) return fail(it.file.filename().string() + " is not valid JSON (" + err + ")");
+                if (it.file.extension() == ".txt")
+                {
+                    std::string js;
+                    if (!g_uc_legacy_rows || !g_uc_legacy_rows(it.section, bytes[i], js)) return fail("cannot convert " + it.file.filename().string());
+                    if (!mbj::parse(js, v, &err)) return fail(it.file.filename().string() + " conversion invalid (" + err + ")");
+                }
+                else if (!mbj::parse(bytes[i], v, &err)) return fail(it.file.filename().string() + " is not valid JSON (" + err + ")");
                 secs.push_back({it.section, v});
             }
         }

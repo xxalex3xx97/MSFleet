@@ -1305,7 +1305,7 @@ static void t_pass16()
                 size_t nl = t.find('\n', ls); if (nl == std::string::npos) nl = t.size();
                 const std::string line = t.substr(ls, nl - ls); ls = nl + 1;
                 if (line.find("burst_hold") == std::string::npos) continue;
-                const bool ok = std::string(f) == "mods/MSFleet/mb_config.hpp" && line.find("ini_remove_key(text, \"esc_burst_hold\"") != std::string::npos;   // whitelist: the one-time INI cleanup
+                const bool ok = std::string(f) == "mods/MSFleet/mb_config.hpp" && line.find("{\"esc_burst_hold\", \"esc_lead_vmax_mps\"") != std::string::npos;   // whitelist: the one-time cleanup of retired keys (now in the userConfig store)
                 if (!ok) std::fprintf(stderr, "burst_hold reappeared in %s: %s\n", f, line.c_str());
                 CHECK(ok);
             }

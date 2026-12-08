@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "mb_ucore.hpp"   // mbuc::DEFAULT_INI (the default FleetSettings.ini text)
+#include "mb_userconfig.hpp"   // uc_ini_text / uc_set_str: the settings live in userConfig.json
 
 namespace
 {
@@ -189,32 +190,20 @@ namespace
 
 
 
-    // WHAT: reads MiningBench.ini. first=true also creates it with documented defaults when missing, and appends keys that older INI files lack (ensure_key). Later calls parse only.
+    // WHAT: reads the settings text from userConfig.json (uc_ini_text: default INI text + global + this save's override) through the unchanged INI parser. first=true also migrates old defaults (written back to the store) and fills keys that older files lack (ensure_key, in memory). Later calls parse only.
     // On any failure the previous config is kept and the error is logged.
     // WHY: a typo in the INI must not disable the mod or crash the tick.
     void reload_config(bool first)
     {
-        auto path = get_dll_dir() / "FleetSettings.ini";   // Fleet's own file; MiningBench.ini belongs to the standalone mod and is never written
         try
         {
-            if (first && !std::filesystem::exists(path))   // one-time migration of the old file's values
-            {
-                std::error_code mec;
-                std::filesystem::copy_file(get_dll_dir() / "MiningBench.ini", path, mec);
-            }
-            // The default file text below documents every key for the user. Its lines are data, not comments of this file.
-            if (first && !std::filesystem::exists(path))
-            {
-                std::ofstream o(path);
-                o << mbuc::DEFAULT_INI;
-                Output::send<LogLevel::Normal>(STR("[Fleet] created default {}\n"), path.wstring());
-            }
+            const std::string ini_text = uc_ini_text();   // default text + store layers; the legacy file import + backup ran in uc_import_at_init
+            uc_changed("ini", ini_text);                  // remembered: check_config reloads only when this text changes
             // kv: global keys as text. skv: per-ship sections keyed by ship ID..
             std::map<std::string, std::string> kv;
             std::map<int, std::map<std::string, std::string>> skv;
             {
-                std::ifstream f(path);
-                if (!f) throw std::runtime_error("cannot open FleetSettings.ini");
+                std::istringstream f(ini_text);
                 std::map<std::string, std::string>* cur = &kv;
                 std::string line;
                 while (std::getline(f, line))
@@ -250,22 +239,20 @@ namespace
                     {"esc_fight_range_small_lo_m", "150", "50"},
                 };
                 try
-                {
-                    std::string text; bool any = false;
-                    { std::ifstream in(path, std::ios::binary); std::ostringstream ss; ss << in.rdbuf(); text = ss.str(); }
+                {   // a stored old default / retired key is fixed in the GLOBAL ini section of userConfig.json, once (later reloads keep what the user typed)
                     for (const Mig& m : MIGS)
                     {
                         auto it = kv.find(m.key);
                         if (it == kv.end() || it->second.empty() || std::strtod(it->second.c_str(), nullptr) != std::strtod(m.old, nullptr)) continue;
                         const std::string was = it->second;
-                        bool ch = false;
-                        text = ini_replace_value(text, m.key, was, m.now, ch);
                         it->second = m.now;
-                        if (ch) { any = true; log_line(STR("PROBE INI migrate ") + widen(m.key) + STR(" ") + widen(was) + STR("->") + widen(m.now)); }
+                        if (uc_set_str("ini", m.key, m.now, true)) log_line(STR("PROBE INI migrate ") + widen(m.key) + STR(" ") + widen(was) + STR("->") + widen(m.now));
                     }
-                    { bool rch = false; text = ini_remove_key(text, "esc_burst_hold", rch); kv.erase("esc_burst_hold"); if (rch) { any = true; log_line(STR("PROBE INI removed key esc_burst_hold")); } }   // removed feature: drop the stored line once
-                    for (const char* rk : {"esc_lead_vmax_mps", "esc_bullet_dmg", "esc_bullet_inherit", "trace_interval_seconds", "escort_lookahead_ds", "escort_fight_orbit_dps", "escort_fight_standoff_m"}) { bool rch = false; text = ini_remove_key(text, rk, rch); kv.erase(rk); if (rch) { any = true; log_line(STR("PROBE INI removed key ") + widen(rk)); } }   // retired keys: drop the stored lines once
-                    if (any) write_atomic(path, text);
+                    for (const char* rk : {"esc_burst_hold", "esc_lead_vmax_mps", "esc_bullet_dmg", "esc_bullet_inherit", "trace_interval_seconds", "escort_lookahead_ds", "escort_fight_orbit_dps", "escort_fight_standoff_m"})
+                    {   // removed / retired keys: drop the stored value once
+                        if (!kv.erase(rk)) continue;
+                        if (uc_clear_key("ini", rk, true)) log_line(STR("PROBE INI removed key ") + widen(rk));
+                    }
                 }
                 catch (const std::exception& e) { log_line(STR("PROBE INI migrate failed: ") + widen(e.what())); }
             }
@@ -398,17 +385,7 @@ namespace
                     ensure_key(amt.c_str(), std::to_string(def.fuel[i].amount).c_str(), c_amt.c_str());
                 }
             }
-            if (first && !add_block.empty())
-            {
-                try
-                {
-                    std::string text;
-                    { std::ifstream in(path, std::ios::binary); std::ostringstream ss; ss << in.rdbuf(); text = ss.str(); }
-                    write_atomic(path, ini_splice(text, add_block));
-                    log_line(STR("PROBE INI add keys: ") + std::to_wstring(add_n));
-                }
-                catch (const std::exception& e) { log_line(STR("PROBE INI add failed: ") + widen(e.what())); }
-            }
+            // ensure_key only fills kv in memory now: the store keeps what the user set, missing keys use the code defaults (no file text to splice).
 
             // WHAT: bounds table (SETTING_BOUNDS, mb_logic.hpp) applied to the global section and to every [ship.<id>] section; one log line per clamped key, once per load.
             // WHY: the mod never runs with an out-of-range value; the INI file itself is left as the user wrote it.
@@ -583,26 +560,24 @@ namespace
                 g_skip.clear();
                 log_line(STR("config reloaded: ") + join_fields(new_f));
             }
-            // remember the file time, so check_config() does not reload until the file changes.
-            g_ini_mtime = std::filesystem::last_write_time(path);
+            // check_config() reloads only when the settings text changes (uc_changed at the top).
         }
         catch (const std::exception& e)
         {
             // WHY: read or parse error: the previous config stays (g_cfg unchanged) and the reason is logged. A half-edited INI must not stop the mod.
             log_line(STR("config read failed, keeping previous config: ") + widen(e.what()));
-            std::error_code ec;
-            // also remember the new file time: a broken file is then not re-parsed on every tick.
-            auto t = std::filesystem::last_write_time(path, ec);
-            if (!ec) g_ini_mtime = t;
+            // the settings text was remembered at the top (uc_changed): a broken setting is then not re-parsed on every tick.
         }
     }
 
-    // WHAT: reloads MiningBench.ini if its file time changed since the last load.
-    // WHY: lets the user edit the INI without restarting the game. (A DLL change still needs a full restart.) Called from tick_work on every scan.
+    // WHAT: polls userConfig.json (file time, world key) and reloads the settings when their text changed (hand edit, UI write, other save loaded).
+    // WHY: lets the user edit userConfig.json without restarting the game. (A DLL change still needs a full restart.) Called from tick_work and every second from compat_killed.
     void check_config()
     {
-        std::error_code ec;
-        auto t = std::filesystem::last_write_time(get_dll_dir() / "FleetSettings.ini", ec);
-        if (!ec && t != g_ini_mtime) reload_config(false);
+        uc_poll();
+        static unsigned s_gen = 0xFFFFFFFFu;   // build the ini text only when the store changed (uc_gen bumps on every re-read, write and key change)
+        if (uc_gen() == s_gen) return;
+        s_gen = uc_gen();
+        if (uc_changed("ini", uc_ini_text())) reload_config(false);
     }
 }

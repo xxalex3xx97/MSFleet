@@ -316,12 +316,18 @@ namespace
     void ch_scan_release();
     bool ch_scan_held();
 
-    // WHAT: re-read FleetDanger.txt into g_dg_cfg. Missing file = defaults.
+    // WHAT: re-read the danger settings (store section "danger": this save's override else global) into g_dg_cfg through dg_parse. Missing keys = defaults. One log line when the values change.
     void danger_cfg_read()
     {
+        uc_poll();
         std::string text;
-        try { std::ifstream f(get_dll_dir() / "FleetDanger.txt", std::ios::binary); if (f) text.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()); } catch (...) {}
-        g_dg_cfg = dg_parse(text);
+        for (const char* k : {"level", "miner", "haul", "clean", "escort"}) { const std::string v = uc_get_str("danger", k, ""); if (!v.empty()) text += std::string(k) + "=" + v + "\n"; }
+        const DgCfg n = dg_parse(text);
+        static bool first = true;
+        if (first || n.level != g_dg_cfg.level || n.miner != g_dg_cfg.miner || n.haul != g_dg_cfg.haul || n.clean != g_dg_cfg.clean || n.escort != g_dg_cfg.escort)
+            log_line(STR("DANGER cfg miner=") + std::to_wstring(n.miner ? 1 : 0) + STR(" haul=") + std::to_wstring(n.haul ? 1 : 0) + STR(" clean=") + std::to_wstring(n.clean ? 1 : 0) + STR(" escort=") + std::to_wstring(n.escort ? 1 : 0) + STR(" level=") + std::to_wstring(n.level));
+        first = false;
+        g_dg_cfg = n;
     }
 
     // WHAT: true when a role (0 miner, 1 haul, 2 clean, 3 escort) must skip sector sector_id now. Never-scanned sector = false.
@@ -554,11 +560,11 @@ namespace
         log_line(STR("CLUTTER sectors=") + std::to_wstring(g_clutter.size()) + STR(" known=") + (g_clutter_known ? STR("1") : STR("0")));
     }
 
-    // WHAT: FleetClean.txt line of ship sid (re-read on every call, only used at a clean / Start command). Not listed: id 0.
+    // WHAT: clean line of ship sid from the store (section "clean", read on every call, only used at a clean / Start command). Not listed: id 0. Not ready (save loading) = not listed.
     CleanLine clean_line_of(int sid)
     {
-        std::string text;
-        try { std::ifstream f(get_dll_dir() / "FleetClean.txt", std::ios::binary); if (f) text.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()); } catch (...) {}
+        if (!uc_ready()) return CleanLine();
+        const std::string text = uc_section_text("clean");
         for (const CleanLine& l : clean_parse(text)) if (l.id == sid) return l;
         return CleanLine();
     }

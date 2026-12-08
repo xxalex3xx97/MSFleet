@@ -188,6 +188,37 @@ int main()
         CHECK(has(s, "replaced") && s.root.get("worlds")->get("_new") == nullptr);
     }
 
+    // ---- exists but unreadable (a directory sits in place of the file): last root kept, every write refused, file untouched
+    {
+        fs::path d = tmp / "unr"; fs::create_directories(d);
+        fs::path uc = d / "userConfig.json";
+        wr(uc, "{\"version\":1,\"global\":{\"danger\":{\"miner\":\"1\"}},\"worlds\":{}}");
+        Store s = uc_load(uc, ST);
+        CHECK(uc_get(s, "", "danger", "miner", "x") == "1" && !s.unreadable);
+        fs::remove(uc); fs::create_directories(uc);
+        uc_reload(s, ST);
+        CHECK(s.unreadable && uc_get(s, "", "danger", "miner", "x") == "1" && has(s, "cannot be read"));   // old root kept, logged
+        CHECK(!uc_set(s, ST, "", "danger", "miner", "0") && fs::is_directory(uc) && has(s, "write refused"));
+        ImpPlan p; p.dir = d; p.items.push_back({uc, "x", T});
+        s.log.clear();
+        CHECK(!uc_import_run(p, s, d / "bk", ST) && has(s, "blocked by userConfig.json"));   // abort line names the blocker
+        fs::remove(uc);
+        CHECK(uc_set(s, ST, "", "danger", "miner", "0") && !s.unreadable && uc_get(s, "", "danger", "miner", "x") == "0");   // readable again: writes work
+    }
+    // ---- corrupt file and the .bad copy fails: no write, the corrupt file stays as it is
+    {
+        fs::path d = tmp / "badfail"; fs::create_directories(d);
+        fs::path uc = d / "userConfig.json";
+        wr(uc, "{not json");
+        g_uc_copy_bad = [](const fs::path&, const fs::path&) { return false; };
+        Store s = uc_load(uc, ST);
+        CHECK(s.unreadable && has(s, ".bad copy failed") && s.root.get("global")->o.empty());
+        CHECK(!uc_set(s, ST, "", "danger", "miner", "0") && rd(uc) == "{not json");
+        g_uc_copy_bad = nullptr;
+        Store s2 = uc_load(uc, ST);   // copy works: .bad written, empty config, writes allowed
+        CHECK(!s2.unreadable && count_ext(d, ".bad") == 1 && uc_set(s2, ST, "", "danger", "miner", "0"));
+    }
+
     // ---- importer
     {
         fs::path d = tmp / "imp" / "dlls"; fs::create_directories(d);
@@ -257,10 +288,31 @@ int main()
         Store s3 = uc_load(d2.parent_path() / "userConfig.json", ST);
         CHECK(uc_import_run(uc_import_plan(d2), s3, tmp / "imp2" / "bk", ST));
         CHECK(uc_get(s3, "", "ini", "enabled", "x") == "0" && !fs::exists(d2 / "MiningBench.ini") && fs::exists(tmp / "imp2" / "bk" / "MiningBench.ini"));
-        // nothing to import: no file created
+        // legacy rows as .txt only: converted by the engine hook, backed up, deleted; a .txt next to a .json is backup-only
+        {
+            fs::path d4 = tmp / "imp4" / "dlls"; fs::create_directories(d4);
+            wr(d4 / "FleetTags.txt", "12|waterice\n"); wr(d4 / "FleetPoolPins.txt", "7|nickel|1\n"); wr(d4 / "FleetPoolPins.json", "[]");
+            g_uc_legacy_rows = [](const std::string& sec, const std::string& txt, std::string& out) { out = "[{\"sec\":\"" + sec + "\",\"n\":" + std::to_string(txt.size()) + "}]"; return true; };
+            Store s5 = uc_load(d4.parent_path() / "userConfig.json", ST);
+            CHECK(uc_import_run(uc_import_plan(d4), s5, tmp / "imp4" / "bk", ST));
+            const J* tg = s5.root.get("global")->get("tags");
+            CHECK(tg && tg->t == J::Arr && tg->a.size() == 1 && tg->a[0].get("sec")->s == "tags");
+            CHECK(s5.root.get("global")->get("poolPins") && s5.root.get("global")->get("poolPins")->a.empty());   // the .json wins over the .txt
+            CHECK(!fs::exists(d4 / "FleetTags.txt") && !fs::exists(d4 / "FleetPoolPins.txt") && !fs::exists(d4 / "FleetPoolPins.json"));
+            CHECK(fs::exists(tmp / "imp4" / "bk" / "FleetTags.txt") && fs::exists(tmp / "imp4" / "bk" / "FleetPoolPins.txt"));
+            // no converter = abort, originals kept
+            fs::path d5 = tmp / "imp5" / "dlls"; fs::create_directories(d5); wr(d5 / "FleetTags.txt", "1|x\n");
+            g_uc_legacy_rows = nullptr;
+            Store s6 = uc_load(d5.parent_path() / "userConfig.json", ST);
+            CHECK(!uc_import_run(uc_import_plan(d5), s6, tmp / "imp5" / "bk", ST) && fs::exists(d5 / "FleetTags.txt"));
+        }
+        // nothing to import: file created with the "imported" marker only (files 0); a later legacy file is not imported
         fs::path d3 = tmp / "imp3" / "dlls"; fs::create_directories(d3);
         Store s4 = uc_load(d3.parent_path() / "userConfig.json", ST);
-        CHECK(uc_import_run(uc_import_plan(d3), s4, tmp / "imp3" / "bk", ST) && !fs::exists(d3.parent_path() / "userConfig.json"));
+        CHECK(uc_import_run(uc_import_plan(d3), s4, tmp / "imp3" / "bk", ST) && fs::exists(d3.parent_path() / "userConfig.json"));
+        CHECK(s4.root.get("imported") && s4.root.get("imported")->get("files")->s == "0" && s4.root.get("global")->o.empty() && !fs::exists(tmp / "imp3" / "bk"));
+        wr(d3 / "FleetDanger.txt", "miner=1\n");
+        CHECK(uc_import_run(uc_import_plan(d3), s4, tmp / "imp3" / "bk", ST) && fs::exists(d3 / "FleetDanger.txt") && s4.root.get("global")->o.empty());
     }
 
     // ---- INI text trick: default text through the old parser == default text + empty store

@@ -134,6 +134,7 @@ namespace
         int (*ship_repair)(int, int, int, wchar_t*, int) = nullptr;
         int (*ship_repair_need)(int) = nullptr;
         int (*world_paused)() = nullptr;
+        int (*world_key)(char*, int, int*, int*) = nullptr;   // optional (MSCore API 35): missing = world key unknown
         int (*stations)(MsStationName*, int) = nullptr;
         int (*scan)(int, long long, const char*, int, int, MsScanRow*, int) = nullptr;
         int (*ship_mining_caps)(void*) = nullptr;   // optional (MSCore 15+): missing = mining laser gate off
@@ -223,6 +224,7 @@ namespace
             m.ship_repair_need = reinterpret_cast<int (*)(int)>(GetProcAddress(h, "MSCore_ship_repair_need"));
             m.ship_zero = reinterpret_cast<int (*)(int, wchar_t*, int)>(GetProcAddress(h, "MSCore_ship_zero"));
             m.world_paused = reinterpret_cast<int (*)()>(GetProcAddress(h, "MSCore_world_paused"));
+            m.world_key = reinterpret_cast<int (*)(char*, int, int*, int*)>(GetProcAddress(h, "MSCore_world_key"));   // optional (35)
             m.stations = reinterpret_cast<int (*)(MsStationName*, int)>(GetProcAddress(h, "MSCore_stations"));   // optional: missing = station names off
             m.scan = reinterpret_cast<int (*)(int, long long, const char*, int, int, MsScanRow*, int)>(GetProcAddress(h, "MSCore_scan"));   // optional: missing = piloted ship unknown
             m.ship_mining_caps = reinterpret_cast<int (*)(void*)>(GetProcAddress(h, "MSCore_ship_mining_caps"));   // optional (15+): missing = mining laser gate off
@@ -584,6 +586,16 @@ namespace
         if (!ms_load(why) || !g_ms.world_paused) return false;
         try { return g_ms.world_paused() == 1; }
         catch (...) { return false; }
+    }
+
+    // WHAT: MSCore_world_key (API 35): key length (UTF-8 into buf), gen and ready (1/0). -1 = unknown yet OR export missing / MSCore not loaded, -2 = MSCore module off. Never throws.
+    // WHY: per-save settings (mb_userconfig.hpp). Game-fragile slot reading lives in MSCore.
+    int ms_world_key(char* buf, int cap, int* gen, int* ready)
+    {
+        std::wstring why;
+        if (!ms_load(why) || !g_ms.world_key) return -1;
+        try { return g_ms.world_key(buf, cap, gen, ready); }
+        catch (...) { return -1; }
     }
 
     // WHAT: id of the ship the player pilots (MSCore_scan ships, piloted flag, cached 1000 ms in MSCore). 0 = none, scan missing, or fault.
