@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.1 (not released)
+
+- **Miner search with evidence.** A miner with no rock in range never idles on "nothing in range": it searches again (wipes its skips every 60 s, retries every 60 s). Belt hops go only to sectors where the rock registry shows live rocks of the ore. Log lines `SEARCH sector=.. reg=.. loaded=.. nearest=.. verdict=..` per candidate sector (`DISAGREE` when registry and loaded rocks disagree), `SEARCH wipe`, `SEARCH docked hop`. Status when no sector has the ore lists the sectors checked with their rock counts.
+- **Registry sector choice.** A docked miner with no rock in its sector undocks and warps only to a sector with live rocks. Without a usable registry the old static ore list decides.
+- **Miners tab rock counts.** The sector selector shows the rocks of the ship's ore per sector (`N rocks`, `64+` for the capped fallback, `? rocks` while the registry is not ready). Exact counts need MSCore 0.10.1 (API 34, `MSCore_rockreg_count`); older MSCore shows capped counts.
+- **Refuel trips now consider the drive tank.** The warp refuel trigger counts the drive tank (GetAvailableJumpFuel) on top of the cargo, but only after a warp of that ship was seen to drain it (log line `WARPTANK validated`). Until then the trigger counts cargo only, as before. `FUELCHK` lines carry `getter=` and `cargo=`.
+- **Refuel filter follows the fuel amounts.** A changed fuel amount on a refuelling miner re-applies the logistic filter (`FILTERS start` once per change).
+
 ## 0.10.0 (2026-12-08)
 
 - **Switches in config.json.** Every switch lives in `Mods\MSFleet\config.json`. The old marker `.txt` files are imported once, then deleted after the write is verified. Downgrading to 0.9.x loses these switches.

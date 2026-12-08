@@ -762,7 +762,7 @@ namespace
         auto has = [&](const wchar_t* k) { return l.find(k) != std::wstring::npos; };
         if (has(L"probe ") || has(L"dockdiag") || has(L"warpreal watch"))
             return probes || has(L"fail") || has(L"fault") || has(L"error") || has(L"warn") || has(L"exception") || has(L"mismatch");
-        static const wchar_t* keep[] = { L"error", L"warpflight", L"tripwarp", L"fail", L"warn", L"exception", L"halt", L"stopped", L"loaded", L"mining loop", L"atk pick", L"atk idle",L"going to", L"dock retry", L"jump-target cancel", L"manual-flight", L"mine weapons", L"warpsector", L"sector ", L"fuelchk", L"fuelwarp", L"jumpcost", L"warpcur", L"warpreal", L"chunkhold", L"devstation", L"sweep", L"fault", L"compat", L"combat", L"attack", L"reg ", L"escort", L"lite ship=", L"atk tick", L"atk waiting for world", L"atk world ready", L"los hold", L"atk protect", L"autostart", L"undock", L"stall", L"pool move", L"pool plan", L"pool:", L"registered ship", L"clean",L"rockpick",L"unload give-up", L"unload pass", L"refuel done", L"sos ", L"devclear", L"atk go ", L"atk arrive ", L"atk clear ", L"atk enemy ", L"atk far_visible", L"atk approach_lost", L"atk return_docked", L"atk warp_end", };
+        static const wchar_t* keep[] = { L"error", L"warpflight", L"tripwarp", L"fail", L"warn", L"exception", L"halt", L"stopped", L"loaded", L"mining loop", L"atk pick", L"atk idle",L"going to", L"dock retry", L"jump-target cancel", L"manual-flight", L"mine weapons", L"warpsector", L"sector ", L"search ", L"fuelchk", L"fuelwarp", L"jumpcost", L"warpcur", L"warpreal", L"chunkhold", L"devstation", L"sweep", L"fault", L"compat", L"combat", L"attack", L"reg ", L"escort", L"lite ship=", L"atk tick", L"atk waiting for world", L"atk world ready", L"los hold", L"atk protect", L"autostart", L"undock", L"stall", L"pool move", L"pool plan", L"pool:", L"registered ship", L"clean",L"rockpick",L"unload give-up", L"unload pass", L"refuel done", L"sos ", L"devclear", L"atk go ", L"atk arrive ", L"atk clear ", L"atk enemy ", L"atk far_visible", L"atk approach_lost", L"atk return_docked", L"atk warp_end", };
         for (auto k : keep) if (has(k)) return true;
         return false;
     }
@@ -1801,10 +1801,40 @@ namespace
     constexpr int ROCK_LOST_MAX = 5;
     inline bool rock_lost_halt(int n) { return n >= ROCK_LOST_MAX; }
 
-    // WHAT: CHECK returns to OFF with nothing in range (belt off), in a row, before HALT "no rock in range". 12 checks x MINE_ROCK_CHECK_S (5 s) = about 60 s.
-    // WHY: the idle poll must not run forever with no rock anywhere near.
+    // WHAT: consecutive "nothing found" checks (5 s each) before a ship wipes its search blacklists/skips and searches again (12 = about 60 s).
+    // WHY: a ship never idles on "nothing in range": it clears what hid the rocks and looks again.
     constexpr int IDLE_POLL_MAX = 12;
-    inline bool idle_poll_halt(int n) { return n >= IDLE_POLL_MAX; }
+    inline bool nr_wipe_due(int n) { return n > 0 && n % IDLE_POLL_MAX == 0; }
+    // WHAT: pause (s) before the next check when no hop was possible (no sector left / warp blocked / fuel). The check reads live settings.
+    constexpr double NR_RETRY_PAUSE_S = 60.0;
+    // WHAT: how a ship with no rock leaves the sector: 0 stay, 1 warp now (undocked), 2 docked: choose sector, undock, warp.
+    inline int nr_hop_mode(bool belt_on, bool docked, bool leave_ready) { return (!belt_on || !leave_ready) ? 0 : docked ? 2 : 1; }
+    // WHAT: belt candidate test. reg_on (registry seeded and readable): the sector needs >= 1 live registry rock of the ore. Else the old static ore list decides.
+    inline bool belt_cand_ok(bool static_has, bool reg_on, int reg_n) { return reg_on ? reg_n > 0 : static_has; }
+    // WHAT: one sector's rock count for the "no sector has the ore" text. capped = the count is the 64-rock fallback limit (prints "64+").
+    struct SecCount { int id; std::wstring name; int n; bool capped = false; };
+    // WHAT: status text when no sector has the ore. cap rows then "+k more".
+    inline std::wstring no_ore_text(const std::vector<SecCount>& v, size_t cap, int retry_s)
+    {
+        std::wstring s = L"no sector has the ore (rocks: ";
+        for (size_t i = 0; i < v.size() && i < cap; ++i)
+            s += (i ? L", " : L"") + v[i].name + L" " + std::to_wstring(v[i].id) + L" " + std::to_wstring(v[i].n) + (v[i].capped ? L"+" : L"");
+        if (v.size() > cap) s += L", +" + std::to_wstring(v.size() - cap) + L" more";
+        return s + L"); searching again in " + std::to_wstring(retry_s) + L" s";
+    }
+    // WHAT: one SEARCH evidence line body. ore name, sector, registry count (-1 = registry not used; reg_capped = 64+ fallback), loaded actors (-1 = not measurable: remote sector), nearest rock distance m (-1 none), verdict text. DISAGREE flag when both counts are known and exactly one is 0.
+    inline std::wstring search_line(const std::wstring& ore, int sec, const std::wstring& name, int reg, int loaded, long long near_m, const std::wstring& verdict, bool reg_capped = false)
+    {
+        std::wstring s = L"SEARCH sector=" + std::to_wstring(sec) + L" '" + name + L"' ore=" + ore + L" reg=" + (reg < 0 ? std::wstring(L"n/a") : std::to_wstring(reg) + (reg_capped ? L"+" : L""))
+            + L" loaded=" + (loaded < 0 ? std::wstring(L"-") : std::to_wstring(loaded)) + L" nearest=" + (near_m < 0 ? std::wstring(L"-") : std::to_wstring(near_m) + L"m") + L" verdict=" + verdict;
+        if (reg >= 0 && loaded >= 0 && ((reg == 0) != (loaded == 0))) s += L" DISAGREE";
+        return s;
+    }
+    // WHAT: drive-tank validation: true once a Fleet warp left the GetAvailableJumpFuel getter LOWER than before (it drains like a tank). Stays true.
+    // WHY: the getter reads 100 before every warp; the refuel trigger may count it only after a warp proved it drains (user 2026-12-08).
+    inline bool warp_tank_validate(bool validated, long long before, long long after) { return validated || (before >= 0 && after >= 0 && after < before); }
+    // WHAT: fuel the warp refuel trigger uses: cargo, plus the drive-tank getter only when validated and readable. Unreadable cargo (< 0) stays < 0.
+    inline long long warp_trigger_fuel(bool validated, long long cargo, long long getter) { return cargo < 0 || !validated || getter < 0 ? cargo : cargo + getter; }
 
     // WHAT: every rock in range is skipped: a rock exists when the skip list is ignored, but none is found with it. HALT "rocks give no ore".
     inline bool all_rocks_skipped(bool rock_ignoring_skip, bool rock_with_skip) { return rock_ignoring_skip && !rock_with_skip; }
@@ -1825,9 +1855,6 @@ namespace
     // WHY: a ship waiting on a claimed rock has its belt counter held at 0 but must still go home on the idle limit.
     inline bool fl_idle_home(bool no_rock, double idle_nr_t, double idle_s) { return no_rock && idle_s > 0.0 && idle_nr_t >= idle_s; }
 
-    // WHAT: all rocks skipped -> HALT "rocks give no ore" only without a belt (belt off/none). With a belt the sector counts as empty and the belt moves on.
-    // WHY: a belt has other sectors to try; the no-sector case HALTs through the belt path ("Idle: no ore in any sector").
-    inline bool noy_all_halt(const std::string& belt) { return belt_off(belt); }
 
     // WHAT: longest dock wait (dwait, queued or holding for a dock) in one trip before HALT "waited 15 min for a dock" (s).
     // WHY: a dock that never frees up must not hold the loop forever (not an error).

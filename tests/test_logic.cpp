@@ -510,8 +510,26 @@ static void t_loop_guards()
     CHECK(!rock_claim_live(false, false));
     CHECK(!rock_lost_halt(4));
     CHECK(rock_lost_halt(5));
-    CHECK(!idle_poll_halt(11));
-    CHECK(idle_poll_halt(12));
+    CHECK(!nr_wipe_due(11) && nr_wipe_due(12) && !nr_wipe_due(0) && nr_wipe_due(24));
+    CHECK(NR_RETRY_PAUSE_S == 60.0);
+    CHECK(nr_hop_mode(false, true, true) == 0 && nr_hop_mode(true, false, false) == 0 && nr_hop_mode(true, false, true) == 1 && nr_hop_mode(true, true, true) == 2);
+    CHECK(belt_cand_ok(true, true, 0) == false && belt_cand_ok(false, true, 3) == true);
+    CHECK(belt_cand_ok(true, false, -1) == true && belt_cand_ok(false, false, -1) == false);
+    {
+        std::vector<SecCount> v = { {2213, L"Asteroid Field", 0}, {2215, L"Asteroid Field", 0}, {2225, L"Asteroid Field", 64, true}, {1, L"A", 1}, {2, L"B", 2}, {3, L"C", 3} };
+        CHECK(no_ore_text(v, 4, 60) == L"no sector has the ore (rocks: Asteroid Field 2213 0, Asteroid Field 2215 0, Asteroid Field 2225 64+, A 1 1, +2 more); searching again in 60 s");
+        CHECK(no_ore_text({}, 4, 60) == L"no sector has the ore (rocks: ); searching again in 60 s");
+        CHECK(search_line(L"ITEM_Silica", 2213, L"AF", 0, -1, -1, L"skip") == L"SEARCH sector=2213 'AF' ore=ITEM_Silica reg=0 loaded=- nearest=- verdict=skip");
+        CHECK(search_line(L"X", 1, L"a", 5, 0, 120, L"c").find(L" DISAGREE") != std::wstring::npos);
+        CHECK(search_line(L"X", 1, L"a", 5, 3, 120, L"c").find(L"DISAGREE") == std::wstring::npos);
+        CHECK(search_line(L"X", 1, L"a", -1, 0, -1, L"c").find(L"DISAGREE") == std::wstring::npos);
+        CHECK(search_line(L"X", 1, L"a", 64, 0, 5, L"c", true).find(L"reg=64+") != std::wstring::npos);
+        CHECK(search_line(L"X", 1, L"a", 64, 0, 5, L"c").find(L"reg=64 ") != std::wstring::npos);
+    }
+    // drive tank: validated only after a warp left the getter lower; the trigger adds it only then
+    CHECK(!warp_tank_validate(false, 100, 100) && !warp_tank_validate(false, 100, 101) && warp_tank_validate(false, 100, 85));
+    CHECK(!warp_tank_validate(false, -1, 85) && !warp_tank_validate(false, 100, -1) && warp_tank_validate(true, 100, 100));
+    CHECK(warp_trigger_fuel(false, 10, 100) == 10 && warp_trigger_fuel(true, 10, 100) == 110 && warp_trigger_fuel(true, 10, -1) == 10 && warp_trigger_fuel(true, -1, 100) == -1);
     CHECK(MINE_DWAIT_MAX_S == 900.0);
     CHECK(!dwait_halt(900.0));
     CHECK(dwait_halt(900.5));
@@ -532,11 +550,6 @@ static void t_loop_guards()
     CHECK(!fl_skip_retry_due(true, 299999.0, 300000.0));
     CHECK(!fl_skip_retry_due(false, 1e18, 300000.0));
     CHECK(!all_rocks_skipped(false, false));
-    // all skipped: HALT only without a belt (off/none/empty); a belt moves on
-    CHECK(noy_all_halt("none"));
-    CHECK(noy_all_halt(""));
-    CHECK(!noy_all_halt("auto"));
-    CHECK(!noy_all_halt("12"));
     CHECK(fuel_amount_floor(100, 300) == 300);
     CHECK(fuel_amount_floor(500, 300) == 500);
     CHECK(fuel_amount_floor(0, 0) == 0);
@@ -2950,6 +2963,9 @@ static void t_log_pass()
     CHECK(!log_pass(L"PROBE ghost-heal ship=1 at=job_start r=1 ghost-dock healed ship=1 dockid=79791 parent=BP_StationObjectActor_C_5", false, false));
     CHECK(log_pass(L"PROBE ghost-heal ship=1 at=job_start r=1 ghost-dock healed ship=1 dockid=79791 parent=BP_StationObjectActor_C_5", false, true));
     CHECK(!log_pass(L"WARPREAL watch variant=A", false, false));
+    CHECK(log_pass(L"SEARCH sector=1 'a' ore=x reg=0", false, false));
+    CHECK(log_pass(L"SEARCH wipe ship=1 tried=0", false, false));
+    CHECK(log_pass(L"SEARCH docked hop ship=1 from=1 to=2", false, false));
     CHECK(log_pass(L"WARPFLIGHT start x", false, false));
     CHECK(!log_pass(L"DOCKDIAG id=1 name='x'", false, false));
     CHECK(log_pass(L"ERROR x", false, false));

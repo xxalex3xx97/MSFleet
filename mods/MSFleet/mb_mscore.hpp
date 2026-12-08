@@ -171,6 +171,7 @@ namespace
         int (*rockreg_nearest_surface)(int, const double*, int, double, MsRegRock*, double*) = nullptr;
         int (*rockreg_area_ready)(int, const double*) = nullptr;
         int (*rockreg_report)(int, int, const double*, double, wchar_t*, int) = nullptr;
+        int (*rockreg_count)(int, void*, const double*, double) = nullptr;   // optional (MSCore 34, 0.10.1): exact alive count, no cap; missing = nearest_n fallback capped at 64
     };
     MsApi g_ms;
 
@@ -258,6 +259,7 @@ namespace
             m.rockreg_nearest_surface = reinterpret_cast<int (*)(int, const double*, int, double, MsRegRock*, double*)>(GetProcAddress(h, "MSCore_rockreg_nearest_surface"));
             m.rockreg_area_ready = reinterpret_cast<int (*)(int, const double*)>(GetProcAddress(h, "MSCore_rockreg_area_ready"));
             m.rockreg_report = reinterpret_cast<int (*)(int, int, const double*, double, wchar_t*, int)>(GetProcAddress(h, "MSCore_rockreg_report"));
+            m.rockreg_count = reinterpret_cast<int (*)(int, void*, const double*, double)>(GetProcAddress(h, "MSCore_rockreg_count"));   // optional (34)
         }
         const bool full = m.api && m.add_input && m.view_send && m.throttle && m.find_item && m.find_dock && m.new_order &&
                           m.update_order && m.delete_order && m.autopilot && m.skip_to && m.filter_send && m.filters_read &&

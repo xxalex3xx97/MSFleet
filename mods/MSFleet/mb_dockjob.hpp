@@ -228,6 +228,15 @@ namespace
         return static_cast<int32_t>(warp_drive_pick(got, d, alive(it) ? inv_total(ship, it) : -1));
     }
 
+    // WHAT: drive-tank validation per ship (warp_tank_validate). true once a Fleet warp left the getter lower than before. Logged once when it turns true.
+    std::map<int, bool> g_warp_tank_ok;
+    void warp_tank_note(int sid, long long before, long long after)
+    {
+        bool& v = g_warp_tank_ok[sid];
+        const bool was = v;
+        v = warp_tank_validate(v, before, after);
+        if (v && !was) log_line(STR("WARPTANK validated ship=") + std::to_wstring(sid) + STR(" getter ") + std::to_wstring(before) + STR(" -> ") + std::to_wstring(after));
+    }
     // WHAT: 1 = the existing warp fuel read proves a warp drive, -1 = unknown. 0 is never returned (a missing drive and an empty one both read 0, see warp_has_drive_pick).
     int ship_has_warp_drive(UObject* ship) { return ship ? warp_has_drive_pick(warp_drive(ship)) : -1; }
     // WHAT: warp allowed for this ship: move.allow_warp setting and not confirmed drive-less (unknown = allowed).
@@ -243,6 +252,9 @@ namespace
         if (!ss_empty(g_ss)) veto = ss_fuel_veto(g_ss, sid, ss_group_of(sid), ss_role_of(sid));
         int64_t hv[N_FUEL];
         for (int i = 0; i < N_FUEL; ++i) { std::wstring w; UObject* it = item_c(FUEL_ITEM[i], w); hv[i] = alive(it) ? inv_total(ship, it) : -1; }
+        // warp refuel trigger: cargo, plus the drive tank only once validated (warp_tank_note); until then cargo only (as before)
+        long long wf = hv[1];
+        if (g_warp_tank_ok[sid]) { int32_t gt = -1; warp_drive(ship, &gt); wf = warp_trigger_fuel(true, hv[1], gt); }
         static std::set<int> warp_skip_logged;
         // hydrogen + deuterium are one thruster group: low only when both are low (see fuel_group_low); warp keeps its own rule
         if (fuel_group_low(c, hv))
@@ -252,12 +264,12 @@ namespace
             if (hv[ot] >= 0) why += STR(" (") + widen(FUEL_KEY[ot]) + STR(" ") + i64w(hv[ot]) + STR(" low too)");
             return "dock_refuel";
         }
-        if (c.fuel[1].on && fuel_low(c.fuel[1], hv[1]) && !dock_offers_fuel(c, g_dock_tags, 1, veto))
+        if (c.fuel[1].on && fuel_low(c.fuel[1], wf) && !dock_offers_fuel(c, g_dock_tags, 1, veto))
         {
             // no refuel dock offers warp: skip, keep working
             if (warp_skip_logged.insert(sid).second) tlog(STR("warp low but no refuel dock offers warp: skipping warp refuel ship=") + std::to_wstring(sid));
         }
-        else if (c.fuel[1].on && fuel_low(c.fuel[1], hv[1]))
+        else if (c.fuel[1].on && fuel_low(c.fuel[1], wf))
         {
             warp_skip_logged.erase(sid);
             why = widen(FUEL_KEY[1]) + STR(" ") + i64w(hv[1]) + STR(" < ") + std::to_wstring(c.fuel[1].threshold);
