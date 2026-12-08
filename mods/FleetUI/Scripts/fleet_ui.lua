@@ -1165,7 +1165,7 @@ end
 local function openSectors(specials, cur, onPick, opt)
   S.secs = nil
   local me = (opt and opt.ref and FS.ship_chunk(opt.ref)) or meChunk()
-  api.sectorSelect{ options = SEC.options(secs(), me, specials, { danger = FS.sector_danger(), stations = FS.stations(), ores = opt and opt.ores }), id = cur, onPick = onPick,
+  api.sectorSelect{ options = SEC.options(secs(), me, specials, { danger = FS.sector_danger(), stations = FS.stations(), ores = opt and opt.ores, ore = opt and opt.ore }), id = cur, onPick = onPick,
     empty = "No sector data yet. The Mining engine writes it once the game has loaded." }
 end
 -- haul item picker helpers (itemsNow / optItems / itemName) follow rowIcon
@@ -1560,7 +1560,7 @@ local function paintMine(pr, pg)
     end
   end
   UI.sel_field(pr, "Sel_RlMBelt", { get = mineBelt, display = function(v) return SEC.label(v, secs()) end,
-    open = function() openSectors(SEC.MINE_SPECIALS, mineBelt(), mineSetBelt, { ores = true }) end, repaint = function() M.repaint() end })
+    open = function() openSectors(SEC.MINE_SPECIALS, mineBelt(), mineSetBelt, { ores = true, ore = FS.mine_ore(selIds()[1]) }) end, repaint = function() M.repaint() end })
   UI.DGU.paint(pr, "Miner")   -- avoid dangerous sectors (danger_ui.lua)
   if not pg then return end
   for _, g in ipairs({ "Hydrogen", "Warp", "Deuterium" }) do

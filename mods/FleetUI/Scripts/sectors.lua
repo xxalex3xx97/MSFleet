@@ -21,7 +21,10 @@ function M.parse(rows)
       for n in (r[5] or ""):gmatch("[^,]+") do at[#at + 1] = tonumber(n) end
       local ok = #at == 4
       for i = 1, 4 do if at[i] == nil then ok = false end end
-      out[#out + 1] = { id = id, name = name, ores = ores, at = ok and at or nil }
+      -- rocks (col 6, optional): "ITEM_X=12,ITEM_Y=64+" (64+ = capped fallback count, exact otherwise); rk_known = field present
+      local rocks, rcap = {}, {}
+      for k, n, p in (r[6] or ""):gmatch("([^,=]+)=(%d+)(%+?)") do rocks[k] = tonumber(n); rcap[k] = p == "+" end
+      out[#out + 1] = { id = id, name = name, ores = ores, at = ok and at or nil, rocks = rocks, rcap = rcap, rk_known = r[6] ~= nil }
     end
   end
   table.sort(out, function(a, b)
@@ -74,6 +77,21 @@ function M.options(secs, me, specials, ctx)
         or n == 2 and ("2 stations: " .. sts[1] .. ", " .. sts[2])
         or (n .. " stations: " .. sts[1] .. ", " .. sts[2] .. " +" .. (n - 2))
       o.ores = ctx.ores and s.ores or nil
+      if ctx.ores then
+        local function rt(n, cap) if cap then return n .. "+ rocks" end return n == 1 and "1 rock" or n .. " rocks" end
+        local txt
+        if ctx.ore then
+          txt = s.rk_known and rt(s.rocks[ctx.ore] or 0, s.rcap[ctx.ore]) or "? rocks"
+        else
+          local parts = {}
+          for k, n in pairs(s.rocks) do parts[#parts + 1] = { (k:gsub("^ITEM_", "")), n, s.rcap[k] } end
+          table.sort(parts, function(a, b) if a[2] ~= b[2] then return a[2] > b[2] end return a[1] < b[1] end)
+          local t = {}
+          for i = 1, math.min(3, #parts) do t[#t + 1] = parts[i][1] .. " " .. parts[i][2] .. (parts[i][3] and "+" or "") end
+          txt = #t > 0 and table.concat(t, ", ") or (s.rk_known and "0 rocks" or "? rocks")
+        end
+        o.cols[5] = txt .. (o.cols[5] ~= "" and (" | " .. o.cols[5]) or "")
+      end
     else
       o.ores = s.ores
     end
