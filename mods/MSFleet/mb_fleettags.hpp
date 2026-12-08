@@ -12,6 +12,25 @@ namespace
 {
     std::map<int, int> g_fleet_tag;   // ship id -> ore index (ORE_KEY)
 
+    // WHAT: legacy FleetTags.txt "<ship id>|<orekey>" lines -> rows {id, ore} (the importer's converter; bad lines skipped).
+    Rows fleet_tags_legacy_rows(const std::string& t)
+    {
+        Rows o;
+        std::istringstream in(t);
+        std::string line;
+        while (std::getline(in, line))
+        {
+            const size_t b = line.find('|');
+            if (b == std::string::npos || b == 0) continue;
+            const std::string ids = line.substr(0, b);
+            if (ids.find_first_not_of("0123456789") != std::string::npos) continue;
+            std::string key = line.substr(b + 1);
+            while (!key.empty() && (key.back() == '\r' || key.back() == ' ')) key.pop_back();
+            o.push_back(RowObj{ {"id", rv_num(std::atoi(ids.c_str()))}, {"ore", rv_str(key)} });
+        }
+        return o;
+    }
+
     void fleet_tags_refresh()
     {
         try

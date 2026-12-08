@@ -316,6 +316,12 @@ namespace
         ms_load(ms_err);   // logs MSCORE loaded / load failed once; each call site retries if it failed
         sc_load();         // logs SHIPCTL loaded / load failed once; Start retries (throttled)
         mb_wd::start(get_dll_dir().wstring());   // freeze watchdog thread (INI watchdog=0 idles it)
+        mbuc::g_uc_legacy_rows = [](const std::string& sec, const std::string& txt, std::string& out) {   // same parsers state_load used for the legacy .txt
+            Rows rows;
+            if (sec == "tags") rows = fleet_tags_legacy_rows(txt);
+            else if (sec == "poolPins") { std::map<int,PlPin> m; pl_pins_parse(txt, m); rows = pl_pins_rows(m); }
+            else return false;
+            out = rows_encode(rows); return true; };
         uc_import_at_init();   // legacy config files -> userConfig.json, backed up to the backup folder, then removed (once)
         uc_register_resets();
     }

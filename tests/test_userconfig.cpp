@@ -257,6 +257,24 @@ int main()
         Store s3 = uc_load(d2.parent_path() / "userConfig.json", ST);
         CHECK(uc_import_run(uc_import_plan(d2), s3, tmp / "imp2" / "bk", ST));
         CHECK(uc_get(s3, "", "ini", "enabled", "x") == "0" && !fs::exists(d2 / "MiningBench.ini") && fs::exists(tmp / "imp2" / "bk" / "MiningBench.ini"));
+        // legacy rows as .txt only: converted by the engine hook, backed up, deleted; a .txt next to a .json is backup-only
+        {
+            fs::path d4 = tmp / "imp4" / "dlls"; fs::create_directories(d4);
+            wr(d4 / "FleetTags.txt", "12|waterice\n"); wr(d4 / "FleetPoolPins.txt", "7|nickel|1\n"); wr(d4 / "FleetPoolPins.json", "[]");
+            g_uc_legacy_rows = [](const std::string& sec, const std::string& txt, std::string& out) { out = "[{\"sec\":\"" + sec + "\",\"n\":" + std::to_string(txt.size()) + "}]"; return true; };
+            Store s5 = uc_load(d4.parent_path() / "userConfig.json", ST);
+            CHECK(uc_import_run(uc_import_plan(d4), s5, tmp / "imp4" / "bk", ST));
+            const J* tg = s5.root.get("global")->get("tags");
+            CHECK(tg && tg->t == J::Arr && tg->a.size() == 1 && tg->a[0].get("sec")->s == "tags");
+            CHECK(s5.root.get("global")->get("poolPins") && s5.root.get("global")->get("poolPins")->a.empty());   // the .json wins over the .txt
+            CHECK(!fs::exists(d4 / "FleetTags.txt") && !fs::exists(d4 / "FleetPoolPins.txt") && !fs::exists(d4 / "FleetPoolPins.json"));
+            CHECK(fs::exists(tmp / "imp4" / "bk" / "FleetTags.txt") && fs::exists(tmp / "imp4" / "bk" / "FleetPoolPins.txt"));
+            // no converter = abort, originals kept
+            fs::path d5 = tmp / "imp5" / "dlls"; fs::create_directories(d5); wr(d5 / "FleetTags.txt", "1|x\n");
+            g_uc_legacy_rows = nullptr;
+            Store s6 = uc_load(d5.parent_path() / "userConfig.json", ST);
+            CHECK(!uc_import_run(uc_import_plan(d5), s6, tmp / "imp5" / "bk", ST) && fs::exists(d5 / "FleetTags.txt"));
+        }
         // nothing to import: file created with the "imported" marker only (files 0); a later legacy file is not imported
         fs::path d3 = tmp / "imp3" / "dlls"; fs::create_directories(d3);
         Store s4 = uc_load(d3.parent_path() / "userConfig.json", ST);

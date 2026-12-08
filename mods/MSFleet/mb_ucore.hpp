@@ -82,6 +82,9 @@ namespace mbuc
 
     enum Kind { K, R, T, N };
 
+    // WHAT: legacy .txt -> JSON rows text for an R section ("tags", "poolPins"). Set by the engine (mod_mine.hpp) to the same parsers state_load used; empty = .txt not convertible (import aborts, originals kept).
+    inline std::function<bool(const std::string& sec, const std::string& txt, std::string& rows_json)> g_uc_legacy_rows;
+
     // WHAT: section registry = the plan Inventory. name -> kind. "haulRoute_<rid>" is T too (one per convoy).
     inline bool uc_kind(const std::string& sec, Kind& k)
     {
@@ -317,6 +320,14 @@ namespace mbuc
             for (const char* ext : {".bak", ".tmp"}) if (fs::is_regular_file(dir / (name + ext), ec)) p.items.push_back({dir / (name + ext), "", k});
         };
         for (const F& f : FILES) add(f.file, f.sec, f.k);
+        // legacy rows as .txt (FleetTags.txt, FleetPoolPins.txt): imported only when the .json is absent (state_load rule: json wins); else backup only
+        for (const char* nm : {"FleetTags", "FleetPoolPins"})
+        {
+            const std::string t = std::string(nm) + ".txt";
+            if (!fs::is_regular_file(dir / t, ec)) continue;
+            const bool haveJson = fs::is_regular_file(dir / (std::string(nm) + ".json"), ec);
+            p.items.push_back({dir / t, haveJson ? "" : (std::string(nm) == "FleetTags" ? "tags" : "poolPins"), R});
+        }
         // MiningBench.ini: source of "ini" only when FleetSettings.ini is absent (today's migration); always backed up and deleted (user 2026-12-08)
         const bool haveFleetIni = fs::is_regular_file(dir / "FleetSettings.ini", ec);
         add("MiningBench.ini", haveFleetIni ? "" : "ini", K);
@@ -391,7 +402,7 @@ namespace mbuc
             return uc_mutate(st, stamp, [&](J& r) { J m = J::obj(); m.o["at"] = J::str(stamp); m.o["files"] = J::num(0); r.o["imported"] = m; return true; });
         auto fail = [&](const std::string& why) { st.log.push_back("userConfig import aborted, originals kept: " + why); return false; };
         // 1 read
-        std::vector<std::string> bytes(plan.items.size());
+        std::vector<std::string> bytes(plan.items.size());
         std::vector<std::pair<std::string, J>> secs;
         for (size_t i = 0; i < plan.items.size(); ++i)
         {
@@ -409,7 +420,13 @@ namespace mbuc
             else
             {
                 J v; std::string err;
-                if (!mbj::parse(bytes[i], v, &err)) return fail(it.file.filename().string() + " is not valid JSON (" + err + ")");
+                if (it.file.extension() == ".txt")
+                {
+                    std::string js;
+                    if (!g_uc_legacy_rows || !g_uc_legacy_rows(it.section, bytes[i], js)) return fail("cannot convert " + it.file.filename().string());
+                    if (!mbj::parse(js, v, &err)) return fail(it.file.filename().string() + " conversion invalid (" + err + ")");
+                }
+                else if (!mbj::parse(bytes[i], v, &err)) return fail(it.file.filename().string() + " is not valid JSON (" + err + ")");
                 secs.push_back({it.section, v});
             }
         }
