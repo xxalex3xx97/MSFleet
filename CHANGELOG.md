@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fixed: the Miners page never read its checkboxes (Danger "Avoid dangerous sectors", fuel boxes) while a mining edit box read empty (not tested in the game yet).** The self-heal that puts the previous value back into an empty edit box ran on every poll, and each rewrite closes the window read gate for 0.6 s, so the gate never opened and no checkbox change was seen. The rewrite now runs at most once per 2 s per box and logs `edit box reads empty, restoring <name>` the first time, so the box that reads empty is named in the log.
+
 - **Changed: the `danger poll starved` log line now also names who last closed the read gate (`lastHold=<file:line> <- <caller>` and `holds=<count>`; diagnostics only, no behaviour change; not tested in the game yet).** Used to find what keeps the Miners page from reading its checkboxes.
 - **Changed: the Danger checkbox poll now logs what it sees (diagnostics only, no behaviour change; not tested in the game yet).** New FleetUI log lines: `poll <role> page=.. rlRole=.. reading=.. found=.. chk=.. cfg=..` (when the values change, else at most every 10 s), `danger flip <role> <old>-><new> write=<ok>`, `danger poll starved <role>` (once, when reads stay closed for more than 5 s) and `danger write refused: ...` (store refused the write).
 

@@ -1701,7 +1701,14 @@ local function pollMineFields(pr, pg, fuelOnly)
         local raw = UI.read_edit(fd, name, false)
         local focused = raw ~= nil and UI.focused(fd, name)
         if raw == "" then
-          if not focused then UI.edit_field(fd, name, prev) end
+          -- at most one rewrite per 2 s per box: every rewrite closes the read gate for 0.6 s (holdReads), and a box that keeps reading empty used to keep it closed for good, so no checkbox on the page was ever read (Danger flip lost)
+          S.healT = S.healT or {}
+          local now = os.clock()
+          if not focused and now - (S.healT[name] or -99) >= 2 then
+            if S.healT[name] == nil then print("[FleetUI] edit box reads empty, restoring " .. name .. " = " .. tostring(prev)) end
+            S.healT[name] = now
+            UI.edit_field(fd, name, prev)
+          end
         elseif raw ~= nil and not raw:match("^%d*%.?%d*$") then
           UI.edit_field(fd, name, prev)   -- letters, '-', spaces: back to the last value
         elseif raw ~= nil and tonumber(raw) and MC.fmt(tonumber(raw)) ~= prev then

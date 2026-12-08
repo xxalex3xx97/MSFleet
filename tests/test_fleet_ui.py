@@ -2052,6 +2052,7 @@ def check_r4_clamp():
     pm = lua_body(ui, "local function pollMineFields(")
     # pollMine writes into fd = f.gen and pg or pr (General fields live on Pnl_PageGeneral, L3b)
     if "UI.edit_field(fd, name, MC.display(f, i))" not in pm or "UI.edit_field(fd, name, prev)" not in pm or "num > typed and focused" not in pm: pr.append("pollMine does not rewrite the box")
+    if "S.healT[name] or -99) >= 2" not in pm: pr.append("pollMine empty-box rewrite is not throttled (it re-arms holdReads every poll and starves every checkbox read)")
     if "clampNum" in ui: pr.append("clampNum still used")
     for pat in ('key = "R", num = true, def = 15, min = 0', 'key = "giveup", num = true, def = 25, min = 0', 'key = "dist", num = true, def = M.ESC_DIST_DEF, min = 0', "min = 1, max = 1000"):
         if pat not in ui: pr.append("FIELDS bound missing: " + pat)
