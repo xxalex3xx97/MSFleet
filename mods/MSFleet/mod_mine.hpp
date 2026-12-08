@@ -49,7 +49,6 @@ namespace
     // WHAT: player pins = store section "poolPins" of userConfig.json (rows, written by the FleetUI Lua). Re-read only when the text changes; absent = no pins; bad rows skipped.
     // WHY: pl_plan honours them (mb_pool); same pattern as fleet_tags_refresh (mb_fleettags).
     std::map<int, PlPin> g_pool_pins;   // ship id -> pin
-    bool g_pa_loaded = false;           // PoolAssign.json read once per key change (reset callback)
     void pool_pins_refresh()
     {
         try
@@ -113,7 +112,8 @@ namespace
             pl_load();
             pool_pins_refresh();
             ss_refresh();
-            if (!g_pa_loaded) { g_pa_loaded = true; try { Rows rows; state_load(get_dll_dir(), "PoolAssign", rows, [](const std::string& t) { std::map<int,std::pair<std::string,int>> m; pl_assign_parse(t, m); return pl_assign_rows(m); }); pl_assign_from_rows(rows, g_pool_prev); } catch (...) {} }
+            static bool s_pa_loaded = false;
+            if (!s_pa_loaded) { s_pa_loaded = true; try { Rows rows; state_load(get_dll_dir(), "PoolAssign", rows, [](const std::string& t) { std::map<int,std::pair<std::string,int>> m; pl_assign_parse(t, m); return pl_assign_rows(m); }); pl_assign_from_rows(rows, g_pool_prev); } catch (...) {} }
             Config pc = g_cfg; apply_dock_tags(pc);
             std::vector<PlRow> live;
             for (const PlRow& r : pl_parse(g_cfg.pool_rows)) { const int oi = pl_ore_index(r.ore, ORE_KEY, N_ORE); if (oi >= 0 && std::find(pc.ore_docks[oi].begin(), pc.ore_docks[oi].end(), r.dock) != pc.ore_docks[oi].end()) live.push_back(r); }   // refuel rows and deleted dock rows are ignored
@@ -296,8 +296,6 @@ namespace
     {
         uc_on_change([] {
             g_ss = SsDoc(); ++g_ss_gen;                  // per-ship document (ss_refresh re-reads it)
-            g_pl_loaded = false;                          // PoolStats (engine-learned, global file)
-            g_pa_loaded = false;                          // PoolAssign (engine-learned, global file)
             g_pool_pins.clear(); g_pin_primed = false;    // pins: the next read records seq only
             ships_extra_load();
             g_atk_text.clear(); g_def_text.clear(); g_atk_ss_gen = 0xFFFFFFFFu; g_atk_file_acc = 1e9;   // attack / defend lines re-read at once
