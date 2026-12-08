@@ -985,7 +985,7 @@ scripts\cook.ps1 [-Versioned] ; scripts\pack_fleet.ps1   -> pakchunk103-FleetUI_
 
 <!-- ============ USERCONFIG ============ -->
 <h2 id="userconfig">userConfig.json (store core)</h2>
-<p><b>Status:</b> pure core only (<code>mods\MSFleet\mb_json.hpp</code>, <code>mb_ucore.hpp</code>, std only, tested by <code>tests\test_userconfig.cpp</code>). Not wired into the engine or the Lua UI yet, so no running mod reads or writes the file. Game behaviour of the planned wiring is <span class="badge u">UNVERIFIED</span>.</p>
+<p><b>Status:</b> pure C++ core (<code>mods\MSFleet\mb_json.hpp</code>, <code>mb_ucore.hpp</code>, std only, tested by <code>tests\test_userconfig.cpp</code>) and the Lua store (<code>mods\FleetUI\Scripts\user_config.lua</code> + <code>ucjson.lua</code>, tested by <code>tests\test_fleet_userconfig.py</code>). Neither is wired into the engine or the Lua UI yet, so no running mod reads or writes the file. Game behaviour of the planned wiring is <span class="badge u">UNVERIFIED</span>.</p>
 <h3 id="uc-schema">Schema (version 1)</h3>
 <pre>
 {
@@ -1012,6 +1012,18 @@ scripts\cook.ps1 [-Versioned] ; scripts\pack_fleet.ps1   -> pakchunk103-FleetUI_
 <tr><td><code>uc_import_plan(dir)</code>, <code>uc_import_run(plan, st, backupDir, stamp)</code></td><td>legacy importer. 1 read and parse every legacy file; 2 add the sections to <code>global</code> (existing global sections win), write, verify; 3 copy every legacy file (also <code>.bak</code>/<code>.tmp</code> leftovers and <code>MiningBench.ini</code>) to <code>backupDir</code> and verify the bytes; 4 delete the originals; 5 set <code>imported</code>. Any failure before step 4 keeps all originals (retry next start). <code>MiningBench.ini</code> is the INI source only when <code>FleetSettings.ini</code> is absent; it is backed up and deleted either way. Does nothing when <code>imported</code> is set.</td></tr>
 </table>
 <p>Store log lines (corrupt file, newer version, replaced world, import result) are collected in <code>Store::log</code> for the caller to print. <span class="badge u">UNVERIFIED</span>: the assumption that C++ and Lua write the file from the same game thread.</p>
+<h3 id="uc-lua">Lua store API (<code>user_config.lua</code>)</h3>
+<p>Same file, kinds and rules as the C++ store (K values stored as strings, resolve order, present-empty override, <code>.bad</code> copies with <code>.1</code>/<code>.2</code> suffix, <code>version</code> &gt; 1 read-only). The legacy importer is C++ only: <code>ready()</code> waits for the <code>imported</code> marker (<code>wait_import = false</code> skips it). The codec <code>ucjson.lua</code> writes the same canonical text as <code>mb_json.hpp</code> (integers exact; floats are written with <code>%.17g</code>, raw number text is not kept).</p>
+<table>
+<tr><th>Function</th><th>What it does</th></tr>
+<tr><td><code>init{path, world, log, stamp, json, wait_import}</code></td><td>loads the file. <code>world</code> defaults to <code>MSCore.world</code> (<code>key()</code> returns key, ready; <code>gen()</code>). No MSCore or no world API = key <code>_default</code>, ready.</td></tr>
+<tr><td><code>ready()</code>, <code>key()</code>, <code>gen()</code></td><td>ready = world key ready and the file has <code>imported</code>. Not ready: reads use the global layer and every write returns false.</td></tr>
+<tr><td><code>get(section, key, default)</code>, <code>section(section)</code>, <code>text(section)</code></td><td>K value as a string (save, else global, else default); whole section (R array, N doc, K object; do not modify it); T text (<code>""</code> when absent).</td></tr>
+<tr><td><code>ini_text(base)</code></td><td>text for the unchanged FleetSettings.ini parser: <code>base</code> (the default INI text, supplied by the caller: it lives in C++), then global <code>ini</code> keys, then the save's keys, then <code>[ship.&lt;id&gt;]</code> sections.</td></tr>
+<tr><td><code>set(section, key, value, scope)</code>, <code>set_section(section, value, scope)</code>, <code>clear(section, key, scope)</code></td><td>scope <code>"world"</code> (default, the current save) or <code>"global"</code>. <code>clear</code> without a key removes the section; an emptied K section and an emptied save entry are dropped. Every write re-reads the file, writes <code>.tmp</code> then renames (target removed first), and reads back to verify. Returns true on success.</td></tr>
+<tr><td><code>rename_new(newKey)</code></td><td>same as <code>uc_rename_new</code> (first save of a new game).</td></tr>
+<tr><td><code>on_change(fn)</code>, <code>poll()</code></td><td><code>poll()</code> (call about every 2 s) re-reads the file when its bytes changed (C++ wrote it) and checks the save key and generation; then calls <code>fn(key, gen)</code>. Returns true when something changed.</td></tr>
+</table>
 
 <!-- ============ GOTCHAS ============ -->
 <h2 id="gotchas">Gotchas &amp; hard rules</h2>
