@@ -727,11 +727,17 @@ local function shipHolo(id, opts)   -- never MSCore default ttl 30: a forgotten 
   if nid then PW.warm[nid] = (ok(tex) and ok(PW.host) and h == PW.host) or nil end
   return tex, why
 end
+local PC_CACHE   -- FindAllOf walks every UObject: seconds in a big world (300k rocks), and SW.avail asks on every repaint with a ship selected
 local function localPC()
+  if PC_CACHE and ok(PC_CACHE) then
+    local sl, loc = pcall(function() return PC_CACHE:IsLocalPlayerController() end)
+    if sl and loc then return PC_CACHE end
+  end
+  PC_CACHE = nil
   for _, c in ipairs(FindAllOf("DMSPlayerController") or {}) do
     if ok(c) then
       local sl, loc = pcall(function() return c:IsLocalPlayerController() end)
-      if sl and loc then return c end
+      if sl and loc then PC_CACHE = c; return c end
     end
   end
 end

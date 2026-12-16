@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.3 (2026-12-16)
+
+- **Fixed: the F5 window lagged badly in big worlds (not tested in the game yet).** With a ship selected, every repaint looked up the local player controller with `FindAllOf`, a scan of every game object (seconds in a save with ~300k rocks). The controller is now cached and only looked up again when it is gone.
+
 ## 0.10.2 (2026-12-08)
 
 - **Fixed: FleetUI saved your per-save settings under `_default` instead of the loaded save, so the engine never saw them (not tested in the game yet).** FleetUI loads MSCore with `require`, not as a global, so the store never found the world key and fell back to `_default` for good (live: the Danger OFF flip was written under `worlds._default`). The store now also looks at the loaded MSCore module and keeps looking until it appears. Values already stored under `_default` are not moved automatically.
