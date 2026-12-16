@@ -4,7 +4,7 @@
 
 > **BETA.** Ships can be lost. Back up your saves before you use it.
 
-Fleet manager for **Main Sequence** (Steam). Press **F5** in the game to open the **Fleet** window and give your ships a role: Miner, Hauler, Cleaner, Escort, Defender or Attacker. Version **0.10.2**, see [CHANGELOG.md](CHANGELOG.md).
+Fleet manager for **Main Sequence** (Steam). Press **F5** in the game to open the **Fleet** window and give your ships a role: Miner, Hauler, Cleaner, Escort, Defender or Attacker. Version **0.10.3**, see [CHANGELOG.md](CHANGELOG.md).
 
 ![First start: F5, Miners tab, + Add, Start all, Emergency stop](docs/img/first-start.svg)
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.3 (2026-12-16)
 
 - **Fixed: the F5 window lagged badly in big worlds (not tested in the game yet).** With a ship selected, every repaint looked up the local player controller with `FindAllOf`, a scan of every game object (seconds in a save with ~300k rocks). The controller is now cached and only looked up again when it is gone.
 
